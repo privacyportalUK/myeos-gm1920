@@ -1,0 +1,18 @@
+# NEVER commit device backups: they contain the IMEI/EFS (modemst1/2, fsg, fsc),
+# persist calibration, proprietary firmware and the device serial number.
+backup/
+
+# Proprietary firmware blobs extracted from the phone (not redistributable)
+firmware-blobs/
+*.mbn
+*.mdt
+*.b[0-9][0-9]
+*.img
+*.dtb
+
+# Build outputs
+out/
+*.o
+*.ko
+*.tar.gz
+*.log
