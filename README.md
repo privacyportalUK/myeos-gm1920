@@ -59,7 +59,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Full disk encryption | untested | untested |
 | Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords and in landscape) |
 | Haptics | untested | P (new `aw8697` driver; feedbackd drives it; on-screen keyboard and PIN pad vibrate, with a quick settings toggle; strength not tuned) |
-| Auto-rotation | - | P (accelerometer axes corrected with a mount matrix; upside-down is suppressed in iio-sensor-proxy; landscape sides not yet confirmed by the owner) |
+| Auto-rotation | - | Y (accelerometer axes corrected with a mount matrix; both landscape sides, never upside down; Auto Rotate toggle in quick settings) |
 | Boot screen | - | P (no kernel log; bootloader logo then the postmarketOS splash, there is no Nura theme) |
 
 ### Modem
