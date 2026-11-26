@@ -46,7 +46,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
 | Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off; see "Modem" below for what it needs) |
-| SMS | N | Y (sent and received on LTE) |
+| SMS | N | Y (confirmed by the owner) |
 | Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
 | GPS | N | untested |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix, see "Charging") |
