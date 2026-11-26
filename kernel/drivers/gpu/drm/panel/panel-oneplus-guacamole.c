@@ -31,6 +31,17 @@
 #define GUACAMOLE_VDISPLAY	3120
 #define GUACAMOLE_BL_MAX	2047
 
+/*
+ * The panel refreshes itself at 60 or 90 Hz. The vendor command sets for the
+ * two rates differ in one value only: bit 4 of WRITE_CONTROL_DISPLAY.
+ */
+#define GUACAMOLE_CTRL_BCTRL	0x20
+#define GUACAMOLE_CTRL_90HZ	0x10
+
+static unsigned int refresh = 90;
+module_param(refresh, uint, 0444);
+MODULE_PARM_DESC(refresh, "Panel refresh rate in Hz, 60 or 90 (default 90)");
+
 struct guacamole_panel {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
@@ -117,7 +128,12 @@ static int guacamole_panel_on(struct guacamole_panel *ctx)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x02);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb5, 0xd3);
 	/* WRITE_CONTROL_DISPLAY: brightness control block on */
-	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
+	if (refresh == 60)
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY,
+					     GUACAMOLE_CTRL_BCTRL);
+	else
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY,
+					     GUACAMOLE_CTRL_BCTRL | GUACAMOLE_CTRL_90HZ);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xa5, 0xa5);
 	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
 
@@ -209,8 +225,9 @@ static int guacamole_panel_unprepare(struct drm_panel *panel)
 /*
  * Command mode: the porches below only describe the transfer window used by
  * the vendor driver (qcom,mdss-mdp-transfer-time-us); the panel self-refreshes.
+ * Both modes need the same link rate, so the pixel clock is the same.
  */
-static const struct drm_display_mode guacamole_panel_mode = {
+static const struct drm_display_mode guacamole_panel_mode_60 = {
 	.clock = (1440 + 16 + 8 + 8) * (3120 + 400 + 28 + 1156) * 60 / 1000,
 	.hdisplay = 1440,
 	.hsync_start = 1440 + 16,
@@ -225,10 +242,27 @@ static const struct drm_display_mode guacamole_panel_mode = {
 	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
 };
 
+static const struct drm_display_mode guacamole_panel_mode_90 = {
+	.clock = (1440 + 16 + 8 + 8) * (3120 + 4 + 4 + 8) * 90 / 1000,
+	.hdisplay = 1440,
+	.hsync_start = 1440 + 16,
+	.hsync_end = 1440 + 16 + 8,
+	.htotal = 1440 + 16 + 8 + 8,
+	.vdisplay = 3120,
+	.vsync_start = 3120 + 4,
+	.vsync_end = 3120 + 4 + 4,
+	.vtotal = 3120 + 4 + 4 + 8,
+	.width_mm = 71,
+	.height_mm = 154,
+	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+};
+
 static int guacamole_panel_get_modes(struct drm_panel *panel,
 				     struct drm_connector *connector)
 {
-	return drm_connector_helper_get_modes_fixed(connector, &guacamole_panel_mode);
+	return drm_connector_helper_get_modes_fixed(connector,
+			refresh == 60 ? &guacamole_panel_mode_60 :
+					&guacamole_panel_mode_90);
 }
 
 static const struct drm_panel_funcs guacamole_panel_funcs = {

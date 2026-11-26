@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=MyeOS
+Description=MyeOS boot animation: the mark draws itself, then a light orbits the ring
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/myeos
+ScriptFile=/usr/share/plymouth/themes/myeos/myeos.script

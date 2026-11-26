@@ -3,7 +3,7 @@ maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=device-oneplus-guacamoleg
 pkgdesc="OnePlus 7 Pro 5G"
 pkgver=1
-pkgrel=11
+pkgrel=12
 url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
 license="MIT"
 arch="aarch64"
@@ -30,7 +30,8 @@ source="
 	sensor-registry.tmpfiles
 	ucm-card.conf
 	ucm-HiFi.conf
-	90-debug-journal-sync.conf
+	ufs-full-speed.tmpfiles
+	shell-animation-speed.conf
 	50-sync-state.cmdline.conf
 	60-quiet-boot.cmdline.conf
 	72-feedbackd-aw8697.rules
@@ -56,8 +57,10 @@ package() {
 		"$pkgdir/usr/share/alsa/ucm2/conf.d/sm8150/OnePlus 7 Pro 5G.conf"
 	install -Dm644 "$srcdir"/ucm-HiFi.conf \
 		"$pkgdir"/usr/share/alsa/ucm2/OnePlus/guacamoleg/HiFi.conf
-	install -Dm644 "$srcdir"/90-debug-journal-sync.conf \
-		"$pkgdir"/usr/lib/systemd/journald.conf.d/90-debug-journal-sync.conf
+	install -Dm644 "$srcdir"/ufs-full-speed.tmpfiles \
+		"$pkgdir"/usr/lib/tmpfiles.d/oneplus-guacamoleg-ufs.conf
+	install -Dm644 "$srcdir"/shell-animation-speed.conf \
+		"$pkgdir"/usr/lib/environment.d/50-oneplus-guacamoleg-shell.conf
 	install -Dm644 "$srcdir"/50-sync-state.cmdline.conf \
 		"$pkgdir"/usr/lib/kernel-cmdline.d/50-oneplus-guacamoleg-sync-state.conf
 	install -Dm644 "$srcdir"/60-quiet-boot.cmdline.conf \
@@ -87,7 +90,8 @@ SKIP  hexagonrpcd-sdsp-root.conf
 SKIP  sensor-registry.tmpfiles
 SKIP  ucm-card.conf
 SKIP  ucm-HiFi.conf
-SKIP  90-debug-journal-sync.conf
+SKIP  ufs-full-speed.tmpfiles
+SKIP  shell-animation-speed.conf
 SKIP  50-sync-state.cmdline.conf
 SKIP  60-quiet-boot.cmdline.conf
 SKIP  72-feedbackd-aw8697.rules

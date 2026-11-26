@@ -1,0 +1,54 @@
+# MyeOS identity: OS name, boot animation, login-screen logo.
+# The images are rendered by branding/make-logo.py in the repository root;
+# run branding/build-assets.sh after changing the logo.
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-branding
+pkgver=1
+pkgrel=0
+pkgdesc="MyeOS name, logo and boot animation (built by PrivacyPortal)"
+url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
+arch="noarch"
+license="MIT AND CC-BY-SA-4.0"
+depends="postmarketos-bootsplash"
+# os-release belongs to postmarketos-release and the splash defaults to
+# postmarketos-bootsplash; this package is allowed to take both over.
+replaces="postmarketos-release postmarketos-bootsplash"
+replaces_priority=200
+options="!check"
+source="
+	myeos-plymouth-frames.tar.gz
+	myeos.plymouth
+	myeos.script
+	plymouthd.conf
+	os-release
+	20_myeos.gschema.override
+	myeos-logo.png
+	myeos-logo.svg
+"
+
+package() {
+	local theme="$pkgdir"/usr/share/plymouth/themes/myeos
+	mkdir -p "$theme"
+	cp "$srcdir"/plymouth/*.png "$theme"/
+	install -Dm644 "$srcdir"/myeos.plymouth "$srcdir"/myeos.script -t "$theme"
+
+	install -Dm644 "$srcdir"/plymouthd.conf \
+		"$pkgdir"/usr/share/plymouth/plymouthd.defaults
+	install -Dm644 "$srcdir"/os-release "$pkgdir"/usr/lib/os-release
+	install -Dm644 "$srcdir"/20_myeos.gschema.override \
+		-t "$pkgdir"/usr/share/glib-2.0/schemas
+	install -Dm644 "$srcdir"/myeos-logo.png -t "$pkgdir"/usr/share/pixmaps
+	install -Dm644 "$srcdir"/myeos-logo.svg \
+		-t "$pkgdir"/usr/share/icons/hicolor/scalable/apps
+}
+
+sha512sums="
+725e3aae0d0c058853a038af12cd6e688fa9b67d662f31c25b01bbecfbd7b0b2e87d5af9370b7aa9899806d6da03563e1371b54629b409629cbdae8ed767e1fa  myeos-plymouth-frames.tar.gz
+71b9dacff3d5ebe18fd43c200a1f8ab6c62528242692ce7c4594d757b4498479b53ab3cedd77828c55245bc3b60c2c1b241f300acd8ad70c41bf4926eda26fe7  myeos.plymouth
+64dae8ab0620e11598237523bad48bf21167066acdc72ecbf43d73e77dfaab442260d0851a2f561d82f66fd3f1305cb0a9c88bf5e125d7782c92ccb050819b8a  myeos.script
+28a3e4e0b4d1d450472e6d9429712512715dff9f3ca55f879b15cde9eeb6581a18424c56448aa2d3b152542fc8bae71da54be058d6cc93b4948b13349395f0e0  plymouthd.conf
+f582c9d267adcef5513fbe3cb3fb8e563693264aa851192fb6643c5fd9b2d3f1b3fbcb62f3623c958529507c7a233106447fc8ef6adaeb3b090fdad3779b7e9d  os-release
+c067f74b44191105337b5a515a9c0a74c0afd37c91f5ef7b2b5bcd0cae67f10439ee1e6927e25895101f6161b756b581cb5321f5cc9e6eb6531586a74f1b521d  20_myeos.gschema.override
+ae439b003907b3fb4abe4e1c33d39579ba6d9373c5d9ae49c752218c7c2df0ae7e1c2e2e47bd4d1507d7422e855e5b4ccdff6cb15ccee35b51187e425d8c70a5  myeos-logo.png
+1ab4687843d7e625c3ffc7f0774c361ba554975fa8cad7d3f763f227930ae0e2181003ec2ef1bda18ba7cd86d5b35f303b33d8a53df27af5b017ea894dd8aafe  myeos-logo.svg
+"

@@ -1,0 +1,4 @@
+# Keep the UFS link at full speed. With clock scaling on, the link idles in
+# HS-G1 and small random reads are about four times slower (measured: 1900
+# against 8100 4k reads per second), which is what app launches are made of.
+w /sys/devices/platform/soc@0/1d84000.ufshc/clkscale_enable - - - - 0

@@ -1,0 +1,72 @@
+# MyeOS boot animation.
+#
+# intro-0..35: the "m" draws itself, the ring and the name fade in (played once)
+# loop-0..47:  a light orbits the ring (repeats until the system is up)
+#
+# Frames are 30 per second; Plymouth calls the refresh function 50 times a
+# second. Loop frames are loaded one per refresh while the intro plays, so the
+# first frame is on screen as early as possible.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+global.intro_count = 36;
+global.loop_count = 48;
+global.tick = 0;
+global.loaded = 0;
+global.shown = -1;
+
+for (i = 0; i < intro_count; i++)
+    intro[i] = Image("intro-" + i + ".png");
+
+global.logo = Sprite(intro[0]);
+logo.SetX(Window.GetX() + Window.GetWidth() / 2 - intro[0].GetWidth() / 2);
+logo.SetY(Window.GetY() + Window.GetHeight() / 2 - intro[0].GetHeight() / 2);
+logo.SetZ(10);
+
+fun refresh_callback()
+{
+    if (loaded < loop_count) {
+        loop[loaded] = Image("loop-" + loaded + ".png");
+        loaded++;
+    }
+
+    frame = Math.Int(tick * 30 / 50);
+    tick++;
+
+    if (frame < intro_count) {
+        image = intro[frame];
+    } else {
+        index = (frame - intro_count) % loop_count;
+        if (index >= loaded)
+            index = loaded - 1;
+        image = loop[index];
+    }
+
+    if (frame != shown) {
+        logo.SetImage(image);
+        shown = frame;
+    }
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# Messages (for example from a disk unlock prompt) go under the logo.
+global.message_sprite = Sprite();
+message_sprite.SetZ(20);
+
+fun display_message_callback(text)
+{
+    image = Image.Text(text, 0.8, 0.8, 0.8);
+    message_sprite.SetImage(image);
+    message_sprite.SetX(Window.GetX() + Window.GetWidth() / 2 - image.GetWidth() / 2);
+    message_sprite.SetY(Window.GetY() + Window.GetHeight() * 0.8);
+}
+
+fun hide_message_callback(text)
+{
+    message_sprite.SetOpacity(0);
+}
+
+Plymouth.SetMessageFunction(display_message_callback);
+Plymouth.SetHideMessageFunction(hide_message_callback);
