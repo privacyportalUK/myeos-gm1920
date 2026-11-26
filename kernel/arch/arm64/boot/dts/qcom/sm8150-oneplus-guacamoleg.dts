@@ -1,0 +1,746 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Device tree for the OnePlus 7 Pro 5G (guacamoleg, GM1920, project 18827).
+ *
+ * Shares the SM8150 OnePlus base with the 4G OnePlus 7 Pro, but the 5G
+ * variant's firmware places rmtfs at 0xeb101000 and its TrustZone removed
+ * region is 0x5500000 bytes long. All values here were read from the running
+ * downstream kernel (/sys/firmware/fdt, /sys/class/uio, dmesg).
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/arm/qcom,ids.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/gpio-keys.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6voice.h>
+#include "sm8150-oneplus-common.dtsi"
+#include "sm8150-wcd9340.dtsi"
+
+/* Re-placed below at the address the 5G firmware uses */
+/delete-node/ &rmtfs_mem;
+
+/ {
+	model = "OnePlus 7 Pro 5G";
+	compatible = "oneplus,guacamoleg", "qcom,sm8150";
+	chassis-type = "handset";
+
+	/* Copied from the downstream base DTB the bootloader selects */
+	qcom,msm-id = <QCOM_ID_SM8150 0x20000>;
+	qcom,board-id = <0x1010008 0x1>;
+
+	aliases {
+		display0 = &framebuffer0;
+		hsuart0 = &uart13;
+		serial0 = &uart2;
+		wifi0 = &wifi;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* Bootloader framebuffer, used until the DSI panel driver loads */
+		framebuffer0: framebuffer@9c000000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0x9c000000 0 (1440 * 3120 * 4)>;
+			width = <1440>;
+			height = <3120>;
+			stride = <(1440 * 4)>;
+			format = "a8r8g8b8";
+			display = <&panel>;
+			clocks = <&gcc GCC_DISP_HF_AXI_CLK>;
+		};
+	};
+
+	battery: battery {
+		compatible = "simple-battery";
+
+		/* qcom,battery-data "OP_4000mAh" */
+		charge-full-design-microamp-hours = <4000000>;
+		energy-full-design-microwatt-hours = <15400000>;
+		voltage-min-design-microvolt = <3400000>;
+		/* JEITA normal range float voltage */
+		voltage-max-design-microvolt = <4350000>;
+		/*
+		 * Downstream allows 5.4 A through the Warp MCU at 11-40 C and
+		 * 2.5 A outside it. Mainline has no JEITA handling or Warp,
+		 * so use the conservative 2.5 A everywhere.
+		 */
+		constant-charge-current-max-microamp = <2500000>;
+		charge-term-current-microamp = <150000>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "Volume keys";
+		autorepeat;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&vol_up_n &vol_down_n>;
+
+		key-vol-up {
+			label = "Volume up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&pm8150_gpios 6 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+
+		key-vol-down {
+			label = "Volume down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&pm8150_gpios 7 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+	};
+
+	/* Three-position alert slider, one active-low GPIO per position */
+	alert-slider {
+		compatible = "gpio-keys";
+		label = "Alert slider";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&alert_slider_default>;
+
+		switch-top {
+			label = "Silent";
+			linux,input-type = <EV_ABS>;
+			linux,code = <ABS_SND_PROFILE>;
+			linux,input-value = <SND_PROFILE_SILENT>;
+			gpios = <&tlmm 27 GPIO_ACTIVE_LOW>;
+			linux,can-disable;
+		};
+
+		switch-middle {
+			label = "Vibrate";
+			linux,input-type = <EV_ABS>;
+			linux,code = <ABS_SND_PROFILE>;
+			linux,input-value = <SND_PROFILE_VIBRATE>;
+			gpios = <&tlmm 134 GPIO_ACTIVE_LOW>;
+			linux,can-disable;
+		};
+
+		switch-bottom {
+			label = "Ring";
+			linux,input-type = <EV_ABS>;
+			linux,code = <ABS_SND_PROFILE>;
+			linux,input-value = <SND_PROFILE_RING>;
+			gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
+			linux,can-disable;
+		};
+	};
+
+	/* Panel VCI rail, switched by the vendor "POC" GPIO */
+	panel_vci_3v0: panel-vci-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_vci_3v0";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+
+		gpio = <&tlmm 130 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_vci_en>;
+	};
+
+	/* Touch controller 1.8 V rail, switched by the vendor "tp1v8" GPIO */
+	ts_vdd_1p8: ts-vdd-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vdd_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+
+		gpio = <&tlmm 119 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_vdd_en>;
+	};
+
+	reserved-memory {
+		/* Downstream abl_unmapped_mem, not covered by sm8150.dtsi */
+		abl_unmapped_mem: memory@85f40000 {
+			reg = <0x0 0x85f40000 0x0 0xc0000>;
+			no-map;
+		};
+
+		/*
+		 * The 5G firmware allocates rmtfs here (read from
+		 * /sys/class/uio/uio0 under Android), with guard pages
+		 * either side.
+		 */
+		rmtfs_lower_guard: memory@eb100000 {
+			reg = <0x0 0xeb100000 0x0 0x1000>;
+			no-map;
+		};
+
+		rmtfs_mem: memory@eb101000 {
+			compatible = "qcom,rmtfs-mem";
+			reg = <0x0 0xeb101000 0x0 0x200000>;
+			no-map;
+
+			qcom,client-id = <1>;
+			qcom,vmid = <15>;
+		};
+
+		rmtfs_upper_guard: memory@eb301000 {
+			reg = <0x0 0xeb301000 0x0 0x1000>;
+			no-map;
+		};
+
+		cont_splash_mem: memory@9c000000 {
+			reg = <0x0 0x9c000000 0x0 0x2400000>;
+			no-map;
+		};
+
+		pil_buffer_p2_mem: memory@a0000000 {
+			reg = <0x0 0xa0000000 0x0 0x1000000>;
+			no-map;
+		};
+
+		pil_buffer_p1_mem: memory@a1000000 {
+			reg = <0x0 0xa1000000 0x0 0x2c00000>;
+			no-map;
+		};
+
+		/* PCIe MHI buffers for the SDX50M 5G modem */
+		mhi_mem: memory@a3c00000 {
+			reg = <0x0 0xa3c00000 0x0 0x1000000>;
+			no-map;
+		};
+
+		cdsp_sec_mem: memory@a4c00000 {
+			reg = <0x0 0xa4c00000 0x0 0x3c00000>;
+			no-map;
+		};
+
+		/*
+		 * Same location and zone layout as the vendor kernel, so the
+		 * console log of a crashed mainline boot shows up in Android's
+		 * /sys/fs/pstore and vice versa. OnePlus subtracts a 4 KiB
+		 * "devinfo" zone from the dump area; shrinking the region by
+		 * 4 KiB puts console/ftrace/pmsg at the same offsets.
+		 */
+		ramoops@a9800000 {
+			compatible = "ramoops";
+			reg = <0x0 0xa9800000 0x0 0x3ff000>;
+			record-size = <0x40000>;
+			console-size = <0x40000>;
+			ftrace-size = <0x40000>;
+			pmsg-size = <0x200000>;
+		};
+
+		mtp_mem: memory@ac300000 {
+			reg = <0x0 0xac300000 0x0 0xb00000>;
+			no-map;
+		};
+	};
+};
+
+/* The TrustZone removed region is larger on this device than on the MTP */
+&tz_mem {
+	reg = <0x0 0x86200000 0x0 0x5500000>;
+};
+
+/*
+ * Downstream reserves 0x85d00000-0x85f40000 for XBL/AOP (abl_unmapped_mem1 +
+ * xbl_aop_mem). sm8150.dtsi only covers 0x85d00000-0x85e40000, and the kernel
+ * touching the remaining 768 KiB makes the secure world reset the SoC.
+ */
+&xbl_mem {
+	reg = <0x0 0x85d00000 0x0 0x200000>;
+};
+
+&gmu {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+
+	zap-shader {
+		memory-region = <&gpu_mem>;
+		firmware-name = "qcom/sm8150/oneplus/guacamoleg/a640_zap.mbn";
+	};
+};
+
+&i2c4 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	/* Bottom speaker */
+	tfa9874_right: audio-codec@34 {
+		compatible = "nxp,tfa9874";
+		reg = <0x34>;
+		reset-gpios = <&tlmm 37 GPIO_ACTIVE_HIGH>;
+		nxp,tdm-speaker-slot = <1>;
+		#sound-dai-cells = <0>;
+		sound-name-prefix = "Right";
+	};
+
+	/* Earpiece, doubles as the top speaker */
+	tfa9874_left: audio-codec@35 {
+		compatible = "nxp,tfa9874";
+		reg = <0x35>;
+		reset-gpios = <&tlmm 100 GPIO_ACTIVE_HIGH>;
+		nxp,tdm-speaker-slot = <0>;
+		#sound-dai-cells = <0>;
+		sound-name-prefix = "Left";
+	};
+};
+
+&i2c8 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	fuel-gauge@55 {
+		compatible = "ti,bq27411";
+		reg = <0x55>;
+		monitored-battery = <&battery>;
+	};
+};
+
+&i2c17 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	touchscreen@48 {
+		compatible = "samsung,s6sy761";
+		reg = <0x48>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <122 IRQ_TYPE_LEVEL_LOW>;
+		avdd-supply = <&vreg_l17a_3p0>;
+		vdd-supply = <&ts_vdd_1p8>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_irq_default &ts_reset_default>;
+	};
+};
+
+&ipa {
+	qcom,gsi-loader = "self";
+	memory-region = <&ipa_fw_mem>;
+	firmware-name = "qcom/sm8150/oneplus/guacamoleg/ipa_fws.mbn";
+	status = "okay";
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l3c_1p2>;
+	status = "okay";
+
+	panel: panel@0 {
+		compatible = "oneplus,guacamole-panel";
+		reg = <0>;
+
+		vddio-supply = <&vreg_l14a_1p8>;
+		vci-supply = <&panel_vci_3v0>;
+		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
+
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&panel_reset_default &panel_te_default>;
+		pinctrl-1 = <&panel_reset_sleep &panel_te_default>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l5a_0p875>;
+	status = "okay";
+};
+
+&pm8150_gpios {
+	vol_up_n: vol-up-n-state {
+		pins = "gpio6";
+		function = PMIC_GPIO_FUNC_NORMAL;
+		input-enable;
+		bias-pull-up;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_NO>;
+	};
+
+	vol_down_n: vol-down-n-state {
+		pins = "gpio7";
+		function = PMIC_GPIO_FUNC_NORMAL;
+		input-enable;
+		bias-pull-up;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_NO>;
+	};
+};
+
+&pm8150b_charger {
+	monitored-battery = <&battery>;
+	status = "okay";
+};
+
+/* Lets "reboot bootloader" / "reboot recovery" reach the bootloader */
+&pon {
+	mode-bootloader = <0x2>;
+	mode-recovery = <0x1>;
+};
+
+/* Volume down is PM8150 GPIO7 on this board, not RESIN */
+&pon_resin {
+	status = "disabled";
+};
+
+&q6afedai {
+	dai@22 {
+		reg = <QUATERNARY_MI2S_RX>;
+		/* Downstream qcom,msm-mi2s-rx-lines = <2>: data line SD1 */
+		qcom,sd-lines = <1>;
+	};
+};
+
+&q6asmdai {
+	dai@0 {
+		reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
+	};
+
+	dai@1 {
+		reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
+	};
+};
+
+&q6cvp {
+	status = "okay";
+};
+
+&q6cvs {
+	status = "okay";
+};
+
+&q6mvm {
+	status = "okay";
+};
+
+&q6voicedai {
+	dai@1 {
+		reg = <VOICEMMODE1>;
+	};
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&qupv3_id_2 {
+	status = "okay";
+};
+
+&remoteproc_adsp {
+	firmware-name = "qcom/sm8150/oneplus/guacamoleg/adsp.mbn";
+	status = "okay";
+};
+
+&remoteproc_cdsp {
+	firmware-name = "qcom/sm8150/oneplus/guacamoleg/cdsp.mbn";
+	status = "okay";
+};
+
+&remoteproc_mpss {
+	firmware-name = "qcom/sm8150/oneplus/guacamoleg/modem.mbn";
+	status = "okay";
+};
+
+&remoteproc_slpi {
+	firmware-name = "qcom/sm8150/oneplus/guacamoleg/slpi.mbn";
+	status = "okay";
+};
+
+&sound {
+	compatible = "qcom,sm8150-sndcard";
+	model = "OnePlus 7 Pro 5G";
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&quat_mi2s_active &quat_mi2s_sd0_active &quat_mi2s_sd1_active>;
+
+	audio-routing = "RX_BIAS", "MCLK",
+			"AMIC1", "MIC BIAS1",
+			"AMIC2", "MIC BIAS2",
+			"AMIC3", "MIC BIAS4",
+			"AMIC4", "MIC BIAS1",
+			"AMIC5", "MIC BIAS1";
+
+	mm1-dai-link {
+		link-name = "MultiMedia1";
+
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+		};
+	};
+
+	mm2-dai-link {
+		link-name = "MultiMedia2";
+
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
+		};
+	};
+
+	voicemmode1-dai-link {
+		link-name = "VoiceMMode1";
+
+		cpu {
+			sound-dai = <&q6voicedai VOICEMMODE1>;
+		};
+	};
+
+	speaker-dai-link {
+		link-name = "Speaker Playback";
+
+		cpu {
+			sound-dai = <&q6afedai QUATERNARY_MI2S_RX>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&tfa9874_left>, <&tfa9874_right>;
+		};
+	};
+
+	slim-dai-link {
+		link-name = "SLIM Playback 1";
+
+		cpu {
+			sound-dai = <&q6afedai SLIMBUS_0_RX>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&wcd9340 0>;
+		};
+	};
+
+	slimcap-dai-link {
+		link-name = "SLIM Capture 1";
+
+		cpu {
+			sound-dai = <&q6afedai SLIMBUS_0_TX>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&wcd9340 1>;
+		};
+	};
+};
+
+&tlmm {
+	/*
+	 * Owned by TrustZone on the 5G variant; touching any of them resets
+	 * the SoC. Found by bisecting on the device: the 4G list (0-3,
+	 * 126-129) plus 4, 5, 83 and 84.
+	 */
+	gpio-reserved-ranges = <0 6>, <83 2>, <126 4>;
+
+	quat_mi2s_active: quat-mi2s-active-state {
+		pins = "gpio137", "gpio138";
+		function = "qua_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	quat_mi2s_sd0_active: quat-mi2s-sd0-active-state {
+		pins = "gpio139";
+		function = "qua_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	quat_mi2s_sd1_active: quat-mi2s-sd1-active-state {
+		pins = "gpio140";
+		function = "qua_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	alert_slider_default: alert-slider-default-state {
+		pins = "gpio27", "gpio125", "gpio134";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	panel_reset_default: panel-reset-default-state {
+		pins = "gpio6";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	panel_reset_sleep: panel-reset-sleep-state {
+		pins = "gpio6";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	panel_te_default: panel-te-default-state {
+		pins = "gpio8";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	panel_vci_en: panel-vci-en-state {
+		pins = "gpio130";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	qup_uart13_default: qup-uart13-default-state {
+		pins = "gpio43", "gpio44", "gpio45", "gpio46";
+		function = "qup13";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qup_uart13_sleep: qup-uart13-sleep-state {
+		pinmux {
+			pins = "gpio43", "gpio44", "gpio45", "gpio46";
+			function = "gpio";
+		};
+
+		pinconf-cts {
+			pins = "gpio43";
+			bias-pull-down;
+		};
+
+		pinconf-rts {
+			pins = "gpio44";
+			bias-pull-down;
+		};
+
+		pinconf-tx {
+			pins = "gpio45";
+			bias-pull-up;
+		};
+
+		pinconf-rx {
+			pins = "gpio46";
+			bias-pull-up;
+		};
+	};
+
+	ts_irq_default: ts-irq-default-state {
+		pins = "gpio122";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	ts_reset_default: ts-reset-default-state {
+		pins = "gpio54";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	ts_vdd_en: ts-vdd-en-state {
+		pins = "gpio119";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+};
+
+&uart13 {
+	status = "okay";
+
+	/delete-property/ interrupts;
+	interrupts-extended = <&intc GIC_SPI 585 IRQ_TYPE_LEVEL_HIGH>,
+			      <&tlmm 46 IRQ_TYPE_EDGE_FALLING>;
+
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&qup_uart13_default>;
+	pinctrl-1 = <&qup_uart13_sleep>;
+
+	bluetooth {
+		compatible = "qcom,wcn3990-bt";
+
+		vddio-supply = <&vreg_s4a_1p8>;
+		vddxo-supply = <&vreg_l7a_1p8>;
+		vddrf-supply = <&vreg_l2c_1p3>;
+		vddch0-supply = <&vreg_l11c_3p3>;
+		swctrl-gpios = <&tlmm 50 GPIO_ACTIVE_HIGH>;
+		max-speed = <3200000>;
+		/* From the bluetooth partition; the BT board id is 0, so the default NVM */
+		firmware-name = "oneplus-guacamoleg/crnv21.bin",
+				"oneplus-guacamoleg/crbtfw21.tlv";
+	};
+};
+
+&wcd9340 {
+	reset-gpios = <&tlmm 143 GPIO_ACTIVE_HIGH>;
+	vdd-buck-sido-supply = <&vreg_s4a_1p8>;
+	vdd-buck-supply = <&vreg_s4a_1p8>;
+	vdd-tx-supply = <&vreg_s4a_1p8>;
+	vdd-rx-supply = <&vreg_s4a_1p8>;
+	vdd-io-supply = <&vreg_s4a_1p8>;
+
+	/* Downstream qcom,cdc-micbias*-mv */
+	qcom,micbias1-microvolt = <2700000>;
+	qcom,micbias2-microvolt = <2700000>;
+	qcom,micbias3-microvolt = <1800000>;
+	qcom,micbias4-microvolt = <2700000>;
+};
+
+&wifi {
+	vdd-0.8-cx-mx-supply = <&vreg_l1a_0p75>;
+	vdd-1.8-xo-supply = <&vreg_l7a_1p8>;
+	vdd-1.3-rfa-supply = <&vreg_l2c_1p3>;
+	vdd-3.3-ch0-supply = <&vreg_l11c_3p3>;
+
+	/* Board data lives in ath10k/WCN3990/hw1.0/oneplus-guacamoleg/ */
+	firmware-name = "oneplus-guacamoleg";
+	qcom,calibration-variant = "oneplus_guacamoleg";
+
+	/*
+	 * WLAN.HL.3.2.0.c2 crashes (EX:wlan_process, WLAN RT) on the thermal
+	 * WMI_PDEV_SET_QUIET_MODE command and takes the modem down with it.
+	 */
+	qcom,snoc-no-quiet-mode-quirk;
+	/* ...and only starts a station vdev once its BSS peer exists */
+	qcom,snoc-vdev-start-after-peer-quirk;
+	/*
+	 * The board is only calibrated for 20 MHz on 2.4 GHz and up to 80 MHz
+	 * on 5 GHz (downstream: gChannelBondingMode24GHz=0, gVhtChannelWidth=2).
+	 */
+	qcom,snoc-limit-chan-width-quirk;
+
+	status = "okay";
+};

@@ -1,0 +1,73 @@
+# Reference: <https://postmarketos.org/devicepkg>
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=device-oneplus-guacamoleg
+pkgdesc="OnePlus 7 Pro 5G"
+pkgver=1
+pkgrel=7
+url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	firmware-oneplus-guacamoleg
+	firmware-qcom-adreno-a640
+	hexagonrpcd
+	linux-oneplus-guacamoleg
+	mkbootimg
+	postmarketos-base
+	soc-qcom
+	soc-qcom-modem
+	soc-qcom-qbootctl
+"
+makedepends="devicepkg-dev"
+subpackages="$pkgname-openrc"
+install="$pkgname-openrc.post-install"
+source="
+	deviceinfo
+	hexagonrpcd.confd
+	modules-initfs
+	hexagonrpcd-sdsp-root.conf
+	sensor-registry.tmpfiles
+	ucm-card.conf
+	ucm-HiFi.conf
+	90-debug-journal-sync.conf
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+
+	install -Dm644 "$srcdir"/hexagonrpcd.confd \
+		"$pkgdir"/usr/share/hexagonrpcd/hexagonrpcd-sdsp.conf
+	install -Dm644 "$srcdir"/hexagonrpcd-sdsp-root.conf \
+		"$pkgdir"/usr/lib/systemd/system/hexagonrpcd-sdsp.service.d/10-guacamoleg.conf
+	install -Dm644 "$srcdir"/sensor-registry.tmpfiles \
+		"$pkgdir"/usr/lib/tmpfiles.d/oneplus-guacamoleg-sensors.conf
+	install -Dm644 "$srcdir"/ucm-card.conf \
+		"$pkgdir/usr/share/alsa/ucm2/conf.d/sm8150/OnePlus 7 Pro 5G.conf"
+	install -Dm644 "$srcdir"/ucm-HiFi.conf \
+		"$pkgdir"/usr/share/alsa/ucm2/OnePlus/guacamoleg/HiFi.conf
+	install -Dm644 "$srcdir"/90-debug-journal-sync.conf \
+		"$pkgdir"/usr/lib/systemd/journald.conf.d/90-debug-journal-sync.conf
+}
+
+openrc() {
+	default_openrc
+	depends="hexagonrpcd-openrc"
+
+	mkdir -p "$subpkgdir"
+}
+
+sha512sums="
+SKIP  deviceinfo
+SKIP  hexagonrpcd.confd
+SKIP  modules-initfs
+SKIP  hexagonrpcd-sdsp-root.conf
+SKIP  sensor-registry.tmpfiles
+SKIP  ucm-card.conf
+SKIP  ucm-HiFi.conf
+SKIP  90-debug-journal-sync.conf
+"

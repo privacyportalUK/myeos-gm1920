@@ -23,7 +23,7 @@ Nura's existing `oneplus-guacamole` package targets the 4G OnePlus 7 Pro
 |---|---|---|
 | SoC | Qualcomm SM8150 (Snapdragon 855) | |
 | Display | Samsung AMOLED, DSC command mode, 1440x3120 (`dsi_samsung_oneplus_dsc_cmd`) | DSI0 |
-| Touch | Samsung S6SY761 (alternative: Synaptics S3706) | i2c-5 @0x48 / @0x20 |
+| Touch | Samsung S6SY761 (alternative: Synaptics S3706) | Y |
 | Speaker amps | 2x NXP TFA98xx | i2c-0 @0x34, @0x35 |
 | Audio codec | WCD9340 (Tavil) | SLIMbus + SPI |
 | USB-C audio switch | FSA4480 | i2c-0 @0x42 |
@@ -40,23 +40,23 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 
 | Feature | Wiki (7 Pro) | 7 Pro 5G (this port) |
 |---|---|---|
-| Flashing | Y | – |
-| USB networking | Y | – |
-| Touch | Y | – |
-| Screen | P (simplefb only) | – |
-| Wi-Fi | N | – |
-| Mobile data | N | – |
-| SMS | N | – |
-| Calls | N | – |
-| GPS | N | – |
-| Battery | untested | – |
-| 3D acceleration | untested | – |
-| Accelerometer / sensors | untested | – |
-| Audio | untested | – |
-| Bluetooth | untested | – |
-| Camera | untested | – |
-| XWayland | untested | – |
-| Full disk encryption | untested | – |
+| Flashing | Y | Y (rootfs in `system_a`, kernel via `fastboot boot`; needs an empty DTBO) |
+| USB networking | Y | Y (NCM, SSH on 172.16.42.1; USB ID changed so Windows does not bind its ADB driver) |
+| Touch | Y | Y |
+| Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
+| Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
+| Mobile data | N | untested (modem and IPA are up; no SIM in the test phone yet) |
+| SMS | N | untested (no SIM yet) |
+| Calls | N | untested (no SIM yet; q6voice drivers are built) |
+| GPS | N | untested |
+| Battery | untested | Y (gauge is a bq27411; charging status not verified) |
+| 3D acceleration | untested | Y (GNOME Shell on freedreno; one GPU fault seen in the log) |
+| Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
+| Audio | untested | P (speaker path plays without errors, not confirmed by ear; microphones and headset not done) |
+| Bluetooth | untested | P (controller up, scanning finds devices; pairing and audio untested) |
+| Camera | untested | N (no mainline camera drivers for this board) |
+| XWayland | untested | untested (installed) |
+| Full disk encryption | untested | untested |
 
 ## Sources this builds on
 
@@ -66,10 +66,12 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 
 ## Repository layout
 
-- `reference/upstream-dts/`: the current SM8150 device trees from the Nura kernel fork, used as the starting point and for comparison.
-
-Device packages, kernel patches and firmware packaging scripts are added here as the port progresses.
-
+- `kernel/patches/`: the patch series on top of the Nura SM8150 kernel (`sm8150/7.4-rc1-wip`): panel driver, device tree, call audio, and the fixes for RPMh reads, the sensor DSP (FastRPC), Wi-Fi (ath10k) and QRTR.
+- `kernel/arch`, `kernel/drivers`, `kernel/sound`: the new files from that series, for reading without applying it.
+- `pmaports/device/testing/`: `device-`, `linux-` and `firmware-oneplus-guacamoleg` packages.
+- `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
+- `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
+- `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
 ## Not in this repository
 
 Partition backups, proprietary firmware blobs and anything that identifies a

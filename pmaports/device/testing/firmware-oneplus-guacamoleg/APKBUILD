@@ -1,0 +1,27 @@
+# The firmware is proprietary and is NOT distributed with this repository.
+# Generate the source tarball from your own phone's partition dumps with
+# scripts/extract-firmware.sh and scripts/package-firmware.sh.
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=firmware-oneplus-guacamoleg
+pkgver=1
+pkgrel=3
+pkgdesc="Firmware for the OnePlus 7 Pro 5G (extracted from the device)"
+url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
+arch="aarch64"
+license="proprietary"
+options="!check !strip !archcheck !tracedeps pmb:cross-native"
+source="$pkgname-$pkgver.tar.gz initramfs.files"
+builddir="$srcdir/$pkgname-$pkgver"
+
+package() {
+	mkdir -p "$pkgdir"
+	cp -a "$builddir"/usr "$pkgdir"/
+
+	install -Dm644 "$srcdir"/initramfs.files \
+		"$pkgdir"/usr/share/mkinitfs/files/30-$pkgname.files
+}
+
+sha512sums="
+SKIP  firmware-oneplus-guacamoleg-1.tar.gz
+SKIP  initramfs.files
+"

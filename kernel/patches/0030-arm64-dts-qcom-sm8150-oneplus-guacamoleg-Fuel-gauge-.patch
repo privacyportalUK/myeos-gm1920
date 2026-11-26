@@ -1,0 +1,26 @@
+From 04c35e04521b399a4624721788c0216b54cebd21 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 10:24:12 +0000
+Subject: [PATCH 30/33] arm64: dts: qcom: sm8150-oneplus-guacamoleg: Fuel gauge
+ uses the bq27411 register map
+
+With ti,bq27541 the driver reads the wrong registers (capacity 3512 %,
+temperature -221 C, health dead).
+
+---
+ arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+index 579c60c3c540..b222872044b9 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+@@ -304,7 +304,7 @@ &i2c8 {
+ 	clock-frequency = <400000>;
+ 
+ 	fuel-gauge@55 {
+-		compatible = "ti,bq27541";
++		compatible = "ti,bq27411";
+ 		reg = <0x55>;
+ 		monitored-battery = <&battery>;
+ 	};

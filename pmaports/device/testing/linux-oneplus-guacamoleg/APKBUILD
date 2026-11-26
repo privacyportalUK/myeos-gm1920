@@ -1,0 +1,27 @@
+# Kernel for the OnePlus 7 Pro 5G: the Nura SM8150 fork (sm8150/7.4-rc1-wip)
+# plus the patches in kernel/ of this repository.
+#
+# For fast iteration this packages a kernel built out of tree by
+# scripts/build-kernel.sh, which also creates the source tarball below.
+maintainer="A Root Guy <privacyportal@mail.com>"
+_flavor=oneplus-guacamoleg
+pkgname=linux-$_flavor
+pkgver=7.4_rc1
+pkgrel=0
+pkgdesc="Mainline SM8150 kernel with OnePlus 7 Pro 5G support"
+arch="aarch64"
+_carch="arm64"
+url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+source="$pkgname-$pkgver.tar.gz"
+builddir="$srcdir/$pkgname"
+
+package() {
+	mkdir -p "$pkgdir"
+	cp -a "$builddir"/boot "$builddir"/usr "$pkgdir"/
+}
+
+sha512sums="
+SKIP  linux-oneplus-guacamoleg-7.4_rc1.tar.gz
+"

@@ -1,0 +1,25 @@
+From 0e28d464eb359d0eb831e91de635ace8848886d0 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 05:26:54 +0000
+Subject: [PATCH 27/33] arm64: dts: qcom: sm8150-oneplus-guacamoleg: Disable
+ Wi-Fi for now
+
+The WLAN firmware crashes on vdev creation and takes the modem down
+with it. Keep the node disabled until that is understood.
+
+---
+ arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+index 25526a3edbf7..975d88dd4d86 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+@@ -729,5 +729,6 @@ &wifi {
+ 	firmware-name = "oneplus-guacamoleg";
+ 	qcom,calibration-variant = "oneplus_guacamoleg";
+ 
+-	status = "okay";
++	/* FIXME: WLAN firmware crashes on vdev create and takes the modem down */
++	status = "disabled";
+ };

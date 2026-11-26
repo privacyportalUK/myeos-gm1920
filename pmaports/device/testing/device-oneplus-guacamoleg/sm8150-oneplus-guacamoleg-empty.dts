@@ -1,0 +1,13 @@
+// Flashed to the dtbo partition instead of the vendor overlays, so the
+// bootloader does not try to apply downstream DTBOs to the mainline DTB.
+// The identifiers match the downstream base DTB the bootloader selects.
+/dts-v1/;
+
+/ {
+	model = "SDX50M MTP 18827 15";
+	compatible = "oneplus,guacamoleg", "qcom,sm8150-mtp", "qcom,sm8150";
+	chassis-type = "handset";
+
+	qcom,msm-id = <339 0x20000>;
+	qcom,board-id = <0x1010008 0x1>;
+};

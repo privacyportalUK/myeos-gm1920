@@ -1,0 +1,54 @@
+From d043c02b4311b9c7db02deff1f190a2e338b3cde Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 03:37:02 +0000
+Subject: [PATCH 22/33] arm64: dts: qcom: sm8150: Add q6voice APR service nodes
+
+Add the Q6 Multimode Voice Manager, Core Voice Stream and Core Voice
+Processor APR services used for voice calls. They are disabled by
+default; boards that route call audio through the ADSP enable them.
+
+The protection domain matches adspua.jsn on SM8150 devices.
+
+---
+ arch/arm64/boot/dts/qcom/sm8150.dtsi | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150.dtsi b/arch/arm64/boot/dts/qcom/sm8150.dtsi
+index 877c06499244..02b898c2a1fc 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8150.dtsi
+@@ -4494,6 +4494,34 @@ q6routing: routing {
+ 							#sound-dai-cells = <0>;
+ 						};
+ 					};
++
++					q6mvm: apr-service@9 {
++						compatible = "qcom,q6mvm";
++						reg = <APR_SVC_ADSP_MVM>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++						status = "disabled";
++
++						q6voicedai: dais {
++							compatible = "qcom,q6voice-dais";
++							#address-cells = <1>;
++							#size-cells = <0>;
++							#sound-dai-cells = <1>;
++						};
++					};
++
++					q6cvs: apr-service@a {
++						compatible = "qcom,q6cvs";
++						reg = <APR_SVC_ADSP_CVS>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++						status = "disabled";
++					};
++
++					q6cvp: apr-service@b {
++						compatible = "qcom,q6cvp";
++						reg = <APR_SVC_ADSP_CVP>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++						status = "disabled";
++					};
+ 				};
+ 
+ 				fastrpc {

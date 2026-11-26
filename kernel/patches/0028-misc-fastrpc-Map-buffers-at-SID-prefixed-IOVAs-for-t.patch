@@ -1,0 +1,86 @@
+From b7d4bbb1650617c4d755392227113eed5acbbe0c Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 10:07:28 +0000
+Subject: [PATCH 28/33] misc: fastrpc: Map buffers at SID-prefixed IOVAs for
+ the SM8150 SLPI
+
+The sensor DSP on SM8150 puts the address it receives in a FastRPC
+message on the bus unmodified, including the session ID that the driver
+places in bits 32 and up. The SMMU has no mapping there, so the first
+invocation faults and the sensor PD crashes:
+
+  arm-smmu 15000000.iommu: Unhandled context fault: fsr=0x402,
+    iova=0x1fffff000, cbfrsynra=0x5a1
+  qcom_q6v5_pas 2400000.remoteproc: fatal error received:
+    EX:sensor_process:0x1:frpck_0_0
+
+Allocate the IOVAs for these sessions from the 4 GiB window that already
+carries the SID and pass the address through unchanged.
+
+---
+ drivers/misc/fastrpc.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
+index af18ff1992ee..6c79707f075c 100644
+--- a/drivers/misc/fastrpc.c
++++ b/drivers/misc/fastrpc.c
+@@ -300,6 +300,8 @@ struct fastrpc_soc_data {
+ };
+ 
+ struct fastrpc_channel_ctx {
++	/* The DSP uses the SID-prefixed address as the bus address */
++	bool sid_in_iova;
+ 	int domain_id;
+ 	int sesscount;
+ 	int vmcount;
+@@ -362,6 +364,8 @@ struct fastrpc_user {
+ /* Extract SMMU PA from consolidated IOVA */
+ static inline dma_addr_t fastrpc_ipa_to_dma_addr(struct fastrpc_channel_ctx *cctx, dma_addr_t iova)
+ {
++	if (cctx->sid_in_iova)
++		return iova;
+ 	if (!cctx->soc_data->sid_pos)
+ 		return 0;
+ 	return iova & GENMASK_ULL(cctx->soc_data->sid_pos - 1, 0);
+@@ -374,6 +378,8 @@ static inline dma_addr_t fastrpc_ipa_to_dma_addr(struct fastrpc_channel_ctx *cct
+ static inline u64 fastrpc_sid_offset(struct fastrpc_channel_ctx *cctx,
+ 				     struct fastrpc_session_ctx *sctx)
+ {
++	if (cctx->sid_in_iova)
++		return 0;
+ 	return (u64)sctx->sid << cctx->soc_data->sid_pos;
+ }
+ 
+@@ -2380,6 +2386,18 @@ static int fastrpc_cb_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 	spin_unlock_irqrestore(&cctx->lock, flags);
++	if (cctx->sid_in_iova) {
++		/*
++		 * Allocate IOVAs top-down from the 4 GiB window that carries
++		 * this session's SID in bits 32 and up, so that the address
++		 * handed to the DSP is the one it puts on the bus.
++		 */
++		rc = dma_set_mask_and_coherent(dev, (((u64)sid + 1) << 32) - 1);
++		if (rc)
++			dev_err(dev, "SID-prefixed DMA mask failed\n");
++		return rc;
++	}
++
+ 	rc = dma_set_mask(dev, DMA_BIT_MASK(dma_bits));
+ 	if (rc) {
+ 		dev_err(dev, "%u-bit DMA enable failed\n", dma_bits);
+@@ -2636,6 +2654,12 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 	spin_lock_init(&data->lock);
+ 	idr_init(&data->ctx_idr);
+ 	data->domain_id = domain_id;
++	/*
++	 * The SM8150 sensor DSP does not strip the SID from the addresses it
++	 * is given: it faults on (sid << 32 | iova) in the SMMU.
++	 */
++	data->sid_in_iova = domain_id == SDSP_DOMAIN_ID &&
++			    of_machine_is_compatible("qcom,sm8150");
+ 	data->rpdev = rpdev;
+ 	dev_set_drvdata(&rpdev->dev, data);
+ 

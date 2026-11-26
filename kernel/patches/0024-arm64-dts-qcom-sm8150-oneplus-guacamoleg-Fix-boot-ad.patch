@@ -1,0 +1,483 @@
+From ef5bae0d132cce487fc0d041451e98c7f7db2d7b Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 05:06:12 +0000
+Subject: [PATCH 24/33] arm64: dts: qcom: sm8150-oneplus-guacamoleg: Fix boot,
+ add audio
+
+Reserve the TrustZone-owned GPIOs of the 5G variant (0-5, 83-84,
+126-129), reserve the full XBL/AOP region, match the vendor ramoops
+layout and add PON reboot modes. Wire up the TFA9874 speaker
+amplifiers on Quaternary MI2S, the WCD9340 codec and the q6voice
+services.
+
+Also teach the TFA987x driver the 32-bit slot format, per-amplifier
+TDM slots and the reset GPIO used on this board.
+
+---
+ .../dts/qcom/sm8150-oneplus-guacamoleg.dts    | 215 +++++++++++++++++-
+ sound/soc/codecs/tfa9872.c                    | 112 ++++++++-
+ 2 files changed, 321 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+index f4e887082b41..25526a3edbf7 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+@@ -17,7 +17,11 @@
+ #include <dt-bindings/interrupt-controller/irq.h>
+ #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
++#include <dt-bindings/sound/qcom,q6afe.h>
++#include <dt-bindings/sound/qcom,q6asm.h>
++#include <dt-bindings/sound/qcom,q6voice.h>
+ #include "sm8150-oneplus-common.dtsi"
++#include "sm8150-wcd9340.dtsi"
+ 
+ /* Re-placed below at the address the 5G firmware uses */
+ /delete-node/ &rmtfs_mem;
+@@ -220,10 +224,16 @@ cdsp_sec_mem: memory@a4c00000 {
+ 			no-map;
+ 		};
+ 
+-		/* Same location the vendor kernel uses, so logs survive a reboot */
++		/*
++		 * Same location and zone layout as the vendor kernel, so the
++		 * console log of a crashed mainline boot shows up in Android's
++		 * /sys/fs/pstore and vice versa. OnePlus subtracts a 4 KiB
++		 * "devinfo" zone from the dump area; shrinking the region by
++		 * 4 KiB puts console/ftrace/pmsg at the same offsets.
++		 */
+ 		ramoops@a9800000 {
+ 			compatible = "ramoops";
+-			reg = <0x0 0xa9800000 0x0 0x400000>;
++			reg = <0x0 0xa9800000 0x0 0x3ff000>;
+ 			record-size = <0x40000>;
+ 			console-size = <0x40000>;
+ 			ftrace-size = <0x40000>;
+@@ -242,6 +252,15 @@ &tz_mem {
+ 	reg = <0x0 0x86200000 0x0 0x5500000>;
+ };
+ 
++/*
++ * Downstream reserves 0x85d00000-0x85f40000 for XBL/AOP (abl_unmapped_mem1 +
++ * xbl_aop_mem). sm8150.dtsi only covers 0x85d00000-0x85e40000, and the kernel
++ * touching the remaining 768 KiB makes the secure world reset the SoC.
++ */
++&xbl_mem {
++	reg = <0x0 0x85d00000 0x0 0x200000>;
++};
++
+ &gmu {
+ 	status = "okay";
+ };
+@@ -259,7 +278,25 @@ &i2c4 {
+ 	status = "okay";
+ 	clock-frequency = <400000>;
+ 
+-	/* Speaker amplifiers (2x NXP TFA9874) and the USB-C audio switch go here */
++	/* Bottom speaker */
++	tfa9874_right: audio-codec@34 {
++		compatible = "nxp,tfa9874";
++		reg = <0x34>;
++		reset-gpios = <&tlmm 37 GPIO_ACTIVE_HIGH>;
++		nxp,tdm-speaker-slot = <1>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "Right";
++	};
++
++	/* Earpiece, doubles as the top speaker */
++	tfa9874_left: audio-codec@35 {
++		compatible = "nxp,tfa9874";
++		reg = <0x35>;
++		reset-gpios = <&tlmm 100 GPIO_ACTIVE_HIGH>;
++		nxp,tdm-speaker-slot = <0>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "Left";
++	};
+ };
+ 
+ &i2c8 {
+@@ -358,11 +395,53 @@ &pm8150b_charger {
+ 	status = "okay";
+ };
+ 
++/* Lets "reboot bootloader" / "reboot recovery" reach the bootloader */
++&pon {
++	mode-bootloader = <0x2>;
++	mode-recovery = <0x1>;
++};
++
+ /* Volume down is PM8150 GPIO7 on this board, not RESIN */
+ &pon_resin {
+ 	status = "disabled";
+ };
+ 
++&q6afedai {
++	dai@22 {
++		reg = <QUATERNARY_MI2S_RX>;
++		/* Downstream qcom,msm-mi2s-rx-lines = <2>: data line SD1 */
++		qcom,sd-lines = <1>;
++	};
++};
++
++&q6asmdai {
++	dai@0 {
++		reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
++	};
++
++	dai@1 {
++		reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
++	};
++};
++
++&q6cvp {
++	status = "okay";
++};
++
++&q6cvs {
++	status = "okay";
++};
++
++&q6mvm {
++	status = "okay";
++};
++
++&q6voicedai {
++	dai@1 {
++		reg = <VOICEMMODE1>;
++	};
++};
++
+ &qupv3_id_0 {
+ 	status = "okay";
+ };
+@@ -391,7 +470,122 @@ &remoteproc_slpi {
+ 	status = "okay";
+ };
+ 
++&sound {
++	compatible = "qcom,sm8150-sndcard";
++	model = "OnePlus 7 Pro 5G";
++
++	pinctrl-names = "default";
++	pinctrl-0 = <&quat_mi2s_active &quat_mi2s_sd0_active &quat_mi2s_sd1_active>;
++
++	audio-routing = "RX_BIAS", "MCLK",
++			"AMIC1", "MIC BIAS1",
++			"AMIC2", "MIC BIAS2",
++			"AMIC3", "MIC BIAS4",
++			"AMIC4", "MIC BIAS1",
++			"AMIC5", "MIC BIAS1";
++
++	mm1-dai-link {
++		link-name = "MultiMedia1";
++
++		cpu {
++			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
++		};
++	};
++
++	mm2-dai-link {
++		link-name = "MultiMedia2";
++
++		cpu {
++			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
++		};
++	};
++
++	voicemmode1-dai-link {
++		link-name = "VoiceMMode1";
++
++		cpu {
++			sound-dai = <&q6voicedai VOICEMMODE1>;
++		};
++	};
++
++	speaker-dai-link {
++		link-name = "Speaker Playback";
++
++		cpu {
++			sound-dai = <&q6afedai QUATERNARY_MI2S_RX>;
++		};
++
++		platform {
++			sound-dai = <&q6routing>;
++		};
++
++		codec {
++			sound-dai = <&tfa9874_left>, <&tfa9874_right>;
++		};
++	};
++
++	slim-dai-link {
++		link-name = "SLIM Playback 1";
++
++		cpu {
++			sound-dai = <&q6afedai SLIMBUS_0_RX>;
++		};
++
++		platform {
++			sound-dai = <&q6routing>;
++		};
++
++		codec {
++			sound-dai = <&wcd9340 0>;
++		};
++	};
++
++	slimcap-dai-link {
++		link-name = "SLIM Capture 1";
++
++		cpu {
++			sound-dai = <&q6afedai SLIMBUS_0_TX>;
++		};
++
++		platform {
++			sound-dai = <&q6routing>;
++		};
++
++		codec {
++			sound-dai = <&wcd9340 1>;
++		};
++	};
++};
++
+ &tlmm {
++	/*
++	 * Owned by TrustZone on the 5G variant; touching any of them resets
++	 * the SoC. Found by bisecting on the device: the 4G list (0-3,
++	 * 126-129) plus 4, 5, 83 and 84.
++	 */
++	gpio-reserved-ranges = <0 6>, <83 2>, <126 4>;
++
++	quat_mi2s_active: quat-mi2s-active-state {
++		pins = "gpio137", "gpio138";
++		function = "qua_mi2s";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	quat_mi2s_sd0_active: quat-mi2s-sd0-active-state {
++		pins = "gpio139";
++		function = "qua_mi2s";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	quat_mi2s_sd1_active: quat-mi2s-sd1-active-state {
++		pins = "gpio140";
++		function = "qua_mi2s";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
+ 	alert_slider_default: alert-slider-default-state {
+ 		pins = "gpio27", "gpio125", "gpio134";
+ 		function = "gpio";
+@@ -510,6 +704,21 @@ bluetooth {
+ 	};
+ };
+ 
++&wcd9340 {
++	reset-gpios = <&tlmm 143 GPIO_ACTIVE_HIGH>;
++	vdd-buck-sido-supply = <&vreg_s4a_1p8>;
++	vdd-buck-supply = <&vreg_s4a_1p8>;
++	vdd-tx-supply = <&vreg_s4a_1p8>;
++	vdd-rx-supply = <&vreg_s4a_1p8>;
++	vdd-io-supply = <&vreg_s4a_1p8>;
++
++	/* Downstream qcom,cdc-micbias*-mv */
++	qcom,micbias1-microvolt = <2700000>;
++	qcom,micbias2-microvolt = <2700000>;
++	qcom,micbias3-microvolt = <1800000>;
++	qcom,micbias4-microvolt = <2700000>;
++};
++
+ &wifi {
+ 	vdd-0.8-cx-mx-supply = <&vreg_l1a_0p75>;
+ 	vdd-1.8-xo-supply = <&vreg_l7a_1p8>;
+diff --git a/sound/soc/codecs/tfa9872.c b/sound/soc/codecs/tfa9872.c
+index 26bed4305994..9dd3c3aebf37 100644
+--- a/sound/soc/codecs/tfa9872.c
++++ b/sound/soc/codecs/tfa9872.c
+@@ -6,9 +6,13 @@
+  */
+ 
+ #include <linux/bitfield.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/regmap.h>
++#include <sound/pcm_params.h>
+ #include <sound/soc.h>
+ 
+ #define TFA987X_SYS_CTRL0		0x00
+@@ -29,10 +33,15 @@
+ #define TFA987X_CLK_GATING_CTRL		0x05
+ 
+ #define TFA987X_TDM_CFG0		0x20
++#define TFA987X_TDM_CFG0_TDME_MSK	BIT(4)
++#define TFA987X_TDM_CFG0_FSLN_MSK	GENMASK(10, 7)
++#define TFA987X_TDM_CFG0_FSPOL_MSK	BIT(11)
+ #define TFA987X_TDM_CFG0_FSBCLKS_MSK	GENMASK(15, 12)
+ #define TFA987X_TDM_CFG1		0x21
+ #define TFA987X_TDM_CFG1_NSLOTS_MSK	GENMASK(3,  0)
+ #define TFA987X_TDM_CFG1_SLOTBITS_MSK	GENMASK(8,  4)
++#define TFA987X_TDM_CFG1_DEL_MSK	BIT(14)
++#define TFA987X_TDM_CFG1_ADJ_MSK	BIT(15)
+ #define TFA987X_TDM_CFG2		0x22
+ #define TFA987X_TDM_CFG2_SWIDTH_MSK	GENMASK(6,  2)
+ #define TFA987X_TDM_CFG3		0x23
+@@ -42,7 +51,7 @@
+ #define TFA987X_TDM_CFG3_VSE_MSK	BIT(4)
+ #define TFA987X_TDM_CFG6		0x26
+ #define TFA987X_TDM_CFG6_SPKS_MSK	GENMASK(3,  0)
+-#define TFA987X_TDM_CFG6_DCS_MSK	GENMASK(4,  7)
++#define TFA987X_TDM_CFG6_DCS_MSK	GENMASK(7,  4)
+ #define TFA987X_TDM_CFG6_CSS_MSK	GENMASK(15, 12)
+ #define TFA987X_TDM_CFG7		0x27
+ #define TFA987X_TDM_CFG7_VSS_MSK	GENMASK(3,  0)
+@@ -85,6 +94,79 @@
+ #define TFA9874_DCDC_CTRL6_DCVOF_MSK	GENMASK(8,  3)
+ #define TFA9874_DCDC_CTRL6_DCVOS_MSK	GENMASK(14,  9)
+ 
++struct tfa987x {
++	struct regmap *rmap;
++	u32 spk_slot;
++};
++
++/*
++ * Program the TDM/I2S receiver for the stream format. For 32-bit slots this
++ * is the configuration the OnePlus 7 Pro vendor container writes (2 slots of
++ * 32 bits, 64 BCLK per frame, I2S delay/adjust, FS polarity and length);
++ * 16-bit streams keep the driver's original 2x16 setup.
++ */
++static int tfa987x_hw_params(struct snd_pcm_substream *substream,
++			     struct snd_pcm_hw_params *params,
++			     struct snd_soc_dai *dai)
++{
++	struct snd_soc_component *component = dai->component;
++	struct tfa987x *tfa = snd_soc_component_get_drvdata(component);
++	unsigned int width = params_physical_width(params);
++	unsigned int sample = params_width(params);
++	unsigned int channels = params_channels(params);
++	unsigned int slot = min_t(unsigned int, tfa->spk_slot, channels - 1);
++	unsigned int nbck, slotbits;
++
++	switch (width) {
++	case 16:
++		nbck = 0;	/* 32 BCLK per frame */
++		slotbits = 16;
++		break;
++	case 32:
++		nbck = 2;	/* 64 BCLK per frame */
++		slotbits = 32;
++		break;
++	default:
++		dev_err(component->dev, "unsupported slot width %u\n", width);
++		return -EINVAL;
++	}
++
++	if (sample > slotbits)
++		sample = slotbits;
++
++	snd_soc_component_update_bits(component, TFA987X_TDM_CFG0,
++				      TFA987X_TDM_CFG0_FSBCLKS_MSK |
++				      TFA987X_TDM_CFG0_TDME_MSK,
++				      FIELD_PREP(TFA987X_TDM_CFG0_FSBCLKS_MSK, nbck) |
++				      TFA987X_TDM_CFG0_TDME_MSK);
++	if (width == 32)
++		snd_soc_component_update_bits(component, TFA987X_TDM_CFG0,
++					      TFA987X_TDM_CFG0_FSLN_MSK |
++					      TFA987X_TDM_CFG0_FSPOL_MSK,
++					      FIELD_PREP(TFA987X_TDM_CFG0_FSLN_MSK, 1) |
++					      TFA987X_TDM_CFG0_FSPOL_MSK);
++
++	snd_soc_component_update_bits(component, TFA987X_TDM_CFG1,
++				      TFA987X_TDM_CFG1_NSLOTS_MSK |
++				      TFA987X_TDM_CFG1_SLOTBITS_MSK |
++				      TFA987X_TDM_CFG1_DEL_MSK |
++				      TFA987X_TDM_CFG1_ADJ_MSK,
++				      FIELD_PREP(TFA987X_TDM_CFG1_NSLOTS_MSK, 1) |
++				      FIELD_PREP(TFA987X_TDM_CFG1_SLOTBITS_MSK, slotbits - 1) |
++				      (width == 32 ? TFA987X_TDM_CFG1_DEL_MSK |
++						     TFA987X_TDM_CFG1_ADJ_MSK : 0));
++
++	snd_soc_component_update_bits(component, TFA987X_TDM_CFG2,
++				      TFA987X_TDM_CFG2_SWIDTH_MSK,
++				      FIELD_PREP(TFA987X_TDM_CFG2_SWIDTH_MSK, sample - 1));
++
++	snd_soc_component_update_bits(component, TFA987X_TDM_CFG6,
++				      TFA987X_TDM_CFG6_SPKS_MSK,
++				      FIELD_PREP(TFA987X_TDM_CFG6_SPKS_MSK, slot));
++
++	return 0;
++}
++
+ static int tfa987x_digital_mute(struct snd_soc_dai *codec_dai, int mute, int stream)
+ {
+ 	struct snd_soc_component *component = codec_dai->component;
+@@ -120,6 +202,7 @@ static const struct snd_soc_component_driver tfa987x_component = {
+ };
+ 
+ static const struct snd_soc_dai_ops tfa987x_dai_ops = {
++	.hw_params = tfa987x_hw_params,
+ 	.mute_stream = tfa987x_digital_mute,
+ };
+ 
+@@ -127,7 +210,9 @@ static struct snd_soc_dai_driver tfa987x_dai = {
+ 	.name = "tfa987x-hifi",
+ 	.playback = {
+ 		.stream_name	= "HiFi Playback",
+-		.formats	= SNDRV_PCM_FMTBIT_S16_LE,
++		.formats	= SNDRV_PCM_FMTBIT_S16_LE |
++				  SNDRV_PCM_FMTBIT_S24_LE |
++				  SNDRV_PCM_FMTBIT_S32_LE,
+ 		.rates		= SNDRV_PCM_RATE_48000,
+ 		.rate_min	= 48000,
+ 		.rate_max	= 48000,
+@@ -218,13 +303,34 @@ static bool tfa987x_setup_dcdc(struct device *dev, struct regmap *rmap, u16 rev)
+ static int tfa987x_i2c_probe(struct i2c_client *i2c)
+ {
+ 	struct device *dev = &i2c->dev;
++	struct gpio_desc *reset;
++	struct tfa987x *tfa;
+ 	struct regmap *rmap;
+ 	unsigned int rev;
+ 	int ret;
+ 
++	tfa = devm_kzalloc(dev, sizeof(*tfa), GFP_KERNEL);
++	if (!tfa)
++		return -ENOMEM;
++	i2c_set_clientdata(i2c, tfa);
++
++	/* Optional active-high reset line: pulse it, then leave it released */
++	reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(reset))
++		return dev_err_probe(dev, PTR_ERR(reset), "Failed to get reset gpio\n");
++	if (reset) {
++		usleep_range(1000, 2000);
++		gpiod_set_value_cansleep(reset, 0);
++		usleep_range(1000, 2000);
++	}
++
++	/* TDM slot this amplifier plays (0 = left, 1 = right) */
++	of_property_read_u32(dev->of_node, "nxp,tdm-speaker-slot", &tfa->spk_slot);
++
+ 	rmap = devm_regmap_init_i2c(i2c, &tfa987x_regmap_config);
+ 	if (IS_ERR(rmap))
+ 		return PTR_ERR(rmap);
++	tfa->rmap = rmap;
+ 
+ 	ret = regmap_read(rmap, TFA987X_REV, &rev);
+ 	if (ret < 0) {
+@@ -278,7 +384,7 @@ static int tfa987x_i2c_probe(struct i2c_client *i2c)
+ 				 TFA987X_TDM_CFG3_SPKE_MSK);
+ 	regmap_update_bits(rmap, TFA987X_TDM_CFG6,
+ 				 TFA987X_TDM_CFG6_SPKS_MSK,
+-				 FIELD_PREP(TFA987X_TDM_CFG6_SPKS_MSK, 0));
++				 FIELD_PREP(TFA987X_TDM_CFG6_SPKS_MSK, tfa->spk_slot));
+ 
+ 	if ((rev & 0xff) == 0x72)
+ 		regmap_update_bits(rmap, TFA987X_MODE1_DET1,

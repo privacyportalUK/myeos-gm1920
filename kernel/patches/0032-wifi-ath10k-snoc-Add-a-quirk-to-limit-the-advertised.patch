@@ -1,0 +1,91 @@
+From 6b5e349f38ddc45b88c1ca63ea8ce7ccab9edb6e Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 11:32:27 +0000
+Subject: [PATCH 32/33] wifi: ath10k: snoc: Add a quirk to limit the advertised
+ channel widths
+
+The WCN3990 firmware on the OnePlus 7 series reports 40 MHz support on
+2.4 GHz and 160 MHz support on 5 GHz, but the board has no calibration
+for either. Starting a vdev on such a channel asserts in the firmware
+and takes the modem down:
+
+  Asserted in halphy_caldb.c:halphy_caldb_find_rfsub:3735
+
+The downstream driver configuration never uses these widths
+(gChannelBondingMode24GHz=0, gVhtChannelWidth=2). Add
+qcom,snoc-limit-chan-width-quirk to drop HT40 on 2.4 GHz and the 160 MHz
+VHT capabilities, and set it for the OnePlus 7 Pro 5G.
+
+---
+ arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts | 5 +++++
+ drivers/net/wireless/ath/ath10k/core.h                 | 2 ++
+ drivers/net/wireless/ath/ath10k/mac.c                  | 7 +++++++
+ drivers/net/wireless/ath/ath10k/snoc.c                 | 3 +++
+ 4 files changed, 17 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+index 9a3c488f429a..2a8236481b4c 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+@@ -736,6 +736,11 @@ &wifi {
+ 	qcom,snoc-no-quiet-mode-quirk;
+ 	/* ...and only starts a station vdev once its BSS peer exists */
+ 	qcom,snoc-vdev-start-after-peer-quirk;
++	/*
++	 * The board is only calibrated for 20 MHz on 2.4 GHz and up to 80 MHz
++	 * on 5 GHz (downstream: gChannelBondingMode24GHz=0, gVhtChannelWidth=2).
++	 */
++	qcom,snoc-limit-chan-width-quirk;
+ 
+ 	status = "okay";
+ };
+diff --git a/drivers/net/wireless/ath/ath10k/core.h b/drivers/net/wireless/ath/ath10k/core.h
+index 4bcf65716c0a..628ce2e8a4fc 100644
+--- a/drivers/net/wireless/ath/ath10k/core.h
++++ b/drivers/net/wireless/ath/ath10k/core.h
+@@ -1288,6 +1288,8 @@ struct ath10k {
+ 	struct ath10k_thermal thermal;
+ 	/* Create the BSS peer before starting a station vdev */
+ 	bool vdev_start_delay;
++	/* No calibration for 40 MHz on 2.4 GHz or 160 MHz on 5 GHz */
++	bool limit_chan_width;
+ 	struct ath10k_wow wow;
+ 	struct ath10k_per_peer_tx_stats peer_tx_stats;
+ 
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index 3e3a1fea9869..f5822b7d64cb 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -5026,11 +5026,18 @@ static void ath10k_mac_setup_ht_vht_cap(struct ath10k *ar)
+ 	if (ar->phy_capability & WHAL_WLAN_11G_CAPABILITY) {
+ 		band = &ar->mac.sbands[NL80211_BAND_2GHZ];
+ 		band->ht_cap = ht_cap;
++		if (ar->limit_chan_width)
++			band->ht_cap.cap &= ~(IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
++					      IEEE80211_HT_CAP_SGI_40 |
++					      IEEE80211_HT_CAP_DSSSCCK40);
+ 	}
+ 	if (ar->phy_capability & WHAL_WLAN_11A_CAPABILITY) {
+ 		band = &ar->mac.sbands[NL80211_BAND_5GHZ];
+ 		band->ht_cap = ht_cap;
+ 		band->vht_cap = vht_cap;
++		if (ar->limit_chan_width)
++			band->vht_cap.cap &= ~(IEEE80211_VHT_CAP_SUPP_CHAN_WIDTH_MASK |
++					       IEEE80211_VHT_CAP_SHORT_GI_160);
+ 	}
+ }
+ 
+diff --git a/drivers/net/wireless/ath/ath10k/snoc.c b/drivers/net/wireless/ath/ath10k/snoc.c
+index 18347939655b..a03b1829e73c 100644
+--- a/drivers/net/wireless/ath/ath10k/snoc.c
++++ b/drivers/net/wireless/ath/ath10k/snoc.c
+@@ -1367,6 +1367,9 @@ static void ath10k_snoc_quirks_init(struct ath10k *ar)
+ 	if (of_property_read_bool(dev->of_node, "qcom,snoc-vdev-start-after-peer-quirk"))
+ 		ar_snoc->ar->vdev_start_delay = true;
+ 
++	if (of_property_read_bool(dev->of_node, "qcom,snoc-limit-chan-width-quirk"))
++		ar_snoc->ar->limit_chan_width = true;
++
+ 	if (of_property_read_bool(dev->of_node, "qcom,snoc-host-cap-8bit-quirk"))
+ 		set_bit(ATH10K_SNOC_FLAG_8BIT_HOST_CAP_QUIRK, &ar_snoc->flags);
+ 

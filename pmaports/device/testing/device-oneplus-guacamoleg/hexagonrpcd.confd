@@ -1,0 +1,2 @@
+# OnePlus 7 Pro 5G hexagonrpcd firmware directory (sensors on the SLPI)
+hexagonrpcd_fw_dir="/usr/share/qcom/sm8150/oneplus/guacamoleg"

@@ -1,0 +1,2 @@
+# hexagonrpcd (user fastrpc) updates sensor calibration in the registry
+Z /usr/share/qcom/sm8150/oneplus/guacamoleg/sensors/registry - fastrpc fastrpc -

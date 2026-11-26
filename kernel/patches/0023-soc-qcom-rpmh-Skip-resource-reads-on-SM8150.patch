@@ -1,0 +1,36 @@
+From 536ef80c80f97ac9f8c7b4420d5e6925d385ab8d Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 04:54:05 +0000
+Subject: [PATCH 23/33] soc: qcom: rpmh: Skip resource reads on SM8150
+
+The AOP firmware on SM8150 does not answer RPMh read requests. The
+regulator driver's initial-state read times out after 10 seconds and
+every following request on the DRV times out as well, which makes boot
+on the OnePlus 7 Pro 5G take minutes and breaks interconnect and
+regulator votes.
+
+Return -EOPNOTSUPP for reads on this SoC. The regulator driver already
+treats a failed read as 'state unknown'.
+
+---
+ drivers/soc/qcom/rpmh.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/soc/qcom/rpmh.c b/drivers/soc/qcom/rpmh.c
+index 360242a315e3..3754cce780af 100644
+--- a/drivers/soc/qcom/rpmh.c
++++ b/drivers/soc/qcom/rpmh.c
+@@ -242,6 +242,13 @@ int rpmh_read(const struct device *dev, struct tcs_cmd *cmd)
+ 	DEFINE_RPMH_MSG_ONSTACK(dev, RPMH_ACTIVE_ONLY_STATE, &compl, rpm_msg);
+ 	int ret;
+ 
++	/*
++	 * The AOP firmware on SM8150 never answers read requests: the read
++	 * times out and every later request on the DRV times out with it.
++	 */
++	if (of_machine_is_compatible("qcom,sm8150"))
++		return -EOPNOTSUPP;
++
+ 	ret = __fill_rpmh_msg(&rpm_msg, RPMH_ACTIVE_ONLY_STATE, cmd, 1, true);
+ 	if (ret)
+ 		return ret;
