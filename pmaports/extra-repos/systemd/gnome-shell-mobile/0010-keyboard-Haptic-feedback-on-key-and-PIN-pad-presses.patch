@@ -41,8 +41,8 @@ index 1ef0d43..e8c8ed6 100644
                      y_expand: true,
                  });
                  buttons.push(button);
-+                button.connect('notify::pressed', () => {
-+                    if (button.pressed)
++                button.get_click_gesture().connect('notify::pressed', gesture => {
++                    if (gesture.pressed)
 +                        Haptics.keyPressed();
 +                });
  

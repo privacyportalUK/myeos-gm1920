@@ -5,7 +5,7 @@ maintainer="Stefan Hansson <newbyte@postmarketos.org>"
 pkgname=gnome-shell-mobile
 _pkgver=48.0
 pkgver=9999$_pkgver
-pkgrel=12
+pkgrel=13
 pkgdesc="GNOME shell mobile"
 url="https://wiki.gnome.org/Projects/GnomeShell"
 # armhf: mutter-mobile, gjs
@@ -166,6 +166,6 @@ df9693e0bd6ca7d8157a69b0849882958d552d28334fe4bea2e6794cc0b65c43b6c318a1b5168963
 044cd4b0e670f41d79f92485d338a670769f31ff9e1b5f3077cb589a1bd4418096ba9dff00de46d63844b6af49545b102008c51fc9e2bf9b80cd9dc56bcff70f  0007-keyboard-Add-paste-option-to-language-popover.patch
 712541a8585785012564fda9c364549e1a52741201b54e6b1403581f6ead84963470e061479339d98bedf46e9d2f6d12f46fc4e157999b19cb97da38c64709cd  0008-systemActions-Add-fallback-power-option-via-logind.patch
 2cab5e79814beac8d6c9637d68f87cb9b0b76c3b52d50e42899c576093d605bffa1f57a0bf18297d07667837b6d38cadeba7263b5219afb647688b3cbb248e72  0009-authPrompt-PIN-pad-on-login-screen-and-any-PIN-length.patch
-e99a98e9e9d27daf702aaa38be96a7b78d24fde3669b800535a1c46bde4212d7f0234f61d9986edd7f457600c8b4811bdab97bf989d4a3134ec04d6133b54347  0010-keyboard-Haptic-feedback-on-key-and-PIN-pad-presses.patch
+14e9a893ce62e6d3e13324c51b4c575f442f90a4d5efd2fe45e06afda268613ac2e82e45fc0685f199b5483e60a6b2114a1c9cee322e6118500cc84423fdecaf  0010-keyboard-Haptic-feedback-on-key-and-PIN-pad-presses.patch
 202acdea395bffa965415e9facf7662194e5307f36ffc30cbc7e1cd49139ec5c9b660bca56cebd8ed89ccd35902da70f16be066cdaf8b9a144735e983238ff96  0011-authPrompt-Use-the-keyboard-instead-of-the-PIN-pad-in-landscape.patch
 "
