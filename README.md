@@ -36,6 +36,9 @@ Nura's existing `oneplus-guacamole` package targets the 4G OnePlus 7 Pro
 
 ## Feature status
 
+The milestone summary (works, does not work, not tested yet) is in [STATUS.md](STATUS.md).
+
+
 The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated as work lands.
 
 | Feature | Wiki (7 Pro) | 7 Pro 5G (this port) |
