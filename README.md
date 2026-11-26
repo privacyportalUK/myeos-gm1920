@@ -1,6 +1,14 @@
-# Nura (GNOME Mobile) on the OnePlus 7 Pro 5G
+# MyeOS for the OnePlus 7 Pro 5G
 
-Porting [Nura](https://nura.eco) (formerly postmarketOS) with GNOME Mobile to the
+<img src="branding/myeos-boot.gif" alt="MyeOS boot animation" width="200" align="right">
+
+MyeOS is built by PrivacyPortal. It is a derivative of
+[Nura](https://nura.eco) (formerly postmarketOS) with GNOME Shell Mobile, on
+the mainline Linux kernel: the packages, kernel tree and tooling come from
+those projects, and this repository holds what is added or changed for this
+phone and for MyeOS.
+
+It targets the
 **OnePlus 7 Pro 5G** (model GM1920, Android device name `OnePlus7ProNR`,
 codename `guacamoleg`) on the mainline Linux kernel.
 
@@ -63,7 +71,10 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords and in landscape) |
 | Haptics | untested | Y (new `aw8697` driver; feedbackd drives it; on-screen keyboard and PIN pad vibrate, with a quick settings toggle; key tap 60 ms at full strength, chosen by the owner; shorter pulses are too brief to feel) |
 | Auto-rotation | - | Y (accelerometer axes corrected with a mount matrix; both landscape sides, never upside down; Auto Rotate toggle in quick settings) |
-| Boot screen | - | P (no kernel log; bootloader logo then the postmarketOS splash, there is no Nura theme) |
+| Boot screen | - | P (no kernel log; bootloader logo, then the MyeOS animation; not yet confirmed by eye) |
+| Display refresh | - | 90 Hz (89.8 frames/s measured; `panel_oneplus_guacamole.refresh=60` selects 60 Hz) |
+| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; hold a name to pin or unpin (`app-launcher-style`) |
+| GPU stability | - | N (translation faults and GPU recoveries under animation load, which lose textures: square corners, missing round buttons; see STATUS.md) |
 
 ### Modem
 
@@ -100,6 +111,9 @@ Still open: suspend (after a suspend/resume cycle the modem stopped answering ov
 - `pmaports/device/testing/`: `device-`, `linux-` and `firmware-oneplus-guacamoleg` packages.
 - `pmaports/temp/iio-sensor-proxy/`: Alpine's package plus a patch that can suppress the upside-down orientation.
 - `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length), `0010` (haptic feedback for the keyboard and PIN pad with a quick settings toggle) and `0011` (keyboard instead of the pad in landscape).
+- `pmaports/main/myeos-branding/`: the MyeOS name (`os-release`), boot animation, wallpaper, icon and default look.
+- `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.
+- `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.

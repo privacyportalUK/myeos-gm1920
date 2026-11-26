@@ -1,2 +1,22 @@
-[org.gnome.login-screen]
-logo='/usr/share/pixmaps/myeos-logo.png'
+# Text launcher (gnome-shell-mobile patch 0012): names only, pinned apps first
+[org.gnome.shell]
+app-launcher-style='text'
+favorite-apps=['org.gnome.Calls.desktop', 'sm.puri.Chatty.desktop', 'org.gnome.Contacts.desktop', 'org.mozilla.firefox-esr.desktop', 'org.gnome.Settings.desktop']
+
+# The MyeOS wallpaper (branding/make-logo.py) in place of the postmarketOS one.
+# The lock screen blurs it behind the unlock pad.
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/myeos/myeos-wallpaper.png'
+picture-uri-dark='file:///usr/share/backgrounds/myeos/myeos-wallpaper.png'
+picture-options='zoom'
+color-shading-type='solid'
+primary-color='#0b0c0f'
+
+[org.gnome.desktop.screensaver]
+picture-uri='file:///usr/share/backgrounds/myeos/myeos-wallpaper.png'
+picture-options='zoom'
+color-shading-type='solid'
+primary-color='#0b0c0f'
+
+[org.gnome.desktop.interface]
+color-scheme='prefer-dark'

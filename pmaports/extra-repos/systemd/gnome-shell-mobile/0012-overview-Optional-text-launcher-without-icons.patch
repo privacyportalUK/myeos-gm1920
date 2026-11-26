@@ -1,0 +1,302 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] overview: Optional text launcher without icons
+
+Add a launcher that lists applications by name only: the pinned ones in a
+short list, then all of them alphabetically. Tapping a name starts the
+application, holding it pins or unpins it. The new org.gnome.shell key
+app-launcher-style ('grid' or 'text') chooses between it and the icon grid.
+---
+diff --git a/data/org.gnome.shell.gschema.xml.in b/data/org.gnome.shell.gschema.xml.in
+index 2002b6b..30cd728 100644
+--- a/data/org.gnome.shell.gschema.xml.in
++++ b/data/org.gnome.shell.gschema.xml.in
+@@ -79,6 +79,19 @@
+       <!-- Translators: looking glass is a debugger and inspector tool, see https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/docs/looking-glass.md -->
+       <summary>History for the looking glass dialog</summary>
+     </key>
++    <key name="app-launcher-style" type="s">
++      <choices>
++        <choice value="grid"/>
++        <choice value="text"/>
++      </choices>
++      <default>'grid'</default>
++      <summary>How the overview lists applications</summary>
++      <description>
++        'grid' is the grid of application icons. 'text' is a list of
++        application names without icons: the pinned applications first,
++        then all of them in alphabetical order. Read when the shell starts.
++      </description>
++    </key>
+     <key name="keyboard-haptic-feedback" type="b">
+       <default>true</default>
+       <summary>Haptic feedback for the on-screen keyboard</summary>
+diff --git a/js/js-resources.gresource.xml b/js/js-resources.gresource.xml
+index 7d32ef9..3c1725f 100644
+--- a/js/js-resources.gresource.xml
++++ b/js/js-resources.gresource.xml
+@@ -147,6 +147,7 @@
+     <file>ui/status/brightness.js</file>
+     <file>ui/status/camera.js</file>
+     <file>ui/status/darkMode.js</file>
++    <file>ui/textLauncher.js</file>
+     <file>ui/status/keyboardHaptics.js</file>
+     <file>ui/status/doNotDisturb.js</file>
+     <file>ui/status/dwellClick.js</file>
+diff --git a/js/ui/overviewControls.js b/js/ui/overviewControls.js
+index 2144145..f4500c1 100644
+--- a/js/ui/overviewControls.js
++++ b/js/ui/overviewControls.js
+@@ -7,6 +7,7 @@ import Shell from 'gi://Shell';
+ import St from 'gi://St';
+ 
+ import * as AppDisplay from './appDisplay.js';
++import * as TextLauncher from './textLauncher.js';
+ import * as Background from './background.js';
+ import * as Dash from './dash.js';
+ import * as Layout from './layout.js';
+@@ -472,7 +473,10 @@ class ControlsManager extends St.Widget {
+             this,
+             this._workspaceAdjustment,
+             this._stateAdjustment);
+-        this._appDisplay = new AppDisplay.AppDisplay();
++        this._textLauncher = TextLauncher.enabled();
++        this._appDisplay = this._textLauncher
++            ? new TextLauncher.TextLauncher()
++            : new AppDisplay.AppDisplay();
+ 
+         const wallpaper = new Clutter.Actor();
+         wallpaper.add_constraint(new Layout.MonitorConstraint({primary: true}));
+diff --git a/js/ui/textLauncher.js b/js/ui/textLauncher.js
+new file mode 100755
+index 0000000..000032d
+--- /dev/null
++++ b/js/ui/textLauncher.js
+@@ -0,0 +1,228 @@
++import Clutter from 'gi://Clutter';
++import Gio from 'gi://Gio';
++import GLib from 'gi://GLib';
++import GObject from 'gi://GObject';
++import Shell from 'gi://Shell';
++import St from 'gi://St';
++
++import * as Haptics from '../misc/haptics.js';
++import * as Main from './main.js';
++
++/**
++ * A launcher without icons: the pinned apps as a short list of names, then
++ * every installed app in alphabetical order. Tapping a name starts the app;
++ * holding it pins or unpins it.
++ *
++ * The pinned apps are the "favorite-apps" setting, read directly:
++ * AppFavorites is switched off on phones.
++ *
++ * It stands in for AppDisplay in the overview when the "app-launcher-style"
++ * setting is 'text', so it offers the few members the overview uses.
++ */
++
++const PINNED_KEY = 'favorite-apps';
++
++const FLING_DISTANCE_MS = 380;
++const FLING_DURATION_MS = 900;
++
++const PINNED_STYLE = 'font-size: 1.9em; font-weight: 500; padding: 9px 0;';
++const APP_STYLE = 'font-size: 1.35em; font-weight: 400; padding: 9px 0;';
++const HEADING_STYLE =
++    'font-size: 0.85em; font-weight: 700; ' +
++    'padding: 26px 0 8px 0; color: rgba(255, 255, 255, 0.45);';
++
++const AppLabel = GObject.registerClass(
++class AppLabel extends St.Button {
++    _init(app, pinned, launcher) {
++        super._init({
++            label: app.get_name(),
++            style: pinned ? PINNED_STYLE : APP_STYLE,
++            x_align: Clutter.ActorAlign.START,
++            x_expand: true,
++            can_focus: true,
++            accessible_name: app.get_name(),
++        });
++
++        this._app = app;
++        this._launcher = launcher;
++        this._held = false;
++
++        this.connect('clicked', () => {
++            // The click that ends a hold must not also start the app
++            if (this._held) {
++                this._held = false;
++                return;
++            }
++
++            this._app.activate();
++            Main.overview.hide();
++        });
++
++        const hold = new Clutter.LongPressGesture();
++        hold.connect('recognize', () => {
++            this._held = true;
++            Haptics.keyPressed();
++            this._launcher.togglePinned(this._app);
++        });
++        this.add_action(hold);
++
++        this.get_click_gesture().connect('notify::pressed', gesture => {
++            this.opacity = gesture.pressed ? 140 : 255;
++            if (gesture.pressed)
++                this._held = false;
++        });
++    }
++});
++
++export const TextLauncher = GObject.registerClass(
++class TextLauncher extends St.Widget {
++    _init() {
++        super._init({
++            layout_manager: new Clutter.BinLayout(),
++            x_expand: true,
++            y_expand: true,
++        });
++
++        this._box = new St.BoxLayout({
++            orientation: Clutter.Orientation.VERTICAL,
++            x_expand: true,
++            style: 'padding: 12px 40px 48px 40px;',
++        });
++
++        this._scrollView = new St.ScrollView({
++            child: this._box,
++            x_expand: true,
++            y_expand: true,
++            hscrollbar_policy: St.PolicyType.NEVER,
++            vscrollbar_policy: St.PolicyType.EXTERNAL,
++            overlay_scrollbars: true,
++        });
++        this.add_child(this._scrollView);
++
++        // Touch scrolling: follow the finger, then coast on release
++        const pan = new Clutter.PanGesture({pan_axis: Clutter.PanAxis.Y});
++        pan.connect('pan-update', gesture => this._onPanUpdate(gesture));
++        pan.connect('end', gesture => this._onPanEnd(gesture));
++        this._scrollView.add_action(pan);
++
++        this._appSystem = Shell.AppSystem.get_default();
++
++        this._appSystem.connectObject('installed-changed',
++            () => this._queueRebuild(), this);
++        global.settings.connectObject(`changed::${PINNED_KEY}`,
++            () => this._queueRebuild(), this);
++
++        this._rebuildId = 0;
++        this.connect('destroy', () => {
++            if (this._rebuildId)
++                GLib.source_remove(this._rebuildId);
++        });
++
++        this._rebuild();
++    }
++
++    _onPanUpdate(gesture) {
++        const adjustment = this._scrollView.vadjustment;
++        const [delta] = gesture.get_delta();
++
++        adjustment.remove_transition('value');
++        adjustment.value -= delta.get_y();
++    }
++
++    _onPanEnd(gesture) {
++        const adjustment = this._scrollView.vadjustment;
++        // pixels per millisecond
++        const velocity = gesture.get_velocity().get_y();
++
++        if (Math.abs(velocity) < 0.15)
++            return;
++
++        const target = Math.clamp(
++            adjustment.value - velocity * FLING_DISTANCE_MS,
++            adjustment.lower,
++            Math.max(adjustment.lower, adjustment.upper - adjustment.page_size));
++
++        adjustment.ease(target, {
++            duration: FLING_DURATION_MS,
++            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
++        });
++    }
++
++    // AppDisplay interface used by the overview
++    selectApp(_id) {
++    }
++
++    togglePinned(app) {
++        const id = app.get_id();
++        const ids = global.settings.get_strv(PINNED_KEY);
++
++        global.settings.set_strv(PINNED_KEY,
++            ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id]);
++    }
++
++    _queueRebuild() {
++        if (this._rebuildId)
++            return;
++
++        this._rebuildId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
++            this._rebuildId = 0;
++            this._rebuild();
++            return GLib.SOURCE_REMOVE;
++        });
++    }
++
++    _installedApps() {
++        const apps = [];
++
++        for (const info of this._appSystem.get_installed()) {
++            let show = false;
++            try {
++                show = info.should_show();
++            } catch {
++                // A broken desktop file is not worth losing the list over
++            }
++
++            if (!show)
++                continue;
++
++            const app = this._appSystem.lookup_app(info.get_id());
++            if (app)
++                apps.push(app);
++        }
++
++        apps.sort((a, b) => a.get_name().localeCompare(b.get_name()));
++        return apps;
++    }
++
++    _addHeading(text) {
++        this._box.add_child(new St.Label({
++            text,
++            style: HEADING_STYLE,
++            x_align: Clutter.ActorAlign.START,
++        }));
++    }
++
++    _rebuild() {
++        this._box.destroy_all_children();
++
++        const pinned = global.settings.get_strv(PINNED_KEY)
++            .map(id => this._appSystem.lookup_app(id))
++            .filter(app => app !== null);
++        for (const app of pinned)
++            this._box.add_child(new AppLabel(app, true, this));
++
++        if (pinned.length > 0)
++            this._addHeading(_('All apps'));
++
++        for (const app of this._installedApps())
++            this._box.add_child(new AppLabel(app, false, this));
++    }
++});
++
++/**
++ * @returns {boolean} whether the text launcher replaces the icon grid
++ */
++export function enabled() {
++    const settings = new Gio.Settings({schema_id: 'org.gnome.shell'});
++    return settings.get_string('app-launcher-style') === 'text';
++}

@@ -1,43 +1,53 @@
 #!/usr/bin/env python3
-"""Render the MyeOS logo and its boot animation.
+"""Render the MyeOS logo, its boot animation and the wallpaper.
 
     make-logo.py <output directory>
 
 Writes:
-    plymouth/intro-N.png, plymouth/loop-N.png     frames for the boot splash
-    myeos-logo.png, myeos-mark.png                still images (transparent)
-    myeos-logo.svg, myeos-mark.svg                the same as vectors
-    myeos-boot.gif                                preview of the animation
+    plymouth/intro-N.png, plymouth/loop-N.png  frames of the mark for the boot splash
+    plymouth/word.png                          the name, faded in by the splash script
+    myeos-logo.png, myeos-mark.png             still images (transparent)
+    myeos-logo.svg, myeos-mark.svg             the same as vectors
+    myeos-wallpaper.png                        1440x3120 wallpaper
+    myeos-boot.gif                             preview of the animation
 
-The mark is a lowercase "m" made of two arches inside a ring. In the animation
-the "m" draws itself, the ring and the name fade in, and a light then orbits
-the ring for as long as the system is starting.
+The mark is a lowercase "m" made of two arches inside a ring. In the boot
+animation the "m" draws itself while two rings fade in around it, turning in
+three dimensions like a gyroscope: the pale ring about a tilted horizontal
+axis, the green ring about the vertical one. Half a turn of a ring looks like
+a full one, so the loop is half a turn long.
 
-Needs Pillow. The geometry below is the single source for every output.
+Needs Pillow and numpy. The geometry below is the single source for every output.
 """
 import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-W, H = 640, 760            # frame size in pixels
-SS = 3                     # supersampling factor
-CX, CY = 320, 300          # centre of the ring
-R = 190                    # ring radius
-STROKE = 22
+SS = 3                      # supersampling factor
 FG = (255, 255, 255)
-DIM = (62, 66, 72)
-ACCENT = (86, 214, 160)    # the orbiting light
+ACCENT = (86, 214, 160)
 BG = (0, 0, 0)
-FPS = 30
-INTRO_FRAMES = 36
-LOOP_FRAMES = 48
 
-# The "m": three stems and two arches, as one pen path.
+# --- still logo (640 x 760) -------------------------------------------------
+W, H = 640, 760
+CX, CY = 320, 300
+R = 190
+STROKE = 22
 ARCH = 52.5
 TOP, BASE = 282, 388
-X0, X1, X2 = CX - 2 * ARCH, CX, CX + 2 * ARCH
+
+# --- animation (one frame per splash refresh, 50 a second) -------------------
+FPS = 50
+INTRO_FRAMES = 50
+LOOP_FRAMES = 100
+A = 560                     # animation frame is A x A, centre at A/2
+R_OUTER = 232
+R_INNER = 186
+CAMERA = 1500.0             # distance of the eye, for a little perspective
+TILT = math.radians(18)     # the outer ring's axis is tilted this far
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf",
@@ -46,48 +56,9 @@ FONT_CANDIDATES = [
 ]
 
 
-def m_path(step=1.5):
-    """Points along the "m", in drawing order, as two pen strokes."""
-    def arch(xa):
-        cx = xa + ARCH
-        n = max(8, int(math.pi * ARCH / step))
-        return [(cx - ARCH * math.cos(math.pi * i / n),
-                 TOP - ARCH * math.sin(math.pi * i / n)) for i in range(n + 1)]
-
-    def line(x, ya, yb):
-        n = max(2, int(abs(yb - ya) / step))
-        return [(x, ya + (yb - ya) * i / n) for i in range(n + 1)]
-
-    first = line(X0, BASE, TOP) + arch(X0) + line(X1, TOP, BASE)
-    second = arch(X1) + line(X2, TOP, BASE)
-    return first, second
-
-
-def draw_polyline(d, pts, colour, width):
-    # Stamp discs along the path: the points are close enough together that
-    # this gives a clean round-capped stroke without the notches line joins leave.
-    r = width * SS / 2
-    for x, y in pts:
-        d.ellipse((x * SS - r, y * SS - r, x * SS + r, y * SS + r), fill=colour)
-
-
-def draw_m(d, progress, colour=FG):
-    first, second = m_path()
-    total = len(first) + len(second)
-    n = int(total * max(0.0, min(1.0, progress)))
-    draw_polyline(d, first[:min(n, len(first))], colour, STROKE)
-    if n > len(first):
-        draw_polyline(d, second[:n - len(first)], colour, STROKE)
-
-
-def draw_arc(d, start_deg, sweep_deg, colour, width=STROKE):
-    """Arc on the ring; angles clockwise from 12 o'clock, round ends."""
-    n = max(2, int(abs(sweep_deg) / 1.5))
-    pts = []
-    for i in range(n + 1):
-        a = math.radians(start_deg + sweep_deg * i / n - 90)
-        pts.append((CX + R * math.cos(a), CY + R * math.sin(a)))
-    draw_polyline(d, pts, colour, width)
+def ease(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
 
 
 def blend(c1, c2, t):
@@ -95,9 +66,27 @@ def blend(c1, c2, t):
     return tuple(int(round(a + (b - a) * t)) for a, b in zip(c1, c2))
 
 
-def ease(t):
-    t = max(0.0, min(1.0, t))
-    return t * t * (3 - 2 * t)
+def m_points(cx, cy, step=1.5):
+    """Points along the "m" around (cx, cy), in drawing order."""
+    top, base = cy - 18, cy + 88
+    x0, x1, x2 = cx - 2 * ARCH, cx, cx + 2 * ARCH
+
+    def arch(xa):
+        c = xa + ARCH
+        n = max(8, int(math.pi * ARCH / step))
+        return [(c - ARCH * math.cos(math.pi * i / n),
+                 top - ARCH * math.sin(math.pi * i / n)) for i in range(n + 1)]
+
+    def line(x, ya, yb):
+        n = max(2, int(abs(yb - ya) / step))
+        return [(x, ya + (yb - ya) * i / n) for i in range(n + 1)]
+
+    return line(x0, base, top) + arch(x0) + line(x1, top, base) + arch(x1) + line(x2, top, base)
+
+
+def stamp(d, x, y, width, colour):
+    r = width * SS / 2
+    d.ellipse((x * SS - r, y * SS - r, x * SS + r, y * SS + r), fill=colour)
 
 
 def load_font(size):
@@ -112,62 +101,43 @@ def load_font(size):
     return ImageFont.load_default()
 
 
-def draw_wordmark(img, opacity, colour=FG):
-    """ "MyeOS" under the mark, letter-spaced, "OS" dimmer."""
-    if opacity <= 0:
-        return
-    font = load_font(74 * SS)
+def wordmark(width, height, size=74, colour=FG):
+    """ "MyeOS", letter-spaced, "OS" dimmer, on transparent."""
+    img = Image.new("RGBA", (width * SS, height * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    font = load_font(size * SS)
     text, track = "MyeOS", 14 * SS
     widths = [font.getlength(c) for c in text]
-    total = sum(widths) + track * (len(text) - 1)
-    x = W * SS / 2 - total / 2
-    y = 598 * SS
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
+    x = width * SS / 2 - (sum(widths) + track * (len(text) - 1)) / 2
+    box = font.getbbox("MyeOS")
+    y = height * SS / 2 - (box[1] + box[3]) / 2
     for i, c in enumerate(text):
-        shade = colour if i < 3 else blend(colour, (150, 156, 164), 1.0)
-        d.text((x, y), c, font=font, fill=shade + (int(255 * opacity),))
+        d.text((x, y), c, font=font, fill=(colour if i < 3 else (150, 156, 164)) + (255,))
         x += widths[i] + track
-    img.alpha_composite(layer)
+    return img.resize((width, height), Image.LANCZOS)
 
 
-def frame(m_progress=1.0, ring=1.0, word=1.0, orbit=None, transparent=False,
-          with_word=True):
-    img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0) if transparent else BG + (255,))
+# --- still images ------------------------------------------------------------
+
+def still(with_word=True):
+    img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    if ring > 0:
-        base = DIM if not transparent else (150, 156, 164)
-        colour = blend(BG, base, ring) if not transparent else base
-        draw_arc(d, 0, 360, colour)
-    if orbit is not None:
-        # a comet: bright head, tail fading into the ring
-        tail = 110
-        for k in range(22, 0, -1):
-            a = orbit - tail * k / 22
-            draw_arc(d, a, tail / 22 + 1.5, blend(DIM, ACCENT, (1 - k / 22) ** 1.6))
-        draw_arc(d, orbit, 4, blend(ACCENT, FG, 0.35))
-    draw_m(d, m_progress)
+    for i in range(241):
+        a = 2 * math.pi * i / 240
+        stamp(d, CX + R * math.cos(a), CY + R * math.sin(a), STROKE, (150, 156, 164))
+    for x, y in m_points(CX, CY):
+        stamp(d, x, y, STROKE, FG)
+    img = img.resize((W, H), Image.LANCZOS)
     if with_word:
-        draw_wordmark(img, word)
-    out = img.resize((W, H), Image.LANCZOS)
-    return out if transparent else out.convert("RGB")
-
-
-def intro_frame(i):
-    t = i / (INTRO_FRAMES - 1)
-    return frame(m_progress=ease(t / 0.62),
-                 ring=ease((t - 0.35) / 0.5),
-                 word=ease((t - 0.55) / 0.45))
-
-
-def loop_frame(i):
-    return frame(orbit=360.0 * i / LOOP_FRAMES)
+        img.alpha_composite(wordmark(W, 120), (0, 584))
+    return img
 
 
 def svg(with_word):
     h = H if with_word else 600
-    d = (f"M{X0} {BASE} V{TOP} A{ARCH} {ARCH} 0 0 1 {X1} {TOP} V{BASE} "
-         f"M{X1} {TOP} A{ARCH} {ARCH} 0 0 1 {X2} {TOP} V{BASE}")
+    x0, x1, x2 = CX - 2 * ARCH, CX, CX + 2 * ARCH
+    d = (f"M{x0} {BASE} V{TOP} A{ARCH} {ARCH} 0 0 1 {x1} {TOP} V{BASE} "
+         f"M{x1} {TOP} A{ARCH} {ARCH} 0 0 1 {x2} {TOP} V{BASE}")
     word = ""
     if with_word:
         word = (f'<text x="{W / 2}" y="668" text-anchor="middle" font-family="Ubuntu Sans, Inter, sans-serif" '
@@ -179,6 +149,89 @@ def svg(with_word):
             f'{word}</svg>\n')
 
 
+# --- animation ---------------------------------------------------------------
+
+def ring_points(radius, turn_x, turn_y, roll, n=260):
+    """A circle in the screen plane, turned about X, then Y, then rolled about Z.
+
+    Returns (x, y, z) per point; z > 0 is towards the viewer.
+    """
+    out = []
+    cx, sx = math.cos(turn_x), math.sin(turn_x)
+    cy, sy = math.cos(turn_y), math.sin(turn_y)
+    cz, sz = math.cos(roll), math.sin(roll)
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        x, y, z = radius * math.cos(t), radius * math.sin(t), 0.0
+        y, z = y * cx - z * sx, y * sx + z * cx
+        x, z = x * cy + z * sy, -x * sy + z * cy
+        x, y = x * cz - y * sz, x * sz + y * cz
+        out.append((x, y, z))
+    return out
+
+
+def anim_frame(phase, m_progress=1.0, rings=1.0):
+    """One frame of the mark. phase is the rings' angle; pi is one loop."""
+    c = A / 2
+    discs = []   # (z, x, y, width, colour)
+
+    if rings > 0:
+        for radius, pts, bright, dim, width in (
+                (R_OUTER, ring_points(R_OUTER, phase, 0.0, TILT), (236, 240, 245), (70, 76, 84), 13),
+                (R_INNER, ring_points(R_INNER, 0.35, -phase + 1.0, 0.0), ACCENT, (22, 74, 58), 11)):
+            for x, y, z in pts:
+                depth = (z / radius + 1) / 2            # 0 far .. 1 near
+                scale = CAMERA / (CAMERA - z)
+                colour = blend(BG, blend(dim, bright, depth ** 1.3), rings)
+                discs.append((z, c + x * scale, c + y * scale, width * scale * (0.8 + 0.4 * depth), colour))
+
+    pts = m_points(c, c - 35)
+    for x, y in pts[:int(len(pts) * max(0.0, min(1.0, m_progress)))]:
+        discs.append((0.0, x, y, STROKE, FG))
+
+    img = Image.new("RGB", (A * SS, A * SS), BG)
+    d = ImageDraw.Draw(img)
+    for _, x, y, width, colour in sorted(discs, key=lambda q: q[0]):
+        stamp(d, x, y, width, colour)
+    return img.resize((A, A), Image.LANCZOS)
+
+
+def intro_frame(i):
+    t = i / INTRO_FRAMES
+    phase = math.pi * (i - INTRO_FRAMES) / LOOP_FRAMES     # runs into loop frame 0
+    return anim_frame(phase, m_progress=ease(t / 0.7), rings=ease((t - 0.25) / 0.75))
+
+
+def loop_frame(i):
+    return anim_frame(math.pi * i / LOOP_FRAMES)
+
+
+# --- wallpaper ---------------------------------------------------------------
+
+def wallpaper(w=1440, h=3120):
+    """Near-black, a soft green glow low on the screen and a few wide arcs."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    base = np.zeros((h, w, 3), np.float32)
+    top, bottom = np.array([9, 10, 13], np.float32), np.array([13, 18, 20], np.float32)
+    base += top + (bottom - top) * (yy / h)[..., None]
+    for cx, cy, radius, colour, gain in ((w * 0.78, h * 0.80, 1500, (40, 150, 110), 0.34),
+                                         (w * 0.10, h * 0.30, 1200, (40, 70, 130), 0.20)):
+        dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / radius
+        base += np.array(colour, np.float32) * (np.clip(1 - dist, 0, 1) ** 2.2 * gain)[..., None]
+    img = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+
+    arcs = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(arcs)
+    for radius, alpha in ((620, 26), (900, 18), (1220, 12), (1600, 8)):
+        cx, cy = w * 0.78, h * 0.80
+        d.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=(190, 235, 215, alpha), width=5)
+    img.alpha_composite(arcs.filter(ImageFilter.GaussianBlur(1.2)))
+    # a little noise, so that the gradients do not band on the panel
+    noise = np.random.default_rng(7).normal(0, 1.4, (h, w, 1))
+    out = np.clip(np.asarray(img.convert("RGB"), np.float32) + noise, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGB")
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "out"
     os.makedirs(os.path.join(out, "plymouth"), exist_ok=True)
@@ -188,14 +241,27 @@ def main():
         im.save(os.path.join(out, "plymouth", "intro-%d.png" % i), optimize=True)
     for i, im in enumerate(loop):
         im.save(os.path.join(out, "plymouth", "loop-%d.png" % i), optimize=True)
-    frame(transparent=True).save(os.path.join(out, "myeos-logo.png"), optimize=True)
-    frame(transparent=True, with_word=False).crop((0, 0, W, 600)).save(
-        os.path.join(out, "myeos-mark.png"), optimize=True)
+    word = wordmark(520, 120)
+    flat = Image.new("RGB", word.size, BG)
+    flat.paste(word, mask=word.split()[3])
+    flat.save(os.path.join(out, "plymouth", "word.png"), optimize=True)
+
+    still().save(os.path.join(out, "myeos-logo.png"), optimize=True)
+    still(with_word=False).crop((0, 0, W, 600)).save(os.path.join(out, "myeos-mark.png"), optimize=True)
     open(os.path.join(out, "myeos-logo.svg"), "w").write(svg(True))
     open(os.path.join(out, "myeos-mark.svg"), "w").write(svg(False))
-    small = [im.resize((W // 2, H // 2), Image.LANCZOS) for im in intro + loop * 2]
-    small[0].save(os.path.join(out, "myeos-boot.gif"), save_all=True, append_images=small[1:],
-                  duration=int(1000 / FPS), loop=0, optimize=True)
+    wallpaper().save(os.path.join(out, "myeos-wallpaper.png"), optimize=True)
+
+    # preview: every other frame, half size, with the name under the mark
+    frames = []
+    for k, im in enumerate((intro + loop * 2)[::2]):
+        f = Image.new("RGB", (A, A + 130), BG)
+        f.paste(im, (0, 0))
+        if k * 2 >= 30:
+            f.paste(Image.blend(Image.new("RGB", flat.size, BG), flat, min(1.0, (k * 2 - 30) / 25)), (20, A))
+        frames.append(f.resize((A // 2, (A + 130) // 2), Image.LANCZOS))
+    frames[0].save(os.path.join(out, "myeos-boot.gif"), save_all=True, append_images=frames[1:],
+                   duration=40, loop=0, optimize=True)
     print("wrote", INTRO_FRAMES, "intro and", LOOP_FRAMES, "loop frames to", out)
 
 

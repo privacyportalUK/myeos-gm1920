@@ -3,7 +3,7 @@ maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=device-oneplus-guacamoleg
 pkgdesc="OnePlus 7 Pro 5G"
 pkgver=1
-pkgrel=12
+pkgrel=13
 url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
 license="MIT"
 arch="aarch64"
@@ -32,6 +32,7 @@ source="
 	ucm-HiFi.conf
 	ufs-full-speed.tmpfiles
 	shell-animation-speed.conf
+	session-cpu-floor.conf
 	50-sync-state.cmdline.conf
 	60-quiet-boot.cmdline.conf
 	72-feedbackd-aw8697.rules
@@ -61,6 +62,8 @@ package() {
 		"$pkgdir"/usr/lib/tmpfiles.d/oneplus-guacamoleg-ufs.conf
 	install -Dm644 "$srcdir"/shell-animation-speed.conf \
 		"$pkgdir"/usr/lib/environment.d/50-oneplus-guacamoleg-shell.conf
+	install -Dm644 "$srcdir"/session-cpu-floor.conf \
+		"$pkgdir"/usr/lib/systemd/system/user@.service.d/10-oneplus-guacamoleg-cpu-floor.conf
 	install -Dm644 "$srcdir"/50-sync-state.cmdline.conf \
 		"$pkgdir"/usr/lib/kernel-cmdline.d/50-oneplus-guacamoleg-sync-state.conf
 	install -Dm644 "$srcdir"/60-quiet-boot.cmdline.conf \
@@ -92,6 +95,7 @@ SKIP  ucm-card.conf
 SKIP  ucm-HiFi.conf
 SKIP  ufs-full-speed.tmpfiles
 SKIP  shell-animation-speed.conf
+SKIP  session-cpu-floor.conf
 SKIP  50-sync-state.cmdline.conf
 SKIP  60-quiet-boot.cmdline.conf
 SKIP  72-feedbackd-aw8697.rules

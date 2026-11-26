@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=MyeOS
-Description=MyeOS boot animation: the mark draws itself, then a light orbits the ring
+Description=MyeOS boot animation: the mark draws itself while two rings turn around it
 ModuleName=script
 
 [script]

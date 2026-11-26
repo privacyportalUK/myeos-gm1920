@@ -1,0 +1,39 @@
+From e1b7bfc6897fcaa0f1118c6c71b9614fb492361e Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 23:52:59 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8150-oneplus-guacamoleg: Vote CX for the
+ GPU clock controller
+
+Nothing voted for CX on behalf of gpucc, so after sync_state CX could sit at
+its lowest corner while the GPU PLLs and the GMU run. Hold it at nominal.
+This does not cure the GPU translation faults seen on this board.
+
+---
+ .../arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+index 40b72e6184a9..1b9eef6c32c4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+@@ -299,6 +299,17 @@ tfa9874_left: audio-codec@35 {
+ 	};
+ };
+ 
++/*
++ * Nothing voted for CX on behalf of the GPU clock controller. Once sync_state
++ * drops the boot-time votes, CX can sit at its lowest corner while the GPU
++ * PLLs and the GMU run, and the GPU hangs under load ("hangcheck recover",
++ * then translation faults and missing textures).
++ */
++&gpucc {
++	power-domains = <&rpmhpd SM8150_CX>;
++	required-opps = <&rpmhpd_opp_nom>;
++};
++
+ &i2c7 {
+ 	clock-frequency = <400000>;
+ 
+-- 
+2.43.0
+

@@ -32,11 +32,11 @@ has used it by hand.
 
 | Area | State |
 |---|---|
+| GPU stability | The GPU takes translation faults (`source=CCU`) and is then recovered (`hangcheck recover`); afterwards rounded corners and round buttons can be missing until the shell restarts. Seen at login at 60 and 90 Hz, and during lock-screen and quick-settings animations at 90 Hz (0 new faults in 6 swipes at 60 Hz, 7 at 90 Hz). Not fixed by voting CX for the GPU clock controller, nor by turning per-process GPU page tables off. Screenshots do not show it; the panel does |
 | 5G | The SDX50M modem is never booted; there is no esoc/MHI support for it |
 | Camera | No mainline camera drivers for this board (front pop-up motor included) |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
 | Microphones and headset audio | Not implemented in the sound card description |
-| Boot splash branding | Still the postmarketOS animation |
 | Modem crash recovery | While the modem was asserting, the whole phone reset instead of only the modem restarting. Not investigated since the assert was fixed |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not subscribe to the accelerometer again until the next login |
 
@@ -58,9 +58,17 @@ has used it by hand.
 | A full image built from this repository | The fixes are in the flashed boot image, installed packages and files on the phone; a clean rootfs has not been rebuilt and flashed from the packages |
 | Battery life | Not measured; suspend is off, so it will be poor |
 
+## Since milestone 1
+
+- 90 Hz display mode, a 30 % CPU floor for the user session, UFS link at full speed: see `docs/PERFORMANCE.md`.
+- MyeOS branding: name, boot animation, wallpaper, icon.
+- Text launcher in place of the icon grid.
+- None of these has been confirmed by the owner yet, except that the launcher was seen (and its scrolling, reported broken, has since been fixed).
+
 ## Next
 
-1. Responsiveness: measure, fix what the measurements show (see `docs/PERFORMANCE.md` once written).
-2. Rebrand to MyeOS, with an animated boot logo.
-3. A minimalist text launcher in place of the icon grid.
-4. Re-enable and retest suspend.
+1. GPU faults (above): the visible glitches come from this.
+2. Android apps in a container, with optional Google Play.
+3. Camera: sensor and ISP bring-up, then a camera app.
+4. 5G: boot the SDX50M modem.
+5. Re-enable and retest suspend.

@@ -21,6 +21,12 @@ cfg -e QCOM_WDT -m SND_SOC_QDSP6_Q6VOICE -m SND_SOC_QDSP6_Q6VOICE_DAI -m SND_SOC
 cfg -m INPUT_AW8697
 # Boot screen: keep the bootloader logo until the splash draws, and no Tux
 cfg -e FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER -d LOGO
+# Utilization clamping: mutter boosts its own threads with it, and the device
+# package raises the floor for the user session (see docs/PERFORMANCE.md)
+cfg -e UCLAMP_TASK -e UCLAMP_TASK_GROUP -e CGROUP_SCHED -e FAIR_GROUP_SCHED
+# With RT group scheduling the cpu cgroup controller cannot be enabled while
+# real-time tasks (PipeWire) run in child groups
+cfg -d RT_GROUP_SCHED
 # Keep the release string fixed so that modules and kernel can be updated separately
 cfg -d LOCALVERSION_AUTO --set-str LOCALVERSION "-sm8150-g904bc62c056e"
 # Speaker amps are TFA9874; built when the driver lands

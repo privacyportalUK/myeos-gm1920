@@ -299,6 +299,17 @@
 	};
 };
 
+/*
+ * Nothing voted for CX on behalf of the GPU clock controller. Once sync_state
+ * drops the boot-time votes, CX can sit at its lowest corner while the GPU
+ * PLLs and the GMU run, and the GPU hangs under load ("hangcheck recover",
+ * then translation faults and missing textures).
+ */
+&gpucc {
+	power-domains = <&rpmhpd SM8150_CX>;
+	required-opps = <&rpmhpd_opp_nom>;
+};
+
 &i2c7 {
 	clock-frequency = <400000>;
 
