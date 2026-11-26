@@ -1,0 +1,437 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] authPrompt: PIN pad on the login screen and for any PIN length
+
+The lock screen PIN pad only submitted PINs of exactly six digits, so any
+other length needed the full keyboard, and the login screen had no PIN pad
+at all.
+
+Give the pad a confirm key, show it on the login screen of phones too, and
+remember per user whether the last accepted secret was numeric and how long
+it was: a PIN of known length is submitted as soon as it is complete, and a
+password with other characters opens the full keyboard straight away.
+---
+diff --git a/js/gdm/authPrompt.js b/js/gdm/authPrompt.js
+index dae353b..498c7c7 100644
+--- a/js/gdm/authPrompt.js
++++ b/js/gdm/authPrompt.js
+@@ -20,6 +20,65 @@ const DEFAULT_BUTTON_WELL_ANIMATION_TIME = 300;
+ 
+ const MESSAGE_FADE_OUT_ANIMATION_TIME = 500;
+ 
++// Number of dots shown while the length of the PIN is not known
++export const PIN_UNKNOWN_DIGITS = 4;
++
++// What we remember about the secret a user last authenticated with: whether
++// it was made of digits only and, if so, how long it was. This decides if
++// the PIN pad or the full keyboard is offered, and when a PIN is complete.
++const AUTH_HINTS_DIR = GLib.build_filenamev([GLib.get_user_state_dir(), 'gnome-shell']);
++const AUTH_HINTS_FILE = GLib.build_filenamev([AUTH_HINTS_DIR, 'auth-hints.json']);
++
++function loadAuthHints() {
++    try {
++        const [, contents] = GLib.file_get_contents(AUTH_HINTS_FILE);
++        const hints = JSON.parse(new TextDecoder().decode(contents));
++        return hints && typeof hints === 'object' ? hints : {};
++    } catch {
++        return {};
++    }
++}
++
++function storeAuthHints(hints) {
++    try {
++        GLib.mkdir_with_parents(AUTH_HINTS_DIR, 0o700);
++        GLib.file_set_contents(AUTH_HINTS_FILE, JSON.stringify(hints));
++    } catch (e) {
++        console.warn(`Failed to store authentication hints: ${e.message}`);
++    }
++}
++
++/**
++ * @param {string} userName
++ * @returns {{numeric: boolean, length: number}?} the hint, if there is one
++ */
++export function getAuthHint(userName) {
++    const hint = loadAuthHints()[userName];
++    if (!hint || typeof hint.numeric !== 'boolean')
++        return null;
++
++    return {
++        numeric: hint.numeric,
++        length: Number.isInteger(hint.length) && hint.length > 0 ? hint.length : 0,
++    };
++}
++
++function saveAuthHint(userName, secret) {
++    const numeric = /^[0-9]+$/.test(secret);
++    const hints = loadAuthHints();
++    hints[userName] = {numeric, length: numeric ? secret.length : 0};
++    storeAuthHints(hints);
++}
++
++function forgetAuthHintLength(userName) {
++    const hints = loadAuthHints();
++    if (!hints[userName]?.length)
++        return;
++
++    hints[userName].length = 0;
++    storeAuthHints(hints);
++}
++
+ /** @enum {number} */
+ export const AuthPromptMode = {
+     UNLOCK_ONLY: 0,
+@@ -49,6 +108,7 @@ export const PinUnlockKeyboard = GObject.registerClass({
+         'delete-last': {},
+         'delete-all': {},
+         'show-full-keyboard': {},
++        'submit': {},
+     },
+ }, class PinUnlockKeyboard extends St.Widget {
+     _init(gdmClient, mode) {
+@@ -56,13 +116,38 @@ export const PinUnlockKeyboard = GObject.registerClass({
+             style_class: 'pin-unlock-keyboard',
+         });
+ 
+-        this.layout_manager = new Clutter.GridLayout({
+-            orientation: Clutter.Orientation.HORIZONTAL,
+-            column_homogeneous: true,
+-            row_homogeneous: true,
++        this.layout_manager = new Clutter.BoxLayout({
++            orientation: Clutter.Orientation.VERTICAL,
+         });
+ 
++        this._grid = new St.Widget({
++            layout_manager: new Clutter.GridLayout({
++                orientation: Clutter.Orientation.HORIZONTAL,
++                column_homogeneous: true,
++                row_homogeneous: true,
++            }),
++        });
++        this.add_child(this._grid);
++
+         this._createGrid();
++
++        // Switches between the PIN pad and the full keyboard
++        const toggleButton = new St.Button({
++            style_class: 'pin-button-container',
++            accessible_name: _('Keyboard'),
++            x_align: Clutter.ActorAlign.CENTER,
++            child: new St.Icon({
++                icon_name: 'input-keyboard-symbolic',
++                style_class: 'pin-button icon',
++                style: 'width: 44px; height: 44px;',
++            }),
++        });
++        toggleButton.connect('clicked', () => this.emit('show-full-keyboard'));
++        this.add_child(toggleButton);
++    }
++
++    setDigitsVisible(visible) {
++        this._grid.visible = visible;
+     }
+ 
+     _createGrid() {
+@@ -87,13 +172,13 @@ export const PinUnlockKeyboard = GObject.registerClass({
+                     label = new St.Icon({
+                         x_align: Clutter.ActorAlign.CENTER,
+                         y_align: Clutter.ActorAlign.CENTER,
+-                        icon_name: number === 10 ? 'input-keyboard-symbolic' : 'edit-clear-symbolic',
++                        icon_name: number === 10 ? 'edit-clear-symbolic' : 'object-select-symbolic',
+                         style_class: 'pin-button icon',
+                     });
+ 
+-                    if (number === 10) {
++                    if (number === 12) {
+                         button.connect('clicked',
+-                            () => this.emit('show-full-keyboard'));
++                            () => this.emit('submit'));
+                     } else {
+                         button.connect('clicked',
+                             () => this.emit('delete-last'));
+@@ -121,7 +206,7 @@ export const PinUnlockKeyboard = GObject.registerClass({
+ 
+                 button.child = label;
+ 
+-                this.layout_manager.attach(button, col, row, 1, 1);
++                this._grid.layout_manager.attach(button, col, row, 1, 1);
+ 
+                 number++;
+             }
+@@ -147,8 +232,11 @@ export const PinEntryIndicator = GObject.registerClass({
+             vertical: false,
+         });
+ 
+-        this._totalNDigits = nDigits;
++        this._totalNDigits = 0;
++        this._addDigits(nDigits);
++    }
+ 
++    _addDigits(nDigits) {
+         for (let i = 0; i < nDigits; i++) {
+             const digitWidget = new St.Widget({
+                 style_class: 'digit',
+@@ -156,9 +244,25 @@ export const PinEntryIndicator = GObject.registerClass({
+ 
+             this.add_child(digitWidget);
+         }
++
++        this._totalNDigits += nDigits;
++    }
++
++    setTotalDigits(nDigits) {
++        if (nDigits === this._totalNDigits)
++            return;
++
++        this.setIsLoading(false);
++        this.destroy_all_children();
++        this._totalNDigits = 0;
++        this._addDigits(nDigits);
+     }
+ 
+     setActiveDigits(nDigits) {
++        // The length is not always known in advance
++        if (nDigits > this._totalNDigits)
++            this._addDigits(nDigits - this._totalNDigits);
++
+         if (nDigits < this._totalNDigits)
+             this.setIsLoading(false);
+ 
+@@ -250,6 +354,12 @@ export const AuthPrompt = GObject.registerClass({
+         this._cancelledRetries = 0;
+         this._userInfoVisible = true;
+         this._mayShowEntry = true;
++        this._userName = null;
++        this._lastSecret = null;
++        this._pinLength = 0;
++        this._pinPad = null;
++        this._pinPadActive = false;
++        this._forceKeyboard = null;
+ 
+         let reauthenticationOnly;
+         if (this._mode === AuthPromptMode.UNLOCK_ONLY)
+@@ -459,6 +569,9 @@ visible:false,
+         if (shouldSpin)
+             this.startSpinning();
+ 
++        this._lastSecret = this._entry === this._passwordEntry
++            ? this._entry.text : null;
++
+         if (this._queryingService)
+             this._userVerifier.answerQuery(this._queryingService, this._entry.text);
+         else
+@@ -478,7 +591,83 @@ visible:false,
+             this._inactiveEntry = this._passwordEntry;
+         }
+         this._entry.visible = false;
++        this._entryShouldShow = false;
+         this._capsLockWarningLabel.visible = secret;
++        this._syncPinPad();
++    }
++
++    get pinLength() {
++        return this._pinLength;
++    }
++
++    submit() {
++        if (!this._entry.reactive ||
++            this._entry.clutter_text.buffer.get_length() === 0)
++            return;
++
++        this._entry.clutter_text.activate();
++    }
++
++    enablePinPad() {
++        if (this._pinPad)
++            return;
++
++        this._pinIndicator = new PinEntryIndicator(PIN_UNKNOWN_DIGITS);
++        this._pinIndicator.x_align = Clutter.ActorAlign.CENTER;
++        this.insert_child_below(this._pinIndicator, this._mainBox);
++
++        this._pinPad = new PinUnlockKeyboard();
++        this._pinPad.x_align = Clutter.ActorAlign.CENTER;
++        this.add_child(this._pinPad);
++
++        this._pinPad.connect('char', (k, char) => this.addCharacter(char));
++        this._pinPad.connect('delete-last', () => this.deleteLastCharacter());
++        this._pinPad.connect('delete-all', () => this.clear());
++        this._pinPad.connect('submit', () => this.submit());
++        this._pinPad.connect('show-full-keyboard', () => {
++            this._forceKeyboard = this._pinPadActive;
++            this._syncPinPad();
++        });
++
++        this._passwordEntry.clutter_text.connect('text-changed', () => {
++            const len = this._passwordEntry.clutter_text.buffer.get_length();
++            this._pinIndicator.setActiveDigits(len);
++
++            if (this._pinPadActive && this._pinLength > 0 &&
++                len === this._pinLength && this._passwordEntry.reactive) {
++                this._pinIndicator.setIsLoading(true);
++                this.submit();
++            }
++        });
++
++        this.connect('failed', () => {
++            this._pinIndicator.setIsLoading(false);
++            if (this._pinPadActive)
++                wiggle(this._pinIndicator);
++        });
++
++        this._syncPinPad();
++    }
++
++    _syncPinPad() {
++        const hint = this._userName ? getAuthHint(this._userName) : null;
++        this._pinLength = hint?.numeric ? hint.length : 0;
++
++        if (!this._pinPad)
++            return;
++
++        const secret = this._entry === this._passwordEntry;
++        const wantKeyboard = this._forceKeyboard ?? (hint ? !hint.numeric : false);
++
++        this._pinPadActive = secret && !wantKeyboard;
++        this._pinPad.visible = secret;
++        this._pinPad.setDigitsVisible(this._pinPadActive);
++        this._pinIndicator.visible = this._pinPadActive;
++        this._pinIndicator.setIsLoading(false);
++        this._pinIndicator.setTotalDigits(this._pinLength || PIN_UNKNOWN_DIGITS);
++        this._pinIndicator.setActiveDigits(
++            this._passwordEntry.clutter_text.buffer.get_length());
++        this.mayShowEntry = !this._pinPadActive;
+     }
+ 
+     _onAskQuestion(verifier, serviceName, question, secret) {
+@@ -581,6 +770,13 @@ visible:false,
+         this.setActorInDefaultButtonWell(null);
+ 
+         if (wasQueryingService) {
++            // The remembered length may be what made this attempt fail
++            if (this._userName && this._pinLength > 0) {
++                forgetAuthHintLength(this._userName);
++                this._syncPinPad();
++            }
++            this._lastSecret = null;
++
+             this.clear();
+             this.emit('failed');
+             wiggle(this._entry);
+@@ -588,6 +784,10 @@ visible:false,
+     }
+ 
+     _onVerificationComplete() {
++        if (this._userName && this._lastSecret)
++            saveAuthHint(this._userName, this._lastSecret);
++        this._lastSecret = null;
++
+         this.setActorInDefaultButtonWell(null);
+         this.verificationStatus = AuthPromptStatus.VERIFICATION_SUCCEEDED;
+         this.cancelButton.reactive = false;
+@@ -914,6 +1114,13 @@ visible:false,
+ 
+         this.updateSensitivity(false);
+ 
++        if (params.userName) {
++            if (params.userName !== this._userName)
++                this._forceKeyboard = null;
++            this._userName = params.userName;
++        }
++        this._syncPinPad();
++
+         let hold = params.hold;
+         if (!hold)
+             hold = new Batch.Hold();
+diff --git a/js/gdm/loginDialog.js b/js/gdm/loginDialog.js
+index 9408f25..990d343 100644
+--- a/js/gdm/loginDialog.js
++++ b/js/gdm/loginDialog.js
+@@ -547,6 +547,10 @@ export const LoginDialog = GObject.registerClass({
+         this._authPrompt.hide();
+         this.add_child(this._authPrompt);
+ 
++        // Phones get the same PIN pad as on the lock screen
++        if (Main.layoutManager.isPhone)
++            this._authPrompt.enablePinPad();
++
+         // translators: this message is shown below the user list on the
+         // login screen. It can be activated to reveal an entry for
+         // manually entering the username.
+diff --git a/js/ui/unlockDialog.js b/js/ui/unlockDialog.js
+index f307c17..b3c281c 100644
+--- a/js/ui/unlockDialog.js
++++ b/js/ui/unlockDialog.js
+@@ -465,7 +465,8 @@ export const UnlockDialog = GObject.registerClass({
+ 
+     _ensureAuthPrompt() {
+         if (!this._authPrompt) {
+-            const pinEntryIndicator = new AuthPrompt.PinEntryIndicator(6);
++            const pinEntryIndicator = new AuthPrompt.PinEntryIndicator(
++                AuthPrompt.PIN_UNKNOWN_DIGITS);
+       //      pinEntryIndicator.y_expand = true;
+             pinEntryIndicator.y_align = Clutter.ActorAlign.END;
+             pinEntryIndicator.x_align = Clutter.ActorAlign.CENTER;
+@@ -485,11 +486,18 @@ export const UnlockDialog = GObject.registerClass({
+ 
+             this._authPrompt._entry.clutter_text.connect('text-changed', () => {
+                 const textLen = this._authPrompt._entry.clutter_text.buffer.get_length();
++                const pinLength = this._authPrompt.pinLength;
++
++                if (textLen === 0) {
++                    pinEntryIndicator.setTotalDigits(
++                        pinLength || AuthPrompt.PIN_UNKNOWN_DIGITS);
++                }
+                 pinEntryIndicator.setActiveDigits(textLen);
+ 
+-                if (textLen === 6 && pinEntryIndicator.visible) {
++                // A PIN of known length is submitted as soon as it is complete
++                if (pinLength > 0 && textLen === pinLength && pinEntryIndicator.visible) {
+                     pinEntryIndicator.setIsLoading(true);
+-                    this._authPrompt._entry.clutter_text.activate();
++                    this._authPrompt.submit();
+                 }
+             });
+ 
+@@ -502,15 +510,20 @@ export const UnlockDialog = GObject.registerClass({
+             this._pinUnlockKeyboard.connect('delete-all', () => {
+                 this._authPrompt.clear();
+             });
+-            this._pinUnlockKeyboard.connect('show-full-keyboard', () => {
+-                if (pinEntryIndicator.visible) {
+-                    this._authPrompt.mayShowEntry = true;
+-                    pinEntryIndicator.hide();
+-                } else {
+-                    this._authPrompt.mayShowEntry = false;
+-                    pinEntryIndicator.show();
+-                }
++            this._pinUnlockKeyboard.connect('submit', () => {
++                if (this._authPrompt._entry.clutter_text.buffer.get_length() === 0)
++                    return;
++
++                pinEntryIndicator.setIsLoading(true);
++                this._authPrompt.submit();
+             });
++            const setFullKeyboard = fullKeyboard => {
++                this._authPrompt.mayShowEntry = fullKeyboard;
++                pinEntryIndicator.visible = !fullKeyboard;
++                this._pinUnlockKeyboard.setDigitsVisible(!fullKeyboard);
++            };
++            this._pinUnlockKeyboard.connect('show-full-keyboard',
++                () => setFullKeyboard(pinEntryIndicator.visible));
+ 
+             this._promptBox.add_child(pinEntryIndicator);
+             this._promptBox.add_child(this._authPrompt);
+@@ -540,6 +553,13 @@ export const UnlockDialog = GObject.registerClass({
+                 this._authPrompt.y_expand = false;
+                 this._authPrompt.user_info_visible = false;
+                 this._authPrompt.mayShowEntry = false;
++
++                // Passwords that are not just digits need the full keyboard
++                const hint = AuthPrompt.getAuthHint(this._userName);
++                pinEntryIndicator.setTotalDigits(
++                    hint?.length || AuthPrompt.PIN_UNKNOWN_DIGITS);
++                if (hint && !hint.numeric)
++                    setFullKeyboard(true);
+             } else {
+                 this._authPrompt.y_align = Clutter.ActorAlign.CENTER;
+                 this._pinUnlockKeyboard.hide();

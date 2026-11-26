@@ -45,9 +45,9 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Touch | Y | Y |
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
-| Mobile data | N | untested (modem and IPA are up; no SIM in the test phone yet) |
-| SMS | N | untested (no SIM yet) |
-| Calls | N | untested (no SIM yet; q6voice drivers are built) |
+| Mobile data | N | N (modem boots, but the SIM gives no ATR and switching the radio on makes the modem assert on its QLink to the transceiver; see "Modem" below) |
+| SMS | N | N (blocked by the modem problem) |
+| Calls | N | N (blocked by the modem problem; q6voice drivers are built) |
 | GPS | N | untested |
 | Battery | untested | Y (gauge is a bq27411; charging status not verified) |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno; one GPU fault seen in the log) |
@@ -57,6 +57,18 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Camera | untested | N (no mainline camera drivers for this board) |
 | XWayland | untested | untested (installed) |
 | Full disk encryption | untested | untested |
+| Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords) |
+
+### Modem
+
+The internal modem (MPSS.HE, "GENFUSION" build) starts and answers QMI, but is not usable yet:
+
+- It reports operating mode `shutting-down` from the moment it boots, before anything talks to it.
+- The SIM is reported as `no-atr-received`. During each power-up attempt the modem muxes GPIO 109-111 to `uim1`, yet clock, reset and data never read high. Forcing `vreg_l9c` on at 1.8 V from Linux changes nothing, and neither do `clk_ignore_unused pd_ignore_unused regulator_ignore_unused`.
+- Setting the mode to `online` makes it assert in `qsf_hl_seq.c` (`rflm_qlnk_ls_retry_cnt < 2`): no QLink to the RF transceiver. With remoteproc coredumps enabled this resets the whole phone.
+- The SDX50M has no UIM driver in its firmware, so the SIM belongs to the internal modem. The SDX50M itself is not booted (no esoc/MHI support yet).
+
+Everything points at the SIM and RF supplies not coming up for the modem; what the Android kernel does to make that happen is not found yet.
 
 ## Sources this builds on
 
@@ -69,6 +81,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 - `kernel/patches/`: the patch series on top of the Nura SM8150 kernel (`sm8150/7.4-rc1-wip`): panel driver, device tree, call audio, and the fixes for RPMh reads, the sensor DSP (FastRPC), Wi-Fi (ath10k) and QRTR.
 - `kernel/arch`, `kernel/drivers`, `kernel/sound`: the new files from that series, for reading without applying it.
 - `pmaports/device/testing/`: `device-`, `linux-` and `firmware-oneplus-guacamoleg` packages.
+- `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen, confirm key, remembered PIN length).
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
