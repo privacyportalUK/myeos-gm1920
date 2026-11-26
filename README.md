@@ -45,11 +45,11 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Touch | Y | Y |
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
-| Mobile data | N | P (registers on LTE and gets an IP address, then the modem asserts and the phone resets; see "Modem" below) |
-| SMS | N | untested (SIM is read and the modem registers; blocked by the modem assert) |
-| Calls | N | untested (blocked by the modem assert; q6voice drivers are built) |
+| Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off; see "Modem" below for what it needs) |
+| SMS | N | untested (modem registered, messaging interface up) |
+| Calls | N | untested (modem registered, voice interface up; q6voice drivers are built) |
 | GPS | N | untested |
-| Battery | untested | Y (gauge is a bq27411; charging status not verified) |
+| Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix, see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno; one GPU fault seen in the log) |
 | Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
 | Audio | untested | P (speaker path plays without errors, not confirmed by ear; microphones and headset not done) |
@@ -61,16 +61,25 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 
 ### Modem
 
-The internal modem (MPSS.HE, "GENFUSION" build) reads the SIM, registers on LTE and brings up a data bearer, but is not usable yet because it crashes shortly afterwards.
+The internal modem (MPSS.HE, "GENFUSION" build) reads the SIM, registers on LTE and carries data. Four things had to be right:
 
-- **SIM tray:** the modem has one physical slot, on the UIM1 pins (GPIO 109-112, `vreg_l4c`). The tray carries a card on each face and only one face reaches UIM1; a card on the other face sits on UIM2 (GPIO 105-107, `vreg_l5c`), which this firmware never probes and refuses to switch to. The symptom is `no-atr-received`. The tray-detect switch is wired to both GPIO 108 and 112 and follows the tray, not the card.
-- **Reading the pins:** `/sys/kernel/debug/gpio` shows the output latch for pins with output-enable set, not the pad level. Read `GPIO_IN_OUT` bit 0 through `/dev/mem` instead.
-- **Registration and data:** with the card on UIM1 the modem registers on the home network, attaches, and gets an IPv4 address on `qmapmux0.0`. This needed the IPA v4.1 endpoint fix in `kernel/patches` (the AP modem TX channel and endpoint IDs were swapped, which oopsed with the RTNL held as soon as `rmnet_ipa0` was opened).
-- **Open: QLink assert.** Some seconds after going online the modem asserts in `qsf_hl_seq.c` (`rflm_qlnk_ls_retry_cnt < 2`). Without a data session the kernel recovers the modem; with one active the whole phone resets about ten seconds after `connected`. It is not known yet which link fails. LTE itself works, and the SDX50M is not booted (no esoc/MHI support), so the 5G side is the first suspect.
-- **Open: suspend.** After a suspend/resume cycle the modem stops answering over GLINK and everything that talks to it blocks, including logins.
+- **SIM tray.** The modem has one physical slot, on the UIM1 pins (GPIO 109-112, `vreg_l4c`). The tray carries a card on each face and only one face reaches UIM1; a card on the other face sits on UIM2 (GPIO 105-107, `vreg_l5c`), which this firmware never probes and refuses to switch to. The symptom is `no-atr-received`. The tray-detect switch is wired to both GPIO 108 and 112 and follows the tray, not the card.
+- **`fw_devlink.sync_state=timeout` on the kernel command line.** The camera clock controller has no driver, so `sync_state()` never ran for `rpmhpd`, and until it runs `rpmhpd` votes the highest corner for every power domain in both the active and sleep sets, MSS included. The modem then sleeps without its rail collapsing, and asserts on wake-up in `qsf_hl_seq.c` (`rflm_qlnk_ls_retry_cnt < 2`) a few seconds after going online. The device package installs the option in `/usr/lib/kernel-cmdline.d/`.
+- **The IPA v4.1 endpoint fix** in `kernel/patches`: the AP modem TX channel and endpoint IDs were swapped, which oopsed with the RTNL held as soon as `rmnet_ipa0` was opened.
+- **An APN.** The network attaches with `wap.vodafone.co.uk` on the test SIM; NetworkManager needs a `gsm` connection with the right APN for the operator.
+
+Notes for debugging:
+
+- `/sys/kernel/debug/gpio` shows the output latch for pins with output-enable set, not the pad level. Read `GPIO_IN_OUT` bit 0 through `/dev/mem` instead.
+- `/sys/kernel/debug/qcom_stats/modem` counts the modem's sleeps; the assert followed the first sleep after the radio went idle.
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
+- While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Until the assert is fixed, keep mobile data off (`nmcli radio wwan off`): with it on, the phone resets on every boot.
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix), SMS and calls (interfaces are up, not exercised), and 5G (the SDX50M is not booted; there is no esoc/MHI support).
+
+### Charging
+
+`kernel/patches` carries a fix for `qcom_smbx` on PM8150B: the driver programmed the float voltage and the charge currents with the PMI8998 encodings, so a 4.35 V battery limit became a 4.75 V float voltage and every current was doubled. Do not use the charger driver from the base kernel with a battery node that sets `voltage-max-design-microvolt` without that patch.
 
 ## Sources this builds on
 

@@ -3,7 +3,7 @@ maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=device-oneplus-guacamoleg
 pkgdesc="OnePlus 7 Pro 5G"
 pkgver=1
-pkgrel=7
+pkgrel=8
 url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
 license="MIT"
 arch="aarch64"
@@ -31,6 +31,7 @@ source="
 	ucm-card.conf
 	ucm-HiFi.conf
 	90-debug-journal-sync.conf
+	50-sync-state.cmdline.conf
 "
 
 build() {
@@ -52,6 +53,8 @@ package() {
 		"$pkgdir"/usr/share/alsa/ucm2/OnePlus/guacamoleg/HiFi.conf
 	install -Dm644 "$srcdir"/90-debug-journal-sync.conf \
 		"$pkgdir"/usr/lib/systemd/journald.conf.d/90-debug-journal-sync.conf
+	install -Dm644 "$srcdir"/50-sync-state.cmdline.conf \
+		"$pkgdir"/usr/lib/kernel-cmdline.d/50-oneplus-guacamoleg-sync-state.conf
 }
 
 openrc() {
@@ -70,4 +73,5 @@ SKIP  sensor-registry.tmpfiles
 SKIP  ucm-card.conf
 SKIP  ucm-HiFi.conf
 SKIP  90-debug-journal-sync.conf
+SKIP  50-sync-state.cmdline.conf
 "
