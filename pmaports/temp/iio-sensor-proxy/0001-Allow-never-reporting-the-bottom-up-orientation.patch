@@ -1,0 +1,31 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] Allow never reporting the bottom-up orientation
+
+With IIO_SENSOR_PROXY_NO_BOTTOM_UP set in the environment, a bottom-up
+reading keeps the previous orientation (or normal, when there is none yet).
+Phones can then rotate to either landscape side but never onto their head,
+which also covers ambiguous readings while the device lies flat.
+---
+diff --git a/src/iio-sensor-proxy.c b/src/iio-sensor-proxy.c
+index 9c7e8cd..e5efe00 100644
+--- a/src/iio-sensor-proxy.c
++++ b/src/iio-sensor-proxy.c
+@@ -863,6 +863,18 @@ accel_changed_func (SensorDevice *sensor_device,
+ 					readings->accel_x, readings->accel_y, readings->accel_z,
+ 					readings->scale);
+ 
++	/*
++	 * Phones are not meant to be used upside down: when asked to, never
++	 * report bottom-up and stay with the orientation we had instead.
++	 */
++	if (orientation == ORIENTATION_BOTTOM_UP &&
++	    g_getenv ("IIO_SENSOR_PROXY_NO_BOTTOM_UP") != NULL) {
++		orientation = data->previous_orientation;
++		if (orientation == ORIENTATION_UNDEFINED ||
++		    orientation == ORIENTATION_BOTTOM_UP)
++			orientation = ORIENTATION_NORMAL;
++	}
++
+ 	if (data->previous_orientation != orientation) {
+ 		OrientationUp tmp;
+ 

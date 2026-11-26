@@ -3,7 +3,7 @@ maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=device-oneplus-guacamoleg
 pkgdesc="OnePlus 7 Pro 5G"
 pkgver=1
-pkgrel=8
+pkgrel=9
 url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
 license="MIT"
 arch="aarch64"
@@ -32,6 +32,10 @@ source="
 	ucm-HiFi.conf
 	90-debug-journal-sync.conf
 	50-sync-state.cmdline.conf
+	60-quiet-boot.cmdline.conf
+	72-feedbackd-aw8697.rules
+	feedbackd-theme.json
+	iio-sensor-proxy-no-bottom-up.conf
 "
 
 build() {
@@ -55,6 +59,14 @@ package() {
 		"$pkgdir"/usr/lib/systemd/journald.conf.d/90-debug-journal-sync.conf
 	install -Dm644 "$srcdir"/50-sync-state.cmdline.conf \
 		"$pkgdir"/usr/lib/kernel-cmdline.d/50-oneplus-guacamoleg-sync-state.conf
+	install -Dm644 "$srcdir"/60-quiet-boot.cmdline.conf \
+		"$pkgdir"/usr/lib/kernel-cmdline.d/60-oneplus-guacamoleg-quiet-boot.conf
+	install -Dm644 "$srcdir"/72-feedbackd-aw8697.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/72-feedbackd-aw8697.rules
+	install -Dm644 "$srcdir"/feedbackd-theme.json \
+		"$pkgdir/usr/share/feedbackd/themes/oneplus,guacamoleg.json"
+	install -Dm644 "$srcdir"/iio-sensor-proxy-no-bottom-up.conf \
+		"$pkgdir"/usr/lib/systemd/system/iio-sensor-proxy.service.d/10-no-bottom-up.conf
 }
 
 openrc() {
@@ -74,4 +86,8 @@ SKIP  ucm-card.conf
 SKIP  ucm-HiFi.conf
 SKIP  90-debug-journal-sync.conf
 SKIP  50-sync-state.cmdline.conf
+SKIP  60-quiet-boot.cmdline.conf
+SKIP  72-feedbackd-aw8697.rules
+SKIP  feedbackd-theme.json
+SKIP  iio-sensor-proxy-no-bottom-up.conf
 "

@@ -46,8 +46,8 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
 | Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off; see "Modem" below for what it needs) |
-| SMS | N | untested (modem registered, messaging interface up) |
-| Calls | N | untested (modem registered, voice interface up; q6voice drivers are built) |
+| SMS | N | Y (sent and received on LTE) |
+| Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
 | GPS | N | untested |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix, see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno; one GPU fault seen in the log) |
@@ -57,7 +57,10 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Camera | untested | N (no mainline camera drivers for this board) |
 | XWayland | untested | untested (installed) |
 | Full disk encryption | untested | untested |
-| Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords) |
+| Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords and in landscape) |
+| Haptics | untested | P (new `aw8697` driver; feedbackd drives it; on-screen keyboard and PIN pad vibrate, with a quick settings toggle; strength not tuned) |
+| Auto-rotation | - | Y (both landscape sides; upside-down is suppressed in iio-sensor-proxy) |
+| Boot screen | - | P (no kernel log; bootloader logo then the postmarketOS splash, there is no Nura theme) |
 
 ### Modem
 
@@ -75,7 +78,7 @@ Notes for debugging:
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 - While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix), SMS and calls (interfaces are up, not exercised), and 5G (the SDX50M is not booted; there is no esoc/MHI support).
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (the SDX50M is not booted; there is no esoc/MHI support).
 
 ### Charging
 
@@ -92,7 +95,8 @@ Still open: suspend (after a suspend/resume cycle the modem stopped answering ov
 - `kernel/patches/`: the patch series on top of the Nura SM8150 kernel (`sm8150/7.4-rc1-wip`): panel driver, device tree, call audio, and the fixes for RPMh reads, the sensor DSP (FastRPC), Wi-Fi (ath10k) and QRTR.
 - `kernel/arch`, `kernel/drivers`, `kernel/sound`: the new files from that series, for reading without applying it.
 - `pmaports/device/testing/`: `device-`, `linux-` and `firmware-oneplus-guacamoleg` packages.
-- `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length).
+- `pmaports/temp/iio-sensor-proxy/`: Alpine's package plus a patch that can suppress the upside-down orientation.
+- `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length), `0010` (haptic feedback for the keyboard and PIN pad with a quick settings toggle) and `0011` (keyboard instead of the pad in landscape).
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.

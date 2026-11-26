@@ -17,6 +17,12 @@ cfg -e DRM_PANEL_ONEPLUS_GUACAMOLE
 cfg -e DRM_SIMPLEDRM -d FB_SIMPLE
 # SoC watchdog built in; call audio (q6voice)
 cfg -e QCOM_WDT -m SND_SOC_QDSP6_Q6VOICE -m SND_SOC_QDSP6_Q6VOICE_DAI -m SND_SOC_TFA9872
+# Haptics (AW8697)
+cfg -m INPUT_AW8697
+# Boot screen: keep the bootloader logo until the splash draws, and no Tux
+cfg -e FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER -d LOGO
+# Keep the release string fixed so that modules and kernel can be updated separately
+cfg -d LOCALVERSION_AUTO --set-str LOCALVERSION "-sm8150-g904bc62c056e"
 # Speaker amps are TFA9874; built when the driver lands
 mk olddefconfig >/dev/null
 

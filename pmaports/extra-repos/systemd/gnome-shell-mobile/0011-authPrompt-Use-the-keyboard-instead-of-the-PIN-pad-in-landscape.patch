@@ -1,0 +1,44 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] authPrompt: Use the keyboard instead of the PIN pad in landscape
+
+The PIN pad of the login screen does not fit on a phone held sideways and
+was cut off at the bottom. Fall back to the password entry and the
+on-screen keyboard there, and switch when the device is rotated.
+---
+diff --git a/js/gdm/authPrompt.js b/js/gdm/authPrompt.js
+index e8c8ed6..734988a 100644
+--- a/js/gdm/authPrompt.js
++++ b/js/gdm/authPrompt.js
+@@ -10,6 +10,7 @@ import * as AuthList from './authList.js';
+ import * as Batch from './batch.js';
+ import * as GdmUtil from './util.js';
+ import * as Haptics from '../misc/haptics.js';
++import * as Main from '../ui/main.js';
+ import * as Params from '../misc/params.js';
+ import * as ShellEntry from '../ui/shellEntry.js';
+ import * as UserWidget from '../ui/userWidget.js';
+@@ -642,6 +643,9 @@ visible:false,
+                 wiggle(this._pinIndicator);
+         });
+ 
++        Main.layoutManager.connectObject('monitors-changed',
++            () => this._syncPinPad(), this);
++
+         this._syncPinPad();
+     }
+ 
+@@ -653,8 +657,12 @@ visible:false,
+         const secret = this._entry === this._passwordEntry;
+         const wantKeyboard = this._forceKeyboard ?? (hint ? !hint.numeric : false);
+ 
+-        this._pinPadActive = secret && !wantKeyboard;
+-        this._pinPad.visible = secret;
++        // The pad is taller than a phone screen held sideways
++        const monitor = Main.layoutManager.primaryMonitor;
++        const landscape = monitor && monitor.width > monitor.height;
++
++        this._pinPadActive = secret && !wantKeyboard && !landscape;
++        this._pinPad.visible = secret && !landscape;
+         this._pinPad.setDigitsVisible(this._pinPadActive);
+         this._pinIndicator.visible = this._pinPadActive;
+         this._pinIndicator.setIsLoading(false);

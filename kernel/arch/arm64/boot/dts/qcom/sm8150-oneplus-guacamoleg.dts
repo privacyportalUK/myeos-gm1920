@@ -299,6 +299,19 @@
 	};
 };
 
+&i2c7 {
+	clock-frequency = <400000>;
+
+	status = "okay";
+
+	haptics@5a {
+		compatible = "awinic,aw8697";
+		reg = <0x5a>;
+
+		reset-gpios = <&tlmm 116 GPIO_ACTIVE_LOW>;
+	};
+};
+
 &i2c8 {
 	status = "okay";
 	clock-frequency = <400000>;

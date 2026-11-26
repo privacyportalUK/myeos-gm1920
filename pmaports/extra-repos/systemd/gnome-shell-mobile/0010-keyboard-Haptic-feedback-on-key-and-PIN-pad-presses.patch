@@ -1,0 +1,224 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] keyboard: Haptic feedback on key and PIN pad presses
+
+Ask feedbackd for the "button-pressed" feedback when a key of the on-screen
+keyboard or a button of the PIN pad is pressed. A new org.gnome.shell key,
+keyboard-haptic-feedback, turns it off, and phones get a quick settings
+toggle for it.
+---
+diff --git a/data/org.gnome.shell.gschema.xml.in b/data/org.gnome.shell.gschema.xml.in
+index 34e36ec..2002b6b 100644
+--- a/data/org.gnome.shell.gschema.xml.in
++++ b/data/org.gnome.shell.gschema.xml.in
+@@ -79,6 +79,14 @@
+       <!-- Translators: looking glass is a debugger and inspector tool, see https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/main/docs/looking-glass.md -->
+       <summary>History for the looking glass dialog</summary>
+     </key>
++    <key name="keyboard-haptic-feedback" type="b">
++      <default>true</default>
++      <summary>Haptic feedback for the on-screen keyboard</summary>
++      <description>
++        Whether pressing a key of the on-screen keyboard or of the PIN pad
++        gives a short vibration, on devices that can.
++      </description>
++    </key>
+     <key name="always-show-log-out" type="b">
+       <default>false</default>
+       <summary>Always show the “Log Out” action in the system menu</summary>
+diff --git a/js/gdm/authPrompt.js b/js/gdm/authPrompt.js
+index 1ef0d43..e8c8ed6 100644
+--- a/js/gdm/authPrompt.js
++++ b/js/gdm/authPrompt.js
+@@ -9,6 +9,7 @@ import * as Animation from '../ui/animation.js';
+ import * as AuthList from './authList.js';
+ import * as Batch from './batch.js';
+ import * as GdmUtil from './util.js';
++import * as Haptics from '../misc/haptics.js';
+ import * as Params from '../misc/params.js';
+ import * as ShellEntry from '../ui/shellEntry.js';
+ import * as UserWidget from '../ui/userWidget.js';
+@@ -158,6 +159,10 @@ export const PinUnlockKeyboard = GObject.registerClass({
+                     y_expand: true,
+                 });
+                 buttons.push(button);
++                button.connect('notify::pressed', () => {
++                    if (button.pressed)
++                        Haptics.keyPressed();
++                });
+ 
+                 const isSpecialKey = number === 10 || number === 12;
+                 const numericKeyval = number === 11 ? 0 : number;
+diff --git a/js/js-resources.gresource.xml b/js/js-resources.gresource.xml
+index 3c096d7..7d32ef9 100644
+--- a/js/js-resources.gresource.xml
++++ b/js/js-resources.gresource.xml
+@@ -44,6 +44,7 @@
+     <file>misc/smartcardManager.js</file>
+     <file>misc/systemActions.js</file>
+     <file>misc/timeLimitsManager.js</file>
++    <file>misc/haptics.js</file>
+     <file>misc/util.js</file>
+     <file>misc/weather.js</file>
+ 
+@@ -146,6 +147,7 @@
+     <file>ui/status/brightness.js</file>
+     <file>ui/status/camera.js</file>
+     <file>ui/status/darkMode.js</file>
++    <file>ui/status/keyboardHaptics.js</file>
+     <file>ui/status/doNotDisturb.js</file>
+     <file>ui/status/dwellClick.js</file>
+     <file>ui/status/keyboard.js</file>
+diff --git a/js/misc/haptics.js b/js/misc/haptics.js
+new file mode 100644
+index 0000000..890b2fc
+--- /dev/null
++++ b/js/misc/haptics.js
+@@ -0,0 +1,42 @@
++import Gio from 'gi://Gio';
++import GLib from 'gi://GLib';
++
++const SETTINGS_KEY = 'keyboard-haptic-feedback';
++
++let _settings = null;
++
++function _enabled() {
++    if (!_settings)
++        _settings = new Gio.Settings({schema_id: 'org.gnome.shell'});
++
++    return _settings.get_boolean(SETTINGS_KEY);
++}
++
++/**
++ * Asks feedbackd for the feedback of a key or button press, if the user
++ * wants haptic feedback while typing. Does nothing where feedbackd or a
++ * vibration motor is missing.
++ */
++export function keyPressed() {
++    if (!_enabled())
++        return;
++
++    Gio.DBus.session.call(
++        'org.sigxcpu.Feedback',
++        '/org/sigxcpu/Feedback',
++        'org.sigxcpu.Feedback',
++        'TriggerFeedback',
++        new GLib.Variant('(ssa{sv}i)',
++            ['org.gnome.Shell.Keyboard', 'button-pressed', {}, -1]),
++        null,
++        Gio.DBusCallFlags.NONE,
++        -1,
++        null,
++        (connection, result) => {
++            try {
++                connection.call_finish(result);
++            } catch {
++                // No feedbackd, or nothing to play: typing must not care
++            }
++        });
++}
+diff --git a/js/ui/keyboard.js b/js/ui/keyboard.js
+index 2960f97..39ae1ba 100644
+--- a/js/ui/keyboard.js
++++ b/js/ui/keyboard.js
+@@ -7,6 +7,7 @@ import Graphene from 'gi://Graphene';
+ import IBus from 'gi://IBus';
+ import Shell from 'gi://Shell';
+ import St from 'gi://St';
++import * as Haptics from '../misc/haptics.js';
+ import * as Signals from '../misc/signals.js';
+ 
+ import * as InputSourceManager from './status/keyboard.js';
+@@ -621,6 +622,7 @@ const Key = GObject.registerClass({
+ 
+     press() {
+         this.keyButton.add_style_pseudo_class('active');
++        Haptics.keyPressed();
+         this.emit('pressed');
+     }
+ 
+diff --git a/js/ui/panel.js b/js/ui/panel.js
+index 6e9f122..ac56c65 100644
+--- a/js/ui/panel.js
++++ b/js/ui/panel.js
+@@ -29,6 +29,7 @@ import * as SystemStatus from './status/system.js';
+ import * as LocationStatus from './status/location.js';
+ import * as NightLightStatus from './status/nightLight.js';
+ import * as DarkModeStatus from './status/darkMode.js';
++import * as KeyboardHapticsStatus from './status/keyboardHaptics.js';
+ import * as BacklightStatus from './status/backlight.js';
+ import * as ThunderboltStatus from './status/thunderbolt.js';
+ import * as AutoRotateStatus from './status/autoRotate.js';
+@@ -541,6 +542,7 @@ class QuickSettings extends PanelMenu.Button {
+         this._thunderbolt = new ThunderboltStatus.Indicator();
+         this._nightLight = new NightLightStatus.Indicator();
+         this._darkMode = new DarkModeStatus.Indicator();
++        this._keyboardHaptics = new KeyboardHapticsStatus.Indicator();
+         this._backlight = new BacklightStatus.Indicator();
+         this._powerProfiles = new PowerProfileStatus.Indicator();
+         this._rfkill = new RFKillStatus.Indicator();
+@@ -563,6 +565,7 @@ class QuickSettings extends PanelMenu.Button {
+         if (this._network)
+             this._indicators.add_child(this._network);
+         this._indicators.add_child(this._darkMode);
++        this._indicators.add_child(this._keyboardHaptics);
+         this._indicators.add_child(this._backlight);
+         this._indicators.add_child(this._powerProfiles);
+         if (this._bluetooth)
+@@ -596,6 +599,7 @@ class QuickSettings extends PanelMenu.Button {
+         this._addItemsBefore(this._powerProfiles.quickSettingsItems, sibling);
+         this._addItemsBefore(this._nightLight.quickSettingsItems, sibling);
+         this._addItemsBefore(this._darkMode.quickSettingsItems, sibling);
++        this._addItemsBefore(this._keyboardHaptics.quickSettingsItems, sibling);
+         this._addItemsBefore(this._backlight.quickSettingsItems, sibling);
+         this._addItemsBefore(this._rfkill.quickSettingsItems, sibling);
+         this._addItemsBefore(this._autoRotate.quickSettingsItems, sibling);
+diff --git a/js/ui/status/keyboardHaptics.js b/js/ui/status/keyboardHaptics.js
+new file mode 100644
+index 0000000..187b0b0
+--- /dev/null
++++ b/js/ui/status/keyboardHaptics.js
+@@ -0,0 +1,44 @@
++import Gio from 'gi://Gio';
++import GObject from 'gi://GObject';
++
++import * as Main from '../main.js';
++
++import {QuickToggle, SystemIndicator} from '../quickSettings.js';
++
++const SETTINGS_KEY = 'keyboard-haptic-feedback';
++
++const KeyboardHapticsToggle = GObject.registerClass(
++class KeyboardHapticsToggle extends QuickToggle {
++    _init() {
++        super._init({
++            title: _('Keyboard Haptics'),
++            iconName: 'input-keyboard-symbolic',
++            toggleMode: true,
++        });
++
++        this._settings = new Gio.Settings({schema_id: 'org.gnome.shell'});
++        this._settings.bind(SETTINGS_KEY, this, 'checked',
++            Gio.SettingsBindFlags.DEFAULT);
++
++        this.connectObject('destroy',
++            () => this._settings.run_dispose(), this);
++
++        // Only phones have a vibration motor worth a toggle
++        Main.layoutManager.connectObject('notify::is-phone',
++            () => this._sync(), this);
++        this._sync();
++    }
++
++    _sync() {
++        this.visible = Main.layoutManager.isPhone;
++    }
++});
++
++export const Indicator = GObject.registerClass(
++class Indicator extends SystemIndicator {
++    _init() {
++        super._init();
++
++        this.quickSettingsItems.push(new KeyboardHapticsToggle());
++    }
++});
