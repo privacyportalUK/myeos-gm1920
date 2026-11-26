@@ -58,7 +58,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | XWayland | untested | untested (installed) |
 | Full disk encryption | untested | untested |
 | Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords and in landscape) |
-| Haptics | untested | P (new `aw8697` driver; feedbackd drives it; on-screen keyboard and PIN pad vibrate, with a quick settings toggle; strength not tuned) |
+| Haptics | untested | P (new `aw8697` driver; feedbackd drives it; on-screen keyboard and PIN pad vibrate, with a quick settings toggle; key tap 60 ms at full strength, chosen by the owner; shorter pulses are too brief to feel) |
 | Auto-rotation | - | Y (accelerometer axes corrected with a mount matrix; both landscape sides, never upside down; Auto Rotate toggle in quick settings) |
 | Boot screen | - | P (no kernel log; bootloader logo then the postmarketOS splash, there is no Nura theme) |
 

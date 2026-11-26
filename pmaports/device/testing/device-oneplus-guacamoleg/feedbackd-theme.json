@@ -8,8 +8,8 @@
         {
           "event-name" : "button-pressed",
           "type"       : "VibraRumble",
-          "duration"   : 18,
-          "magnitude"  : 0.7
+          "duration"   : 60,
+          "magnitude"  : 1.0
         }
       ]
     }
