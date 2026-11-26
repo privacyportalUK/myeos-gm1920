@@ -45,9 +45,9 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Touch | Y | Y |
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
-| Mobile data | N | N (modem boots, but the SIM gives no ATR and switching the radio on makes the modem assert on its QLink to the transceiver; see "Modem" below) |
-| SMS | N | N (blocked by the modem problem) |
-| Calls | N | N (blocked by the modem problem; q6voice drivers are built) |
+| Mobile data | N | P (registers on LTE and gets an IP address, then the modem asserts and the phone resets; see "Modem" below) |
+| SMS | N | untested (SIM is read and the modem registers; blocked by the modem assert) |
+| Calls | N | untested (blocked by the modem assert; q6voice drivers are built) |
 | GPS | N | untested |
 | Battery | untested | Y (gauge is a bq27411; charging status not verified) |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno; one GPU fault seen in the log) |
@@ -61,14 +61,16 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 
 ### Modem
 
-The internal modem (MPSS.HE, "GENFUSION" build) starts and answers QMI, but is not usable yet:
+The internal modem (MPSS.HE, "GENFUSION" build) reads the SIM, registers on LTE and brings up a data bearer, but is not usable yet because it crashes shortly afterwards.
 
-- It reports operating mode `shutting-down` from the moment it boots, before anything talks to it.
-- The SIM is reported as `no-atr-received`. During each power-up attempt the modem muxes GPIO 109-111 to `uim1`, yet clock, reset and data never read high. Forcing `vreg_l9c` on at 1.8 V from Linux changes nothing, and neither do `clk_ignore_unused pd_ignore_unused regulator_ignore_unused`.
-- Setting the mode to `online` makes it assert in `qsf_hl_seq.c` (`rflm_qlnk_ls_retry_cnt < 2`): no QLink to the RF transceiver. With remoteproc coredumps enabled this resets the whole phone.
-- The SDX50M has no UIM driver in its firmware, so the SIM belongs to the internal modem. The SDX50M itself is not booted (no esoc/MHI support yet).
+- **SIM tray:** the modem has one physical slot, on the UIM1 pins (GPIO 109-112, `vreg_l4c`). The tray carries a card on each face and only one face reaches UIM1; a card on the other face sits on UIM2 (GPIO 105-107, `vreg_l5c`), which this firmware never probes and refuses to switch to. The symptom is `no-atr-received`. The tray-detect switch is wired to both GPIO 108 and 112 and follows the tray, not the card.
+- **Reading the pins:** `/sys/kernel/debug/gpio` shows the output latch for pins with output-enable set, not the pad level. Read `GPIO_IN_OUT` bit 0 through `/dev/mem` instead.
+- **Registration and data:** with the card on UIM1 the modem registers on the home network, attaches, and gets an IPv4 address on `qmapmux0.0`. This needed the IPA v4.1 endpoint fix in `kernel/patches` (the AP modem TX channel and endpoint IDs were swapped, which oopsed with the RTNL held as soon as `rmnet_ipa0` was opened).
+- **Open: QLink assert.** Some seconds after going online the modem asserts in `qsf_hl_seq.c` (`rflm_qlnk_ls_retry_cnt < 2`). Without a data session the kernel recovers the modem; with one active the whole phone resets about ten seconds after `connected`. It is not known yet which link fails. LTE itself works, and the SDX50M is not booted (no esoc/MHI support), so the 5G side is the first suspect.
+- **Open: suspend.** After a suspend/resume cycle the modem stops answering over GLINK and everything that talks to it blocks, including logins.
+- The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 
-Everything points at the SIM and RF supplies not coming up for the modem; what the Android kernel does to make that happen is not found yet.
+Until the assert is fixed, keep mobile data off (`nmcli radio wwan off`): with it on, the phone resets on every boot.
 
 ## Sources this builds on
 

@@ -1,0 +1,36 @@
+From bd96c5c2ad9219c4452b14ac2f1077238808c7a6 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Thu, 26 Nov 2026 18:34:06 +0000
+Subject: [PATCH] net: ipa: Fix the AP modem TX endpoint on IPA v4.1
+
+The AP_MODEM_TX entry had its channel and endpoint IDs swapped (channel 2,
+endpoint 3). Endpoint 3 is also the modem's own WAN producer, which comes
+later in the table and overwrites the AP entry, so opening rmnet_ipa0
+started GSI channel 0, which the AP never set up, and napi_enable()
+dereferenced a NULL net_device with the RTNL held.
+
+Downstream maps IPA_CLIENT_APPS_WAN_PROD to endpoint 2 on GSI channel 3
+for IPA v4.0/v4.1, the same as v3.5.1.
+
+---
+ drivers/net/ipa/data/ipa_data-v4.1.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ipa/data/ipa_data-v4.1.c b/drivers/net/ipa/data/ipa_data-v4.1.c
+index 5d5589c690c0..11fac8552a31 100644
+--- a/drivers/net/ipa/data/ipa_data-v4.1.c
++++ b/drivers/net/ipa/data/ipa_data-v4.1.c
+@@ -101,8 +101,8 @@ static const struct ipa_gsi_endpoint_data ipa_gsi_endpoint_data[] = {
+ 	},
+ 	[IPA_ENDPOINT_AP_MODEM_TX] = { /* Downstream: IPA_CLIENT_APPS_WAN_PROD */
+ 		.ee_id		= GSI_EE_AP,
+-		.channel_id	= 2,
+-		.endpoint_id	= 3,
++		.channel_id	= 3,
++		.endpoint_id	= 2,
+ 		.toward_ipa	= true,
+ 		.channel = {
+ 			.tre_count	= 512,
+-- 
+2.43.0
+
