@@ -3,7 +3,7 @@ maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=device-oneplus-guacamoleg
 pkgdesc="OnePlus 7 Pro 5G"
 pkgver=1
-pkgrel=9
+pkgrel=10
 url="https://github.com/privacyportalUK/nura-oneplus-7-pro-5g"
 license="MIT"
 arch="aarch64"
@@ -36,6 +36,7 @@ source="
 	72-feedbackd-aw8697.rules
 	feedbackd-theme.json
 	iio-sensor-proxy-no-bottom-up.conf
+	81-libssc-oneplus-guacamoleg.rules
 "
 
 build() {
@@ -67,6 +68,8 @@ package() {
 		"$pkgdir/usr/share/feedbackd/themes/oneplus,guacamoleg.json"
 	install -Dm644 "$srcdir"/iio-sensor-proxy-no-bottom-up.conf \
 		"$pkgdir"/usr/lib/systemd/system/iio-sensor-proxy.service.d/10-no-bottom-up.conf
+	install -Dm644 "$srcdir"/81-libssc-oneplus-guacamoleg.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/81-libssc-oneplus-guacamoleg.rules
 }
 
 openrc() {
@@ -90,4 +93,5 @@ SKIP  60-quiet-boot.cmdline.conf
 SKIP  72-feedbackd-aw8697.rules
 SKIP  feedbackd-theme.json
 SKIP  iio-sensor-proxy-no-bottom-up.conf
+SKIP  81-libssc-oneplus-guacamoleg.rules
 "

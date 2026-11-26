@@ -1,0 +1,4 @@
+# The sensor hub reports the accelerometer in the Android frame (up is positive);
+# iio-sensor-proxy expects the opposite sign on every axis. Without this, the
+# phone held upright reads as upside down.
+SUBSYSTEM=="misc", KERNEL=="fastrpc-*", ENV{ACCEL_MOUNT_MATRIX}+="-1, 0, 0; 0, -1, 0; 0, 0, -1"
