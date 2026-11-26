@@ -81,7 +81,7 @@ Everything points at the SIM and RF supplies not coming up for the modem; what t
 - `kernel/patches/`: the patch series on top of the Nura SM8150 kernel (`sm8150/7.4-rc1-wip`): panel driver, device tree, call audio, and the fixes for RPMh reads, the sensor DSP (FastRPC), Wi-Fi (ath10k) and QRTR.
 - `kernel/arch`, `kernel/drivers`, `kernel/sound`: the new files from that series, for reading without applying it.
 - `pmaports/device/testing/`: `device-`, `linux-` and `firmware-oneplus-guacamoleg` packages.
-- `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen, confirm key, remembered PIN length).
+- `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length).
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.

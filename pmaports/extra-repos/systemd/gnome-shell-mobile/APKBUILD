@@ -5,7 +5,7 @@ maintainer="Stefan Hansson <newbyte@postmarketos.org>"
 pkgname=gnome-shell-mobile
 _pkgver=48.0
 pkgver=9999$_pkgver
-pkgrel=9
+pkgrel=10
 pkgdesc="GNOME shell mobile"
 url="https://wiki.gnome.org/Projects/GnomeShell"
 # armhf: mutter-mobile, gjs
@@ -163,5 +163,5 @@ f1575dd86772e4bad9357f0322b2ba396478ec45a691c072c4ff98c299d8814aaaf0386fb90f883b
 df9693e0bd6ca7d8157a69b0849882958d552d28334fe4bea2e6794cc0b65c43b6c318a1b5168963fae7ea7569b78e62fdb59189da7df946f7e1e4564b0328be  0006-keyboard-Avoid-spinning-idle-source-when-window-actor-is-unavailable.patch
 044cd4b0e670f41d79f92485d338a670769f31ff9e1b5f3077cb589a1bd4418096ba9dff00de46d63844b6af49545b102008c51fc9e2bf9b80cd9dc56bcff70f  0007-keyboard-Add-paste-option-to-language-popover.patch
 712541a8585785012564fda9c364549e1a52741201b54e6b1403581f6ead84963470e061479339d98bedf46e9d2f6d12f46fc4e157999b19cb97da38c64709cd  0008-systemActions-Add-fallback-power-option-via-logind.patch
-eb91671b55b74149da56cdce161afeea62287d9cc895ba05ecc3290c6db438ea899706f7381091da6034566f477702f050e50348ca96571a2ede511d6ec2394c  0009-authPrompt-PIN-pad-on-login-screen-and-any-PIN-length.patch
+2cab5e79814beac8d6c9637d68f87cb9b0b76c3b52d50e42899c576093d605bffa1f57a0bf18297d07667837b6d38cadeba7263b5219afb647688b3cbb248e72  0009-authPrompt-PIN-pad-on-login-screen-and-any-PIN-length.patch
 "
