@@ -1,0 +1,18 @@
+[Unit]
+Description=MyeOS auto-reboot (restart after the phone has stayed locked too long)
+After=systemd-logind.service
+
+[Service]
+ExecStart=/usr/libexec/myeos/auto-reboot
+Restart=on-failure
+RestartSec=30
+# It only needs to read session state and ask for a reboot
+ProtectHome=yes
+ProtectSystem=strict
+RuntimeDirectory=myeos-auto-reboot
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

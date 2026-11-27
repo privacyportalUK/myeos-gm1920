@@ -1,0 +1,45 @@
+# MyeOS security features: auto-reboot and the duress credential.
+# Design and threat model: docs/SECURITY.md in the repository.
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-security
+pkgver=1
+pkgrel=1
+pkgdesc="MyeOS auto-reboot and duress credential"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="noarch"
+license="MIT"
+depends="busybox cryptsetup util-linux-misc blkid lsblk findmnt linux-pam"
+options="!check"
+source="
+	auto-reboot.sh
+	auto-reboot.conf
+	myeos-auto-reboot.service
+	duress-lib.sh
+	duress-check.sh
+	duress-wipe.sh
+	myeos-duress.sh
+	base-auth.pam
+"
+
+package() {
+	install -Dm755 "$srcdir"/auto-reboot.sh "$pkgdir"/usr/libexec/myeos/auto-reboot
+	install -Dm644 "$srcdir"/auto-reboot.conf "$pkgdir"/etc/myeos/auto-reboot.conf
+	install -Dm644 "$srcdir"/myeos-auto-reboot.service \
+		-t "$pkgdir"/usr/lib/systemd/system
+	install -Dm644 "$srcdir"/duress-lib.sh "$pkgdir"/usr/libexec/myeos/duress-lib
+	install -Dm700 "$srcdir"/duress-check.sh "$pkgdir"/usr/libexec/myeos/duress-check
+	install -Dm700 "$srcdir"/duress-wipe.sh "$pkgdir"/usr/libexec/myeos/duress-wipe
+	install -Dm755 "$srcdir"/myeos-duress.sh "$pkgdir"/usr/sbin/myeos-duress
+	install -Dm644 "$srcdir"/base-auth.pam "$pkgdir"/etc/pam.d/base-auth
+}
+
+sha512sums="
+6f08bce60f8b7b5714aa0ef20c8a416eef6c16e3fb0891b59c9377dd8908cdb4b43ec9421d370a5d120161d76d8b415df2dce7dc24f8d56ef239a517e0d26263  auto-reboot.sh
+837df6ce96d212564d877cdce08145a6869784c5e06b1ec6b799f55518eabf7b32103123991dd044a1235ee17138826b18e7ec2ac5fc4d57f2cdfecceaf08059  auto-reboot.conf
+97c7db114ddf8bdc37db2a75615f56551cbd8ec0513eb11868454a9b8c960656694544daf6a9946ae9f73aeb46cbac90b97e7c4133a47627ef96d6f8c5eb6e42  myeos-auto-reboot.service
+b842049718de4e0340cce84151532bc6aa7ad591ac6fe77ddb8de01122de17f3e85e6e5188d3b743208d6b6afd958598464ba414ef1c2c7ca37b69774676af1b  duress-lib.sh
+8b62788059477772ae46798132bc17e8b8fc44b9fd66b9440b72c90fd9724bbc1fa6d027a158df822dbad3a245358d77b60fbca90a68a86909ff624d5de0cdb0  duress-check.sh
+3af27910e01052cc3fe1c4c50c764e56968abb0318056acf5447aba56a7a5f5180880e1387d6f7ece2fe748109040a77490ef3c59122e6d11f0950a018b121b0  duress-wipe.sh
+e64b101d785c99d91107d36fed5e26ccd09e4224ce73441a50c44ad5d54ccfc1a70b53bd294fe97b80ecb7f4b7f756f27c5eed22a117ea0232e82d5cc9361a36  myeos-duress.sh
+5c97b32e6615e7ffe8d84c8747cf85fd50a96d02ee7bac86d9af15d5c4846c765c3b7bf636ce4ce563c4184841fa08d91fd985437727ff8de84b775c006f54c8  base-auth.pam
+"

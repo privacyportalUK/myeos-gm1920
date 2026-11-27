@@ -27,12 +27,15 @@ has used it by hand.
 | Haptics | New `aw8697` driver; keyboard and PIN pad taps (60 ms); Keyboard Haptics toggle | Confirmed by the owner |
 | Login and lock screen | Number pad for numeric passwords of any length, keyboard otherwise and in landscape | Confirmed by the owner |
 | GPU stability | No GPU faults in a soak of 38 quick-settings and 12 unlock-pad cycles plus a 10 s drag at 90 Hz, after kernel patch 0039 (64K-aligned GPU addresses). Before it, the same test gave 4 to 20 faults, some ending in a GPU reset that lost textures | Kernel log, and confirmed by the owner on the panel |
+| Auto-reboot | Restarts the phone after 18 h locked (`myeos-auto-reboot`). Without disk encryption this only ends the session | Dry-run tested with a short limit |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 
 ## Does not work
 
 | Area | State |
 |---|---|
+| Duress credential | Written and tested in dry-run mode and against a throw-away LUKS file, but it cannot be armed on this phone: the disk is not encrypted, so there is no key to destroy. See `docs/SECURITY.md` |
+| Android apps | Kernel binder (Rust driver) and Waydroid are installed; no Android image downloaded, nothing has run. See `docs/ANDROID.md` |
 | 5G | The SDX50M modem is never booted; there is no esoc/MHI support for it |
 | Camera | No mainline camera drivers for this board (front pop-up motor included) |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
@@ -49,7 +52,7 @@ has used it by hand.
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | GPS | Untested |
 | NFC | Untested |
-| Full disk encryption | Untested |
+| Full disk encryption | Untested. Auto-reboot and the duress credential only do their real job with it; it needs a reinstall |
 | XWayland | Installed, untested |
 | Vibration for calls and notifications | Goes through the same feedback service as the keyboard; untested |
 | Login-screen number pad haptics after a cold boot | Same code as the unlock pad, which is confirmed |
@@ -67,7 +70,8 @@ has used it by hand.
 
 ## Next
 
-1. Android apps in a container, with optional Google Play.
-2. Camera: sensor and ISP bring-up, then a camera app.
-3. 5G: boot the SDX50M modem.
-4. Re-enable and retest suspend.
+1. Android apps: download an image, first start, launcher and Settings integration.
+2. Reinstall with disk encryption, then arm and test the security features for real.
+3. Camera: sensor and ISP bring-up, then a camera app.
+4. 5G: boot the SDX50M modem.
+5. Re-enable and retest suspend.

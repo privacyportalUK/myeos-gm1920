@@ -113,6 +113,8 @@ Still open: suspend (after a suspend/resume cycle the modem stopped answering ov
 - `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length), `0010` (haptic feedback for the keyboard and PIN pad with a quick settings toggle) and `0011` (keyboard instead of the pad in landscape).
 - `pmaports/main/myeos-branding/`: the MyeOS name (`os-release`), boot animation, wallpaper, icon and default look.
 - `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.
+- `pmaports/main/myeos-security/`: auto-reboot and the duress credential; design and limits in `docs/SECURITY.md`.
+- `docs/ANDROID.md`: the Android container plan and what is in place.
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).

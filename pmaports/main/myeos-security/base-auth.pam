@@ -1,0 +1,15 @@
+# MyeOS authentication stack (replaces /usr/lib/pam.d/base-auth).
+#
+# The real credential is checked first. If it is right, the next two lines
+# are skipped. If it is wrong, the same input is offered to the duress check
+# (which wipes on a match and can never grant access), and then refused.
+# seteuid: setuid programs such as su would otherwise run the check as the
+# calling user, who may not read it.
+auth [success=2 default=ignore] pam_unix.so nullok
+-auth optional pam_exec.so expose_authtok seteuid quiet /usr/libexec/myeos/duress-check
+auth requisite pam_deny.so
+auth required pam_nologin.so
+auth required pam_env.so
+-auth optional pam_gnome_keyring.so
+-auth optional pam_oo7.so
+-auth optional pam_kwallet5.so

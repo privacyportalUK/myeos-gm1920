@@ -27,6 +27,12 @@ cfg -e UCLAMP_TASK -e UCLAMP_TASK_GROUP -e CGROUP_SCHED -e FAIR_GROUP_SCHED
 # With RT group scheduling the cpu cgroup controller cannot be enabled while
 # real-time tasks (PipeWire) run in child groups
 cfg -d RT_GROUP_SCHED
+# Android container (Waydroid): binder through binderfs, and nftables NAT for
+# the container's network
+# (this kernel only has the Rust binder driver: needs rustc >= 1.85 and bindgen >= 0.71.1;
+# build with RUSTC=, RUSTDOC= and BINDGEN= set if they are versioned binaries)
+cfg -e RUST -e ANDROID_BINDER_IPC_RUST --set-str ANDROID_BINDER_DEVICES "binder,hwbinder,vndbinder"
+cfg -m NF_TABLES -m NFT_MASQ -m NFT_NAT -m NFT_CT -e NF_TABLES_INET -e NF_TABLES_IPV4 -e NF_TABLES_IPV6
 # Keep the release string fixed so that modules and kernel can be updated separately
 cfg -d LOCALVERSION_AUTO --set-str LOCALVERSION "-sm8150-g904bc62c056e"
 # Speaker amps are TFA9874; built when the driver lands
