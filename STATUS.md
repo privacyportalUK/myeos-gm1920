@@ -31,7 +31,7 @@ has used it by hand.
 | Android apps | Android 13 (plain LineageOS image, no Google software) runs in a container; apps open from the launcher's Android section; network works. SELinux is off inside it. See `docs/ANDROID.md` | Checked by screenshot, not yet used by the owner |
 | GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou satellites | Checked from the NMEA output, indoors |
 | XWayland | Starts on demand; an app run with the X11 backend gets an X11 window | Checked with `xprop` and a screenshot |
-| Speaker | Plays. It was silent for apps before kernel patch 0041: the amplifiers lost their "configured" flag at every power-down and the driver set it only once | Measured: a tone played on the speaker and recorded by the phone's microphone, amplitude 0.5 before, 7800 after. Not yet confirmed by ear |
+| Speaker | Plays. It was silent for apps before kernel patch 0041: the amplifiers lost their "configured" flag at every power-down and the driver set it only once | Measured: a tone played on the speaker and recorded by the phone's microphone, amplitude 0.5 before, 7800 after; and confirmed by the owner by ear |
 | Microphone | The bottom microphone records for apps (kernel patch 0040 clocks the codec for capture; the device package adds a "Mic" input) | Measured: recording level rises from about 60 to about 1250 while the vibration motor runs |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 

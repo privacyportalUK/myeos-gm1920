@@ -63,7 +63,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix, see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
 | Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
-| Audio | untested | P (speaker and main microphone work for apps, both measured by recording one with the other; calls work. Second microphone, earpiece as a separate output and headset are not done; nobody has listened yet) |
+| Audio | untested | P (speaker and main microphone work for apps, both measured by recording one with the other; calls work. Second microphone, earpiece as a separate output and headset are not done; speaker confirmed by the owner by ear) |
 | Bluetooth | untested | P (controller up, scanning finds devices; pairing and audio untested) |
 | Camera | untested | N (no mainline camera drivers for this board) |
 | XWayland | untested | Y (starts on demand; a GTK app run with the X11 backend gets an X11 window managed by the shell) |
