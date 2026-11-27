@@ -26,7 +26,7 @@ has used it by hand.
 | Auto-rotation | Portrait and both landscape sides, never upside down, Auto Rotate toggle | Confirmed by the owner |
 | Haptics | New `aw8697` driver; keyboard and PIN pad taps (60 ms); Keyboard Haptics toggle | Confirmed by the owner |
 | Login and lock screen | Number pad for numeric passwords of any length, keyboard otherwise and in landscape | Confirmed by the owner |
-| GPU stability | No GPU faults in a soak of 38 quick-settings and 12 unlock-pad cycles plus a 10 s drag at 90 Hz, after kernel patch 0039 (64K-aligned GPU addresses). Before it, the same test gave 4 to 20 faults, some ending in a GPU reset that lost textures | Checked from the kernel log; the owner has not yet confirmed the notifications look right |
+| GPU stability | No GPU faults in a soak of 38 quick-settings and 12 unlock-pad cycles plus a 10 s drag at 90 Hz, after kernel patch 0039 (64K-aligned GPU addresses). Before it, the same test gave 4 to 20 faults, some ending in a GPU reset that lost textures | Kernel log, and confirmed by the owner on the panel |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 
 ## Does not work
