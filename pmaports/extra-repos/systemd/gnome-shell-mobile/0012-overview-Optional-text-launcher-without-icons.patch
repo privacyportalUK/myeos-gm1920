@@ -68,10 +68,10 @@ index 2144145..f4500c1 100644
          wallpaper.add_constraint(new Layout.MonitorConstraint({primary: true}));
 diff --git a/js/ui/textLauncher.js b/js/ui/textLauncher.js
 new file mode 100755
-index 0000000..7dfb9cc
+index 0000000..0bd30b0
 --- /dev/null
 +++ b/js/ui/textLauncher.js
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,323 @@
 +import Clutter from 'gi://Clutter';
 +import Gio from 'gi://Gio';
 +import GLib from 'gi://GLib';
@@ -101,6 +101,10 @@ index 0000000..7dfb9cc
 +
 +// How long the launcher waits for a new app's first window
 +const LAUNCH_TIMEOUT_MS = 4000;
++const ANDROID_LAUNCH_TIMEOUT_MS = 25000;
++
++// Desktop entries registered by the Android container (Waydroid)
++const ANDROID_CATEGORY = 'X-WayDroid-App';
 +
 +const PINNED_STYLE = 'font-size: 1.9em; font-weight: 500; padding: 9px 0;';
 +const APP_STYLE = 'font-size: 1.35em; font-weight: 400; padding: 9px 0;';
@@ -250,8 +254,12 @@ index 0000000..7dfb9cc
 +
 +        label.opacity = 140;
 +        this._pending = {app, label};
++        // The first Android app also has to start Android itself
++        const isAndroid = (app.get_app_info()?.get_categories() ?? '')
++            .split(';').includes(ANDROID_CATEGORY);
 +        this._pending.timeoutId = GLib.timeout_add(
-+            GLib.PRIORITY_DEFAULT, LAUNCH_TIMEOUT_MS, () => {
++            GLib.PRIORITY_DEFAULT,
++            isAndroid ? ANDROID_LAUNCH_TIMEOUT_MS : LAUNCH_TIMEOUT_MS, () => {
 +                this._pending.timeoutId = 0;
 +                this._finishPendingLaunch();
 +                return GLib.SOURCE_REMOVE;
@@ -314,27 +322,37 @@ index 0000000..7dfb9cc
 +        });
 +    }
 +
++    /**
++     * @returns {{native: Shell.App[], android: Shell.App[]}} the apps to
++     *   list, each group sorted by name. Android apps are the entries the
++     *   Android container registers; it marks them hidden, expecting its
++     *   own launcher to show them.
++     */
 +    _installedApps() {
-+        const apps = [];
++        const native = [];
++        const android = [];
 +
 +        for (const info of this._appSystem.get_installed()) {
 +            let show = false;
++            let isAndroid = false;
 +            try {
 +                show = info.should_show();
++                isAndroid = (info.get_categories() ?? '')
++                    .split(';').includes(ANDROID_CATEGORY);
 +            } catch {
 +                // A broken desktop file is not worth losing the list over
 +            }
 +
-+            if (!show)
++            if (!show && !isAndroid)
 +                continue;
 +
 +            const app = this._appSystem.lookup_app(info.get_id());
 +            if (app)
-+                apps.push(app);
++                (isAndroid ? android : native).push(app);
 +        }
 +
-+        apps.sort((a, b) => a.get_name().localeCompare(b.get_name()));
-+        return apps;
++        const byName = (a, b) => a.get_name().localeCompare(b.get_name());
++        return {native: native.sort(byName), android: android.sort(byName)};
 +    }
 +
 +    _addHeading(text) {
@@ -358,7 +376,14 @@ index 0000000..7dfb9cc
 +        if (pinned.length > 0)
 +            this._addHeading(_('All apps'));
 +
-+        for (const app of this._installedApps())
++        const {native, android} = this._installedApps();
++
++        for (const app of native)
++            this._box.add_child(new AppLabel(app, false, this));
++
++        if (android.length > 0)
++            this._addHeading(_('Android'));
++        for (const app of android)
 +            this._box.add_child(new AppLabel(app, false, this));
 +    }
 +});

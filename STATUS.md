@@ -28,6 +28,7 @@ has used it by hand.
 | Login and lock screen | Number pad for numeric passwords of any length, keyboard otherwise and in landscape | Confirmed by the owner |
 | GPU stability | No GPU faults in a soak of 38 quick-settings and 12 unlock-pad cycles plus a 10 s drag at 90 Hz, after kernel patch 0039 (64K-aligned GPU addresses). Before it, the same test gave 4 to 20 faults, some ending in a GPU reset that lost textures | Kernel log, and confirmed by the owner on the panel |
 | Auto-reboot | Restarts the phone after 18 h locked (`myeos-auto-reboot`). Without disk encryption this only ends the session | Dry-run tested with a short limit |
+| Android apps | Android 13 (plain LineageOS image, no Google software) runs in a container; apps open from the launcher's Android section; network works. SELinux is off inside it. See `docs/ANDROID.md` | Checked by screenshot, not yet used by the owner |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 
 ## Does not work
@@ -35,7 +36,6 @@ has used it by hand.
 | Area | State |
 |---|---|
 | Duress credential | Written and tested in dry-run mode and against a throw-away LUKS file, but it cannot be armed on this phone: the disk is not encrypted, so there is no key to destroy. See `docs/SECURITY.md` |
-| Android apps | Kernel binder (Rust driver) and Waydroid are installed; no Android image downloaded, nothing has run. See `docs/ANDROID.md` |
 | 5G | The SDX50M modem is never booted; there is no esoc/MHI support for it |
 | Camera | No mainline camera drivers for this board (front pop-up motor included) |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
@@ -70,7 +70,7 @@ has used it by hand.
 
 ## Next
 
-1. Android apps: download an image, first start, launcher and Settings integration.
+1. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
 2. Reinstall with disk encryption, then arm and test the security features for real.
 3. Camera: sensor and ISP bring-up, then a camera app.
 4. 5G: boot the SDX50M modem.
