@@ -68,10 +68,10 @@ index 2144145..f4500c1 100644
          wallpaper.add_constraint(new Layout.MonitorConstraint({primary: true}));
 diff --git a/js/ui/textLauncher.js b/js/ui/textLauncher.js
 new file mode 100755
-index 0000000..000032d
+index 0000000..7dfb9cc
 --- /dev/null
 +++ b/js/ui/textLauncher.js
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,298 @@
 +import Clutter from 'gi://Clutter';
 +import Gio from 'gi://Gio';
 +import GLib from 'gi://GLib';
@@ -98,6 +98,9 @@ index 0000000..000032d
 +
 +const FLING_DISTANCE_MS = 380;
 +const FLING_DURATION_MS = 900;
++
++// How long the launcher waits for a new app's first window
++const LAUNCH_TIMEOUT_MS = 4000;
 +
 +const PINNED_STYLE = 'font-size: 1.9em; font-weight: 500; padding: 9px 0;';
 +const APP_STYLE = 'font-size: 1.35em; font-weight: 400; padding: 9px 0;';
@@ -128,8 +131,7 @@ index 0000000..000032d
 +                return;
 +            }
 +
-+            this._app.activate();
-+            Main.overview.hide();
++            this._launcher.launch(this._app, this);
 +        });
 +
 +        const hold = new Clutter.LongPressGesture();
@@ -170,6 +172,9 @@ index 0000000..000032d
 +            hscrollbar_policy: St.PolicyType.NEVER,
 +            vscrollbar_policy: St.PolicyType.EXTERNAL,
 +            overlay_scrollbars: true,
++            // Without this the list is drawn past the bottom of the view,
++            // into an area that is only repainted now and then
++            clip_to_allocation: true,
 +        });
 +        this.add_child(this._scrollView);
 +
@@ -190,6 +195,7 @@ index 0000000..000032d
 +        this.connect('destroy', () => {
 +            if (this._rebuildId)
 +                GLib.source_remove(this._rebuildId);
++            this._cancelPendingLaunch();
 +        });
 +
 +        this._rebuild();
@@ -224,6 +230,69 @@ index 0000000..000032d
 +
 +    // AppDisplay interface used by the overview
 +    selectApp(_id) {
++    }
++
++    /**
++     * Start or switch to an app. For an app that is not running yet, the
++     * launcher stays up until its first window exists: leaving at once
++     * would show whatever app was open before, and then switch.
++     *
++     * @param {Shell.App} app
++     * @param {Clutter.Actor} label - the tapped entry, dimmed while waiting
++     */
++    launch(app, label) {
++        this._cancelPendingLaunch();
++
++        if (app.get_n_windows() > 0) {
++            this._showApp(app);
++            return;
++        }
++
++        label.opacity = 140;
++        this._pending = {app, label};
++        this._pending.timeoutId = GLib.timeout_add(
++            GLib.PRIORITY_DEFAULT, LAUNCH_TIMEOUT_MS, () => {
++                this._pending.timeoutId = 0;
++                this._finishPendingLaunch();
++                return GLib.SOURCE_REMOVE;
++            });
++        app.connectObject('windows-changed', () => {
++            if (app.get_n_windows() > 0)
++                this._finishPendingLaunch();
++        }, this);
++
++        app.open_new_window(-1);
++    }
++
++    _showApp(app) {
++        const [window] = app.get_windows();
++
++        if (window)
++            Main.activateWindow(window);
++        else
++            Main.overview.hide();
++    }
++
++    _cancelPendingLaunch() {
++        if (!this._pending)
++            return;
++
++        const {app, label, timeoutId} = this._pending;
++        this._pending = null;
++
++        if (timeoutId)
++            GLib.source_remove(timeoutId);
++        app.disconnectObject(this);
++        label.opacity = 255;
++
++        return app;
++    }
++
++    _finishPendingLaunch() {
++        const app = this._cancelPendingLaunch();
++
++        if (app)
++            this._showApp(app);
 +    }
 +
 +    togglePinned(app) {
@@ -277,6 +346,7 @@ index 0000000..000032d
 +    }
 +
 +    _rebuild() {
++        this._cancelPendingLaunch();
 +        this._box.destroy_all_children();
 +
 +        const pinned = global.settings.get_strv(PINNED_KEY)

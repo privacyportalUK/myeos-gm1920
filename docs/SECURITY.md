@@ -53,7 +53,8 @@ Apple's iOS 18.1 "inactivity reboot" (72 hours) is the same idea.
 - The clock starts when the session locks; an unlock clears it. With nobody
   logged in it does nothing.
 - After `TIMEOUT_HOURS` (default 18, `/etc/myeos/auto-reboot.conf`, 0 = off)
-  it reboots, unless a call is in progress.
+  it reboots. An answered call can put it off, for at most 30 minutes;
+  ringing does not, so nobody can hold the reboot off by calling the phone.
 - Tested in dry-run mode with a 15 s limit: no reboot while unlocked, none
   after a lock shorter than the limit, one after a lock longer than it.
 
@@ -70,11 +71,16 @@ Differences from GrapheneOS, and their cost:
 
 - `myeos-duress enable` stores a salted SHA-512-crypt hash of the duress
   credential in `/etc/myeos/duress/hash` (root only).
-- The login stack (`/etc/pam.d/base-auth`, used by the lock screen, the
-  login screen, `su` and anything else that asks for the credential) checks
-  the real credential first. Only when that fails is the same input offered
-  to the duress check. So the real credential always wins, and the check
-  can never grant access: it is followed by `pam_deny`.
+- The login stack (`/etc/pam.d/base-auth`) checks the real credential
+  first. Only when that fails is the same input offered to the duress
+  check. So the real credential always wins, and the check can never grant
+  access: it is followed by `pam_deny`.
+- The check acts only for the lock screen, the login screen and the local
+  console. It ignores ssh, `su`, `sudo`, polkit and anything remote. This
+  is narrower than GrapheneOS ("anywhere the credential is requested") on
+  purpose: here those other prompts can be driven by a remote login attempt
+  or by any local program, and either could wipe the phone by guessing a
+  short duress PIN.
 - On a match, `duress-wipe` runs `cryptsetup erase` on every LUKS device,
   overwrites and discards the first 32 MiB of each (both header copies and
   the keyslots), then powers off through SysRq. Signals are ignored.
@@ -91,7 +97,8 @@ Tested on the phone:
 | Arming without encryption | Refused |
 | Real credential, through `su` and on the lock screen | Accepted |
 | Wrong credential | Refused, nothing logged |
-| Dry-run duress credential, through `su` and on the lock screen | Refused; logged within a second |
+| Dry-run duress credential on the lock screen | Refused; logged within a second |
+| Dry-run duress credential through `su` | Refused; not logged (out of scope by design) |
 
 **Never tested: the real wipe on the phone.** It needs an encrypted install,
 and running it destroys that install.

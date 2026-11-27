@@ -9,12 +9,15 @@
 #
 # The clock starts when the session locks and is cleared by any unlock. With
 # nobody logged in there is nothing to protect, so nothing happens. A reboot
-# is put off while a call is in progress.
+# is put off while an answered call is in progress, for at most
+# CALL_GRACE_SECONDS in total: ringing does not count, and nobody can hold the
+# reboot off for good by keeping a call open.
 
 CONF=/etc/myeos/auto-reboot.conf
 STATE=/run/myeos-auto-reboot
 TIMEOUT_HOURS=18
 POLL_SECONDS=60
+CALL_GRACE_SECONDS=1800
 [ -r "$CONF" ] && . "$CONF"
 
 now() { cut -d. -f1 /proc/uptime; }
@@ -36,7 +39,7 @@ session_state() {
 
 call_in_progress() {
 	command -v mmcli >/dev/null 2>&1 || return 1
-	mmcli -m any --voice-list-calls 2>/dev/null | grep -qE "\((active|dialing|ringing-in|ringing-out|held|waiting)\)"
+	mmcli -m any --voice-list-calls 2>/dev/null | grep -qE "\((active|held)\)"
 }
 
 case "$TIMEOUT_HOURS" in
@@ -58,8 +61,8 @@ while :; do
 		[ -e "$STATE/locked-since" ] || now > "$STATE/locked-since"
 		locked_for=$(($(now) - $(cat "$STATE/locked-since")))
 		if [ "$locked_for" -ge "$limit" ]; then
-			if call_in_progress; then
-				echo "auto-reboot: due, but a call is in progress"
+			if call_in_progress && [ "$locked_for" -lt $((limit + CALL_GRACE_SECONDS)) ]; then
+				echo "auto-reboot: due, waiting for the call to end (at most ${CALL_GRACE_SECONDS}s past the limit)"
 			else
 				echo "auto-reboot: locked for ${locked_for}s, rebooting"
 				[ -n "$DRY_RUN" ] && { echo "auto-reboot: dry run, not rebooting"; rm -f "$STATE/locked-since"; sleep "$POLL_SECONDS"; continue; }

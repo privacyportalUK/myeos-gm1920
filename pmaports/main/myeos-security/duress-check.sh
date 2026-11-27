@@ -5,6 +5,16 @@
 # pam_deny follows it.
 . /usr/libexec/myeos/duress-lib
 
+# Only the lock screen, the login screen and the local console may trigger a
+# wipe. Anything else that asks for the credential (ssh, su, sudo, polkit,
+# network services) is left out on purpose: otherwise a remote login attempt
+# or any local program could wipe the phone by guessing a short duress PIN.
+case "$PAM_SERVICE" in
+	gdm-password|login) ;;
+	*) exit 1 ;;
+esac
+[ -z "$PAM_RHOST" ] || exit 1
+
 [ -r "$DURESS_HASH" ] || exit 1
 stored=$(cat "$DURESS_HASH")
 salt=$(printf %s "$stored" | cut -d'$' -f3)

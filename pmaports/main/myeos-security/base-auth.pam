@@ -3,6 +3,7 @@
 # The real credential is checked first. If it is right, the next two lines
 # are skipped. If it is wrong, the same input is offered to the duress check
 # (which wipes on a match and can never grant access), and then refused.
+# The check itself only acts for the lock screen, login screen and console.
 # seteuid: setuid programs such as su would otherwise run the check as the
 # calling user, who may not read it.
 auth [success=2 default=ignore] pam_unix.so nullok
