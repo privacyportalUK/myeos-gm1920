@@ -29,6 +29,8 @@ has used it by hand.
 | GPU stability | No GPU faults in a soak of 38 quick-settings and 12 unlock-pad cycles plus a 10 s drag at 90 Hz, after kernel patch 0039 (64K-aligned GPU addresses). Before it, the same test gave 4 to 20 faults, some ending in a GPU reset that lost textures | Kernel log, and confirmed by the owner on the panel |
 | Auto-reboot | Restarts the phone after 18 h locked (`myeos-auto-reboot`). Without disk encryption this only ends the session | Dry-run tested with a short limit |
 | Android apps | Android 13 (plain LineageOS image, no Google software) runs in a container; apps open from the launcher's Android section; network works. SELinux is off inside it. See `docs/ANDROID.md` | Checked by screenshot, not yet used by the owner |
+| GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou satellites | Checked from the NMEA output, indoors |
+| XWayland | Starts on demand; an app run with the X11 backend gets an X11 window | Checked with `xprop` and a screenshot |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 
 ## Does not work
@@ -39,7 +41,7 @@ has used it by hand.
 | 5G | The SDX50M modem is never booted; there is no esoc/MHI support for it |
 | Camera | No mainline camera drivers for this board (front pop-up motor included) |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
-| Microphones and headset audio | Not implemented in the sound card description |
+| Microphones and headset audio | No capture, earpiece or headphone device is defined for apps. The vendor routes are known (main microphone on AMIC4, second on AMIC3, headset on AMIC2) and the whole capture path powers up, but the recording is silence, so the fault is between the codec's SLIMbus port and the audio DSP |
 | Modem crash recovery | While the modem was asserting, the whole phone reset instead of only the modem restarting. Not investigated since the assert was fixed |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not subscribe to the accelerometer again until the next login |
 
@@ -50,10 +52,8 @@ has used it by hand.
 | Speaker | Plays without errors; nobody has confirmed it by ear outside a call |
 | Earpiece, call audio routing | Calls work; which paths were used is not characterised |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
-| GPS | Untested |
 | NFC | Untested |
 | Full disk encryption | Untested. Auto-reboot and the duress credential only do their real job with it; it needs a reinstall |
-| XWayland | Installed, untested |
 | Vibration for calls and notifications | Goes through the same feedback service as the keyboard; untested |
 | Login-screen number pad haptics after a cold boot | Same code as the unlock pad, which is confirmed |
 | Charging speed (Warp) | Only standard USB charging was observed |

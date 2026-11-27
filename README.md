@@ -59,14 +59,14 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off; see "Modem" below for what it needs) |
 | SMS | N | Y (confirmed by the owner) |
 | Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
-| GPS | N | untested |
+| GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix, see "Charging") |
-| 3D acceleration | untested | Y (GNOME Shell on freedreno; one GPU fault seen in the log) |
+| 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
 | Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
-| Audio | untested | P (speaker path plays without errors, not confirmed by ear; microphones and headset not done) |
+| Audio | untested | P (speaker plays; calls work. No microphone, earpiece or headset device for apps yet: the capture path powers up but records silence) |
 | Bluetooth | untested | P (controller up, scanning finds devices; pairing and audio untested) |
 | Camera | untested | N (no mainline camera drivers for this board) |
-| XWayland | untested | untested (installed) |
+| XWayland | untested | Y (starts on demand; a GTK app run with the X11 backend gets an X11 window managed by the shell) |
 | Full disk encryption | untested | untested |
 | Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords and in landscape) |
 | Haptics | untested | Y (new `aw8697` driver; feedbackd drives it; on-screen keyboard and PIN pad vibrate, with a quick settings toggle; key tap 60 ms at full strength, chosen by the owner; shorter pulses are too brief to feel) |
