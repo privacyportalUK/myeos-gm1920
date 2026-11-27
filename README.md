@@ -1,4 +1,4 @@
-# MyeOS for the OnePlus 7 Pro 5G
+# MyeOS for the OnePlus 7 Pro 5G (GM1920)
 
 <img src="branding/myeos-boot.gif" alt="MyeOS boot animation" width="200" align="right">
 
