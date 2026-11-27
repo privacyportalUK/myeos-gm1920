@@ -1,0 +1,83 @@
+From 26521a3f65b24f9ee01c23750ff80ab9a28452af Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Fri, 27 Nov 2026 00:28:27 +0000
+Subject: [PATCH] drm/msm: Give kernel-allocated GPU mappings 64K-aligned
+ addresses
+
+On an Adreno 640 (OnePlus 7 Pro 5G, SM8150) the GPU took translation
+faults reading colour buffers:
+
+  *** gpu fault: ttbr0=... iova=000000010a4a0000 dir=READ
+      type=TRANSLATION source=CCU (0,0,0,1)
+
+Every faulting address was a multiple of 64K. The crash state for the
+one above shows the leaf PTE empty and, in the submit's buffer list, a
+320K buffer starting at 0x10a4ab000: the fault is that buffer's start
+rounded down to 64K, in a hole left by a freed neighbour. The CCU reads
+in 64K blocks beginning with the block that holds the first byte it
+needs, so a buffer that does not start on a 64K boundary is read from
+below its start.
+
+Some faults ended in a hang and recovery, after which the compositor had
+lost textures (rounded corners and round buttons were not drawn). The
+faults came during session start and during compositor animations, more
+at 90 Hz than at 60 Hz.
+
+Allocate managed-VM addresses with 64K alignment, falling back to page
+alignment where the requested range has no room for it (the driver's own
+fixed, exactly-sized ranges).
+
+Before: 4 to 20 faults across login, lock, eight quick-settings and
+three unlock-pad open/close cycles. After: none in that test, nor in 30
+and 9 further cycles and a 10 s continuous drag.
+
+---
+ drivers/gpu/drm/msm/msm_gem_vma.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/msm_gem_vma.c b/drivers/gpu/drm/msm/msm_gem_vma.c
+index f687a629629d..78d3aba9635a 100644
+--- a/drivers/gpu/drm/msm/msm_gem_vma.c
++++ b/drivers/gpu/drm/msm/msm_gem_vma.c
+@@ -4,6 +4,7 @@
+  * Author: Rob Clark <robdclark@gmail.com>
+  */
+ 
++#include <linux/sizes.h>
+ #include "drm/drm_file.h"
+ #include "drm/msm_drm.h"
+ #include "linux/file.h"
+@@ -17,6 +18,8 @@
+ 
+ #define vm_dbg(fmt, ...) pr_debug("%s:%d: "fmt"\n", __func__, __LINE__, ##__VA_ARGS__)
+ 
++#define MSM_GEM_VMA_ALIGN	max_t(u64, PAGE_SIZE, SZ_64K)
++
+ static uint vm_log_shift = 0;
+ MODULE_PARM_DESC(vm_log_shift, "Length of VM op log");
+ module_param_named(vm_log_shift, vm_log_shift, uint, 0600);
+@@ -388,7 +391,21 @@ msm_gem_vma_new(struct drm_gpuvm *gpuvm, struct drm_gem_object *obj,
+ 	if (vm->managed) {
+ 		BUG_ON(offset != 0);
+ 		BUG_ON(!obj);  /* NULL mappings not valid for kernel managed VM */
++		/*
++		 * Adreno's CCU fetches colour data in 64K blocks, starting at
++		 * the block that holds the first byte it wants. A buffer that
++		 * does not start on a 64K boundary therefore gets read from
++		 * below its start, which faults whenever that part of the
++		 * address space is not mapped by a neighbour. Give mappings
++		 * a 64K-aligned address where the requested range has room
++		 * for one; the fixed, exactly-sized ranges of the driver's
++		 * own buffers do not.
++		 */
+ 		ret = drm_mm_insert_node_in_range(&vm->mm, &vma->node,
++						obj->size, MSM_GEM_VMA_ALIGN, 0,
++						range_start, range_end, 0);
++		if (ret == -ENOSPC)
++			ret = drm_mm_insert_node_in_range(&vm->mm, &vma->node,
+ 						obj->size, PAGE_SIZE, 0,
+ 						range_start, range_end, 0);
+ 
+-- 
+2.43.0
+

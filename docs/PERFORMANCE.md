@@ -13,7 +13,8 @@ app launch is the time from `exec` to the first committed Wayland buffer).
 | Display ran at 60 Hz; the panel does 90 | 60.2 frames/s during a drag | 89.8 frames/s | Kernel patch 0037: the 90 Hz mode is one panel register bit and a different transfer window |
 | CPU frequency ramps too slowly for short bursts | Warm launch: Files 1.00 s, Console 0.57 s, Calculator 0.70 s | 0.65 s, 0.42 s, 0.58 s | `CONFIG_UCLAMP_TASK`, `RT_GROUP_SCHED` off, and a 30 % utilization floor for the user session |
 | mutter could not boost itself | `sched_setattr failed` logged on every attempt | No failures | Same kernel options |
-| GPU hung under load, then lost textures (square corners, missing round buttons) | `hangcheck recover`, then translation faults, starting 25 s after `sync_state` | Under test | Nothing voted for CX on behalf of the GPU clock controller; the device tree now does |
+| GPU faulted, was reset, and lost textures (square corners, missing round buttons) | 4 to 20 translation faults in a login, lock and swipe test | 0, also over a longer soak | Kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks from the block holding the first byte, so a buffer not starting on a 64K boundary was read from below its start. GPU addresses are now 64K-aligned |
+| Nothing voted for CX on behalf of the GPU clock controller | CX had no vote from Linux after `sync_state` | Held at nominal | Device tree (patch 0038). A real gap, but not the cause of the faults |
 | UFS link idled in HS-G1 | 1 900 random 4k reads/s | 8 100 | Clock scaling off. This did **not** change app launch times measurably |
 | Debug logging left on | About 50 journal lines/s, synced to flash every 2 s | Normal | Debug drop-ins removed |
 | Shell animations feel long | Stock durations | 0.75 of stock | `GNOME_SHELL_SLOWDOWN_FACTOR` |

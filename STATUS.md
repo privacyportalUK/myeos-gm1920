@@ -26,13 +26,13 @@ has used it by hand.
 | Auto-rotation | Portrait and both landscape sides, never upside down, Auto Rotate toggle | Confirmed by the owner |
 | Haptics | New `aw8697` driver; keyboard and PIN pad taps (60 ms); Keyboard Haptics toggle | Confirmed by the owner |
 | Login and lock screen | Number pad for numeric passwords of any length, keyboard otherwise and in landscape | Confirmed by the owner |
+| GPU stability | No GPU faults in a soak of 38 quick-settings and 12 unlock-pad cycles plus a 10 s drag at 90 Hz, after kernel patch 0039 (64K-aligned GPU addresses). Before it, the same test gave 4 to 20 faults, some ending in a GPU reset that lost textures | Checked from the kernel log; the owner has not yet confirmed the notifications look right |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 
 ## Does not work
 
 | Area | State |
 |---|---|
-| GPU stability | The GPU takes translation faults (`source=CCU`) and is then recovered (`hangcheck recover`); afterwards rounded corners and round buttons can be missing until the shell restarts. Seen at login at 60 and 90 Hz, and during lock-screen and quick-settings animations at 90 Hz (0 new faults in 6 swipes at 60 Hz, 7 at 90 Hz). Not fixed by voting CX for the GPU clock controller, nor by turning per-process GPU page tables off. Screenshots do not show it; the panel does |
 | 5G | The SDX50M modem is never booted; there is no esoc/MHI support for it |
 | Camera | No mainline camera drivers for this board (front pop-up motor included) |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
@@ -67,8 +67,7 @@ has used it by hand.
 
 ## Next
 
-1. GPU faults (above): the visible glitches come from this.
-2. Android apps in a container, with optional Google Play.
-3. Camera: sensor and ISP bring-up, then a camera app.
-4. 5G: boot the SDX50M modem.
-5. Re-enable and retest suspend.
+1. Android apps in a container, with optional Google Play.
+2. Camera: sensor and ISP bring-up, then a camera app.
+3. 5G: boot the SDX50M modem.
+4. Re-enable and retest suspend.

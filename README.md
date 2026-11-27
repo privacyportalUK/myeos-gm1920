@@ -74,7 +74,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Boot screen | - | P (no kernel log; bootloader logo, then the MyeOS animation; not yet confirmed by eye) |
 | Display refresh | - | 90 Hz (89.8 frames/s measured; `panel_oneplus_guacamole.refresh=60` selects 60 Hz) |
 | Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; hold a name to pin or unpin (`app-launcher-style`) |
-| GPU stability | - | N (translation faults and GPU recoveries under animation load, which lose textures: square corners, missing round buttons; see STATUS.md) |
+| GPU stability | - | Y (kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks, so GPU addresses are now 64K-aligned; before it, translation faults and GPU resets lost textures) |
 
 ### Modem
 
