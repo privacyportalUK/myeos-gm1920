@@ -501,12 +501,22 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&quat_mi2s_active &quat_mi2s_sd0_active &quat_mi2s_sd1_active>;
 
+	/*
+	 * The codec's master clock is a supply widget that only the playback
+	 * side (RX_BIAS) pulls in. Without it the capture path powers up and
+	 * delivers silence, so every microphone input asks for it as well.
+	 */
 	audio-routing = "RX_BIAS", "MCLK",
 			"AMIC1", "MIC BIAS1",
 			"AMIC2", "MIC BIAS2",
 			"AMIC3", "MIC BIAS4",
 			"AMIC4", "MIC BIAS1",
-			"AMIC5", "MIC BIAS1";
+			"AMIC5", "MIC BIAS1",
+			"AMIC1", "MCLK",
+			"AMIC2", "MCLK",
+			"AMIC3", "MCLK",
+			"AMIC4", "MCLK",
+			"AMIC5", "MCLK";
 
 	mm1-dai-link {
 		link-name = "MultiMedia1";

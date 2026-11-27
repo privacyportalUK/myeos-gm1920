@@ -1,0 +1,47 @@
+From 09bc59f391dcf954d6a76cfaf3386bc5f9db839b Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Fri, 27 Nov 2026 01:54:14 +0000
+Subject: [PATCH] ASoC: codecs: tfa9872: Set MANSCONF on every unmute
+
+The TFA987x device manager stays in its "wait for source settings" state
+until MANSCONF is set, and the chip clears MANSCONF when it is powered
+down. The driver set it once in probe, while its PWUP DAPM widget powers
+the chip down between streams. Every stream after the first power-down was
+silent: PWDN was clear, AMPE set, no error flagged, and MANSTATE never
+reached "operating".
+
+Set MANSCONF each time the stream is unmuted.
+
+On a OnePlus 7 Pro 5G (two TFA9874), a 1 kHz tone played on the speaker
+and recorded with the phone's own microphone went from an amplitude of
+0.5 (the noise floor) to 7800, on the first stream and on later ones.
+---
+ sound/soc/codecs/tfa9872.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/sound/soc/codecs/tfa9872.c b/sound/soc/codecs/tfa9872.c
+index 9dd3c3aebf37..ec1258f74e18 100644
+--- a/sound/soc/codecs/tfa9872.c
++++ b/sound/soc/codecs/tfa9872.c
+@@ -175,6 +175,18 @@ static int tfa987x_digital_mute(struct snd_soc_dai *codec_dai, int mute, int str
+ 	if (stream != SNDRV_PCM_STREAM_PLAYBACK)
+ 		return 0;
+ 
++	/*
++	 * The device manager only leaves its "wait for source settings" state
++	 * once MANSCONF is set, and the chip clears MANSCONF whenever it is
++	 * powered down. The PWUP widget powers it down between streams, so
++	 * setting the bit once at probe leaves every later stream silent: the
++	 * amplifier is enabled and reports no error, but never starts.
++	 */
++	if (!mute)
++		snd_soc_component_update_bits(component, TFA987X_SYS_CTRL1,
++					      TFA987X_SYS_CTRL1_MANSCONF_MSK,
++					      TFA987X_SYS_CTRL1_MANSCONF_MSK);
++
+ 	snd_soc_component_update_bits(component, TFA987X_SYS_CTRL0,
+ 						 TFA987X_SYS_CTRL0_AMPE_MSK, val);
+ 
+-- 
+2.43.0
+

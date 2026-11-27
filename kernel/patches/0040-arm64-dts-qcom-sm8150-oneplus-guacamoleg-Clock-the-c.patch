@@ -1,0 +1,49 @@
+From 94e6a72a27bb70a8be62ffc9180f7ed9eeb4a809 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Fri, 27 Nov 2026 01:46:28 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8150-oneplus-guacamoleg: Clock the codec
+ for capture
+
+The WCD9340's master clock is a DAPM supply that the card only pulled in
+through RX_BIAS, on the playback side. A capture path therefore powered
+up completely (ADC, decimator, SLIMbus port, micbias) with the codec
+unclocked, and recorded digital silence.
+
+Route MCLK to the microphone inputs as well. With it, AMIC4 (the main
+microphone) records: its level rises from about 60 to about 1250 while the
+vibration motor runs, and the motor's 172 Hz shows in the recording.
+---
+ .../boot/dts/qcom/sm8150-oneplus-guacamoleg.dts      | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+index 1b9eef6c32c4..336565aa1b00 100644
+--- a/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
++++ b/arch/arm64/boot/dts/qcom/sm8150-oneplus-guacamoleg.dts
+@@ -501,12 +501,22 @@ &sound {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&quat_mi2s_active &quat_mi2s_sd0_active &quat_mi2s_sd1_active>;
+ 
++	/*
++	 * The codec's master clock is a supply widget that only the playback
++	 * side (RX_BIAS) pulls in. Without it the capture path powers up and
++	 * delivers silence, so every microphone input asks for it as well.
++	 */
+ 	audio-routing = "RX_BIAS", "MCLK",
+ 			"AMIC1", "MIC BIAS1",
+ 			"AMIC2", "MIC BIAS2",
+ 			"AMIC3", "MIC BIAS4",
+ 			"AMIC4", "MIC BIAS1",
+-			"AMIC5", "MIC BIAS1";
++			"AMIC5", "MIC BIAS1",
++			"AMIC1", "MCLK",
++			"AMIC2", "MCLK",
++			"AMIC3", "MCLK",
++			"AMIC4", "MCLK",
++			"AMIC5", "MCLK";
+ 
+ 	mm1-dai-link {
+ 		link-name = "MultiMedia1";
+-- 
+2.43.0
+

@@ -175,6 +175,18 @@ static int tfa987x_digital_mute(struct snd_soc_dai *codec_dai, int mute, int str
 	if (stream != SNDRV_PCM_STREAM_PLAYBACK)
 		return 0;
 
+	/*
+	 * The device manager only leaves its "wait for source settings" state
+	 * once MANSCONF is set, and the chip clears MANSCONF whenever it is
+	 * powered down. The PWUP widget powers it down between streams, so
+	 * setting the bit once at probe leaves every later stream silent: the
+	 * amplifier is enabled and reports no error, but never starts.
+	 */
+	if (!mute)
+		snd_soc_component_update_bits(component, TFA987X_SYS_CTRL1,
+					      TFA987X_SYS_CTRL1_MANSCONF_MSK,
+					      TFA987X_SYS_CTRL1_MANSCONF_MSK);
+
 	snd_soc_component_update_bits(component, TFA987X_SYS_CTRL0,
 						 TFA987X_SYS_CTRL0_AMPE_MSK, val);
 
