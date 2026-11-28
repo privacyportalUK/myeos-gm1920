@@ -1,0 +1,14 @@
+[Unit]
+Description=MyeOS Low Power Mode (session settings, automatic on and off)
+PartOf=graphical-session.target
+After=graphical-session.target
+# Not for the login screen's own session
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/libexec/myeos/low-power-session
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

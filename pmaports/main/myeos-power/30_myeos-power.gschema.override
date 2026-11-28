@@ -1,0 +1,5 @@
+# GNOME would hold the power-saver profile itself below 20 % and drop it the
+# moment a charger is connected. MyeOS Low Power Mode decides that instead
+# (on at 20 %, off at 80 %), and two deciders would fight.
+[org.gnome.settings-daemon.plugins.power]
+power-saver-profile-on-low-battery=false

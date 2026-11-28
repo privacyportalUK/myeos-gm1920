@@ -1,0 +1,79 @@
+# MyeOS power management for a phone with no suspend and a small margin on a
+# computer's USB port: a charge hold for a flat battery, in the initramfs, and
+# Low Power Mode. See README.md here and docs/POWER.md in the repository root.
+#
+# Not yet built as a package: the files were installed on the phone by hand at
+# the paths below and tested there (28 November 2026).
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-power
+pkgver=1
+pkgrel=0
+pkgdesc="MyeOS flat-battery charge hold and Low Power Mode"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="noarch"
+license="MIT"
+# iskey and plymouth: used by the hold inside the initramfs.
+# tuned-ppd: provides the power-profile switch that is Low Power Mode.
+# util-linux-misc: uclampset.
+depends="
+	iskey
+	plymouth
+	postmarketos-initramfs
+	py3-gobject3
+	python3
+	tuned
+	tuned-ppd
+	util-linux-misc
+"
+install="$pkgname.post-install $pkgname.pre-deinstall"
+options="!check" # test-charge-hold.sh and "low-power-session --selftest" are run by hand
+source="
+	20-myeos-charge-hold.sh
+	30-myeos-charge-hold.files
+	tuned.conf
+	tuned-script.sh
+	user-service-low-power.conf
+	low-power.conf
+	low-power-session
+	myeos-low-power.service
+	30_myeos-power.gschema.override
+"
+
+package() {
+	# Charge hold
+	install -Dm755 "$srcdir"/20-myeos-charge-hold.sh \
+		-t "$pkgdir"/usr/share/mkinitfs/hooks
+	install -Dm644 "$srcdir"/30-myeos-charge-hold.files \
+		-t "$pkgdir"/usr/share/mkinitfs/files
+
+	# Low Power Mode, system side
+	install -Dm644 "$srcdir"/tuned.conf \
+		"$pkgdir"/usr/lib/tuned/profiles/myeos-low-power/tuned.conf
+	install -Dm755 "$srcdir"/tuned-script.sh \
+		"$pkgdir"/usr/lib/tuned/profiles/myeos-low-power/script.sh
+	install -Dm644 "$srcdir"/user-service-low-power.conf \
+		"$pkgdir"/usr/lib/systemd/system/user@.service.d/20-myeos-low-power.conf
+
+	# Low Power Mode, session side
+	install -Dm644 "$srcdir"/low-power.conf -t "$pkgdir"/etc/myeos
+	install -Dm755 "$srcdir"/low-power-session -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/myeos-low-power.service \
+		-t "$pkgdir"/usr/lib/systemd/user
+	mkdir -p "$pkgdir"/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../myeos-low-power.service \
+		"$pkgdir"/usr/lib/systemd/user/graphical-session.target.wants/myeos-low-power.service
+	install -Dm644 "$srcdir"/30_myeos-power.gschema.override \
+		-t "$pkgdir"/usr/share/glib-2.0/schemas
+}
+
+sha512sums="
+fcb59ec38efe0b3eb297b35618a52a5e45fd2157801874f2df28f1a49f9433233162ee7fa231a686cb70c5b7949b73ceb906e6a7641b6aaa298a207a8829ed33  20-myeos-charge-hold.sh
+bcb93c1e03d8a480944efe9445c3ec5b2bdf7825cd98799e7849bcaaa815df89fbb4e586582adeec6a67f93fc72b1299362526bfba96d97a0deba83b3b739fc0  30-myeos-charge-hold.files
+4220d793b854c65cdb7669a4149d20f9bd530e7f94575caed9d7d7630c7f60b27ca1c6ba7ae4c79a2c90074837d0a430a9f83637d8742885c01d23777b780a01  tuned.conf
+3a2158ba5a734c238a3284ce734b2595182a77b27477b1a55806a476af3675899f44146becba7fd634ae732126aa5d5bf8f8fb9f5c0c0864463e46a9134c88e0  tuned-script.sh
+bcf7ad804fba4fc5ab16997a5b5b023c1a81e6e0760696e28d81d1b19bf46796037865a10b9002f13dad31af543783070842bf149be01555e4ff2eeb24bf652c  user-service-low-power.conf
+a8427fd3975b20553e5eaa229432f1f40e7277689bb9b5ed225d0f422a53eecf85985e535337259bebd84111b16a9025f378c27126ae01633a5f599c04613ffb  low-power.conf
+d8fd9c7bfd06df62d1452d6554f70a5830e38428f4d068ab834d8a4299847d299573e1607cc7ce108bf76103a40825972d31c157d5a26037c6ba1a330a27a367  low-power-session
+89a8ba173273d5f30f2fda7c46e3c1a0e9a4c9e7b8405eb65e6d2c2e954267e7d4656013d1d8df3f59d42b0833c21114a292e487579e88f0ab6ad186eced9163  myeos-low-power.service
+436318e15260fe811ed2a623593198033d17c092f985512cf1c9d206bc840344d2126ab756fda9677c19abdd7444def8eec454b0bab09299b3e8fc345ae01970  30_myeos-power.gschema.override
+"

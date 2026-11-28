@@ -1,0 +1,20 @@
+#!/bin/sh
+# Low Power Mode is the "power-saver" power profile: point it at the MyeOS
+# tuned profile instead of the stock "powersave", which changes nothing on
+# this phone.
+conf=/etc/tuned/ppd.conf
+if [ -f "$conf" ] && ! grep -q '^power-saver=myeos-low-power$' "$conf"; then
+	sed -i 's/^power-saver=.*/power-saver=myeos-low-power/' "$conf"
+fi
+
+cat <<MSG
+*
+* myeos-power: the charge hold is part of the initramfs. Regenerate it and
+* write the new boot image to the boot partition:
+*   mkinitfs
+*   dd if=/boot/boot.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync
+* Low Power Mode starts with the next login (or: systemctl restart tuned-ppd,
+* then systemctl --user start myeos-low-power).
+*
+MSG
+exit 0

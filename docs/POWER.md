@@ -1,0 +1,125 @@
+# Power: the charge hold and Low Power Mode
+
+Suspend is disabled on this phone (see STATUS.md), so it drains whenever it is
+on, and a computer's USB port (500 mA) supplies less than the running system
+can use. Two things in `pmaports/main/myeos-power` deal with that.
+
+## What went wrong on 28 November 2026
+
+The phone restarted about every 50 seconds and could not be used. It was not a
+crash:
+
+1. The battery had run down to 1 % and the phone was on a 500 mA port.
+2. Starting up draws more than that, so the battery was discharging.
+3. UPower takes its critical action at 2 % or below while discharging: after
+   20 seconds it asks for a power-off. The journal of every one of those boots
+   has `poweroff requested from client ('upowerd')` 33 seconds in.
+4. With the cable connected the phone switches itself on again.
+
+The filesystem was intact throughout; the shutdowns were clean.
+
+## Charge hold
+
+`20-myeos-charge-hold.sh` is an initramfs hook. It runs 2.8 seconds into boot,
+when the boot animation is up and before the root filesystem is mounted.
+
+| Battery | Charger | What happens |
+|---|---|---|
+| Above 3 % | either | Starts normally. The hook adds no measurable delay |
+| 3 % or below | connected | Waits, showing `Charging N%` and `MyeOS starts at 5%` under the logo, until 5 % |
+| 3 % | none | Starts normally |
+| 2 % or below | none | Shows `Battery empty`, `Connect a charger`; powers off after 15 seconds |
+
+Holding the power button or a volume button for a second ends the wait. If the
+battery is still losing charge after two minutes of waiting, the screen adds
+that the charger is too weak. If there is no fuel gauge, or its value cannot be
+read, the phone starts normally.
+
+Measured on the phone, on a 500 mA port, with the boot animation running: the
+battery gains about 300 mA while holding (seven readings between 294 and
+335 mA). From 2 % to 5 % is then about 20 minutes on such a port; on a wall
+charger (about 1.9 A measured) it is a few minutes.
+
+The hold does not change what UPower does at 2 %. A phone used heavily on a
+weak port still powers off there, comes back on, and then waits at the hold
+screen until it has charged, instead of looping.
+
+## Low Power Mode
+
+Low Power Mode is the `power-saver` power profile. The **Power Saver** switch
+in quick settings turns it on and off; `tuned` applies the system half, and
+`low-power-session` (a user service) applies the session half and decides when
+to switch by itself. The model is the iPhone's.
+
+**When it switches by itself**
+
+- On when the battery, while draining, falls to 20 %. If you switch it off
+  after that, on once more at 10 %. A notification says so and has a
+  *Turn Off* button.
+- Off when the battery charges past 80 %.
+- Switching it on yourself above 80 % is respected.
+
+**What it changes** (each is put back when the mode ends, unless you changed
+that setting yourself meanwhile)
+
+| | Normal | Low Power Mode |
+|---|---|---|
+| Big cores (3) | up to 2.42 GHz | up to 1.61 GHz |
+| Prime core | up to 2.84 GHz | up to 1.61 GHz |
+| Small cores (4) | up to 1.79 GHz | unchanged |
+| GPU | up to 585 MHz | up to 427 MHz |
+| CPU floor for the session (see PERFORMANCE.md) | 30 % | none |
+| Screen brightness | as set | 70 % of that |
+| Blank and lock | as set (5 minutes by default) | 30 seconds |
+| Interface animations | on | off |
+
+The numbers are in `/etc/myeos/low-power.conf`.
+
+**Measured** (battery current with the phone on a 500 mA port, so the port's
+contribution is the same in both columns)
+
+| | Normal | Low Power Mode |
+|---|---|---|
+| All eight cores busy, 14 s average | -1395 and -1259 mA (two runs) | -541 mA |
+| Work done in 20 s by that load | 1628 and 1542 million loops | 1153 million |
+| Idle at the login screen, 15 s average | +151 mA | +209 mA (within the noise) |
+
+Under full load the phone draws roughly 800 mA less and does about 27 % less
+work. Idle, the system half makes no measurable difference; there the saving
+comes from the dimmer screen and the 30-second blanking, which have not been
+measured.
+
+**Not the same as an iPhone**
+
+- The refresh rate stays at 90 Hz. The panel driver offers one mode, chosen by
+  a module parameter at boot; switching at run time needs a kernel change.
+- Nothing pauses background work in apps or in the Android container.
+- GNOME's own "power saver below 20 %" is turned off (a gschema override),
+  because it lets go of the profile the moment a charger is connected and
+  would fight the 80 % rule.
+
+**Not yet seen happening**: the automatic switch at 20 % and at 80 % on a real
+discharge and charge. The decision logic has 21 tests, a service of the
+session was confirmed able to switch the profile, and the notification was
+sent once as a test.
+
+## Installing by hand
+
+The package has not been built. The files are on the phone at the paths in the
+APKBUILD. After changing the hook:
+
+    mkinitfs
+    dd if=/boot/boot.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync
+
+`mkinitfs` builds `/boot/boot.img` but does not write it to the partition.
+The boot image from before the hook is kept on the phone as
+`/var/lib/boot_a-before-charge-hold.img`.
+
+## Getting in when the phone will not stay up
+
+Hold Volume Up while it starts: the initramfs stops in its rescue shell, which
+gives a root shell over USB (`telnet 172.16.42.1`) with no password and draws
+little enough for the battery to charge. `pmos_continue_boot` does not work
+from there (that path loops by design after a log dump); use `reboot -f` and
+let go of the buttons. The root filesystem is partition 2 of the image on
+`userdata` (byte offset 511705088), not `system_a`, which is empty.

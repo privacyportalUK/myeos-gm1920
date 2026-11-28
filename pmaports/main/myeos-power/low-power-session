@@ -1,0 +1,533 @@
+#!/usr/bin/python3
+"""MyeOS Low Power Mode, session side.
+
+Low Power Mode is the "power-saver" power profile: the Power Saver switch in
+quick settings turns it on and off, and tuned applies the system half (slower
+big cores and GPU, no CPU floor; see the myeos-low-power tuned profile).
+
+This program runs in the graphical session and does the rest, modelled on how
+an iPhone handles it:
+
+  * turns the mode on by itself when the battery, while draining, reaches
+    20 %, and once more at 10 % if it was switched off in between;
+  * turns it off by itself when the battery charges past 80 %;
+  * while it is on: dimmer screen, blank and lock after 30 seconds,
+    no interface animations;
+  * puts each of those back when the mode ends, unless the owner changed that
+    setting in the meantime.
+
+The numbers come from /etc/myeos/low-power.conf.
+
+  low-power-session             run (started by myeos-low-power.service)
+  low-power-session --status    print what it sees and exit
+  low-power-session --selftest  run the tests of the decision logic and exit
+"""
+
+import configparser
+import json
+import os
+import sys
+
+CONF = "/etc/myeos/low-power.conf"
+DEFAULTS = {
+    "auto_on": True,
+    "on_at": 20,
+    "again_at": 10,
+    "auto_off": True,
+    "off_at": 80,
+    "brightness_percent": 70,
+    "auto_lock_seconds": 30,
+    "animations": False,
+}
+STATE = os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "myeos-low-power.json",
+)
+
+PPD_NAME = "org.freedesktop.UPower.PowerProfiles"
+PPD_PATH = "/org/freedesktop/UPower/PowerProfiles"
+PPD_IFACE = "org.freedesktop.UPower.PowerProfiles"
+UPOWER_NAME = "org.freedesktop.UPower"
+BATTERY_PATH = "/org/freedesktop/UPower/devices/DisplayDevice"
+BATTERY_IFACE = "org.freedesktop.UPower.Device"
+# UPower device states
+CHARGING, DISCHARGING, FULL, PENDING_CHARGE = 1, 2, 4, 5
+
+# The screen is "in use" if it was touched this recently. Brightness is only
+# read or changed then: while the session is idle GNOME dims the screen
+# itself, and the value read back would be the dimmed one.
+IN_USE_MS = 8000
+
+
+def load_config(path=CONF):
+    cfg = dict(DEFAULTS)
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(path)
+    except configparser.Error as err:
+        print(f"low-power: ignoring {path}: {err}", file=sys.stderr)
+        return cfg
+    if not parser.has_section("low-power"):
+        return cfg
+    section = parser["low-power"]
+    for key, default in DEFAULTS.items():
+        if key not in section:
+            continue
+        try:
+            if isinstance(default, bool):
+                cfg[key] = section.getboolean(key)
+            else:
+                cfg[key] = section.getint(key)
+        except ValueError:
+            print(f"low-power: bad value for {key} in {path}, using {default}", file=sys.stderr)
+    return cfg
+
+
+# --- Decisions. Plain functions, no D-Bus, so they can be tested anywhere. ---
+
+
+def decide(mem, percent, state, lpm_on, cfg):
+    """What to do about the mode itself, given the battery.
+
+    Returns ("on" | "off" | None, mem). mem remembers which thresholds have
+    already acted, so that a level is acted on once per discharge and the
+    owner's own choice is not overridden a moment later.
+    """
+    mem = dict(mem)
+    action = None
+    discharging = state == DISCHARGING
+    charging = state in (CHARGING, FULL, PENDING_CHARGE)
+
+    # A threshold may act again once the battery has been above it
+    if percent > cfg["on_at"]:
+        mem["on_done"] = False
+    if percent > cfg["again_at"]:
+        mem["again_done"] = False
+
+    if discharging and cfg["auto_on"]:
+        if percent <= cfg["on_at"] and not mem.get("on_done"):
+            mem["on_done"] = True
+            if not lpm_on:
+                action = "on"
+        if percent <= cfg["again_at"] and not mem.get("again_done"):
+            mem["again_done"] = True
+            if not lpm_on:
+                action = "on"
+
+    # Off when the charge rises past the level, not merely because it is
+    # above it: the owner may switch the mode on with a full battery.
+    if lpm_on:
+        if percent < cfg["off_at"]:
+            mem["was_below_off"] = True
+        elif mem.get("was_below_off") and charging and cfg["auto_off"]:
+            mem["was_below_off"] = False
+            action = "off"
+    else:
+        mem["was_below_off"] = False
+
+    return action, mem
+
+
+def plan_apply(current, cfg):
+    """Session settings to change on entering the mode: {setting: new value}."""
+    want = {}
+    lock = cfg["auto_lock_seconds"]
+    idle = current.get("idle-delay")
+    if lock and idle is not None and (idle == 0 or idle > lock):
+        want["idle-delay"] = lock
+    if not cfg["animations"] and current.get("enable-animations"):
+        want["enable-animations"] = False
+    return want
+
+
+def dimmed(brightness, cfg):
+    """Brightness to use in the mode, or None to leave it."""
+    scale = cfg["brightness_percent"]
+    if brightness is None or brightness <= 0 or scale >= 100:
+        return None
+    new = max(5, brightness * scale // 100)
+    return new if new < brightness else None
+
+
+def plan_restore(current, saved, was_set):
+    """Settings to put back on leaving the mode.
+
+    Only what the mode changed, and only if it still has the value the mode
+    gave it: a setting the owner changed meanwhile is theirs.
+    """
+    return {
+        key: saved[key]
+        for key, value in was_set.items()
+        if key in saved and current.get(key) == value
+    }
+
+
+def selftest():
+    cfg = dict(DEFAULTS)
+
+    def run(steps, lpm=False, mem=None):
+        """steps: (percent, state, switch) where switch is the owner flipping
+        the mode before that reading (True/False/None). Returns the actions."""
+        mem = mem or {}
+        actions = []
+        for percent, state, switch in steps:
+            if switch is not None:
+                lpm = switch
+            action, mem = decide(mem, percent, state, lpm, cfg)
+            actions.append(action)
+            if action == "on":
+                lpm = True
+            elif action == "off":
+                lpm = False
+        return actions, lpm
+
+    D, C = DISCHARGING, CHARGING
+    checks = []
+
+    def check(name, got, want):
+        checks.append((name, got == want, got, want))
+
+    check("on at 20 %, once", run([(25, D, None), (21, D, None), (20, D, None), (19, D, None)])[0],
+          [None, None, "on", None])
+    check("owner switches it off at 18 %: stays off until 10 %",
+          run([(20, D, None), (18, D, False), (15, D, None), (11, D, None), (10, D, None), (9, D, None)])[0],
+          ["on", None, None, None, "on", None])
+    check("owner switches it off again below 10 %: left alone",
+          run([(10, D, None), (9, D, False), (5, D, None), (3, D, None)])[0],
+          ["on", None, None, None])
+    check("charging at 15 % does not switch it on", run([(15, C, None), (16, C, None)])[0], [None, None])
+    check("started discharging at 15 %: on", run([(15, D, None)])[0], ["on"])
+    check("off when charge passes 80 %",
+          run([(20, D, None), (30, C, None), (79, C, None), (80, C, None), (85, C, None)])[0],
+          ["on", None, None, "off", None])
+    check("discharging through 80 % does not switch it off",
+          run([(79, D, True), (80, D, None), (81, D, None)])[0], [None, None, None])
+    check("switched on by the owner at 90 % on a charger: stays on",
+          run([(90, C, True), (95, C, None), (100, FULL, None)])[0], [None, None, None])
+    check("re-arms after a charge: on again at the next 20 %",
+          run([(20, D, None), (50, C, None), (80, C, None), (60, D, None), (20, D, None)])[0],
+          ["on", None, "off", None, "on"])
+    check("full battery state counts as charging for switching off",
+          run([(70, C, True), (100, FULL, None)])[0], [None, "off"])
+
+    off_cfg = dict(cfg, auto_on=False, auto_off=False)
+    mem, acts = {}, []
+    for percent, state, lpm in [(20, D, False), (5, D, False), (70, C, True), (90, C, True)]:
+        action, mem = decide(mem, percent, state, lpm, off_cfg)
+        acts.append(action)
+    check("auto_on = no, auto_off = no: never acts", acts, [None, None, None, None])
+
+    check("apply: long auto-lock shortened, animations off",
+          plan_apply({"idle-delay": 300, "enable-animations": True}, cfg),
+          {"idle-delay": 30, "enable-animations": False})
+    check("apply: 'never lock' becomes 30 s", plan_apply({"idle-delay": 0, "enable-animations": False}, cfg),
+          {"idle-delay": 30})
+    check("apply: shorter auto-lock kept", plan_apply({"idle-delay": 15, "enable-animations": False}, cfg), {})
+    check("dim: 60 % becomes 42 %", dimmed(60, cfg), 42)
+    check("dim: never below 5 %", dimmed(6, cfg), 5)
+    check("dim: already at the minimum is left alone", dimmed(5, cfg), None)
+    check("dim: unknown brightness left alone", dimmed(None, cfg), None)
+    check("dim: 100 % setting leaves it", dimmed(60, dict(cfg, brightness_percent=100)), None)
+    check("restore: untouched settings go back",
+          plan_restore({"idle-delay": 30, "enable-animations": False, "brightness": 42},
+                       {"idle-delay": 300, "enable-animations": True, "brightness": 60},
+                       {"idle-delay": 30, "enable-animations": False, "brightness": 42}),
+          {"idle-delay": 300, "enable-animations": True, "brightness": 60})
+    check("restore: a setting the owner changed is kept",
+          plan_restore({"idle-delay": 120, "enable-animations": False, "brightness": 80},
+                       {"idle-delay": 300, "enable-animations": True, "brightness": 60},
+                       {"idle-delay": 30, "enable-animations": False, "brightness": 42}),
+          {"enable-animations": True})
+
+    failed = 0
+    for name, ok, got, want in checks:
+        print(("ok   " if ok else "FAIL ") + name)
+        if not ok:
+            failed += 1
+            print(f"       got {got}\n       want {want}")
+    print(f"\n{len(checks) - failed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+# --- The running program ---
+
+
+class Helper:
+    def __init__(self):
+        import gi
+
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+
+        self.Gio, self.GLib = Gio, GLib
+        self.cfg = load_config()
+        self.system = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        self.session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.ppd = Gio.DBusProxy.new_sync(self.system, Gio.DBusProxyFlags.NONE, None,
+                                          PPD_NAME, PPD_PATH, PPD_IFACE, None)
+        self.battery = Gio.DBusProxy.new_sync(self.system, Gio.DBusProxyFlags.NONE, None,
+                                              UPOWER_NAME, BATTERY_PATH, BATTERY_IFACE, None)
+        self.settings = {
+            "idle-delay": (Gio.Settings.new("org.gnome.desktop.session"), "uint"),
+            "enable-animations": (Gio.Settings.new("org.gnome.desktop.interface"), "boolean"),
+        }
+        self.mem = {}
+        self.applied = None  # whether the session settings are in their Low Power state
+        self.pending_brightness = None  # "dim" or "restore", waiting for the screen to be in use
+        self.brightness_timer = 0
+        self.notification = 0
+
+    # -- reading the world
+
+    def lpm_on(self):
+        value = self.ppd.get_cached_property("ActiveProfile")
+        return value is not None and value.get_string() == "power-saver"
+
+    def battery_now(self):
+        percent = self.battery.get_cached_property("Percentage")
+        state = self.battery.get_cached_property("State")
+        present = self.battery.get_cached_property("IsPresent")
+        if percent is None or state is None or (present is not None and not present.get_boolean()):
+            return None, None
+        return int(percent.get_double()), state.get_uint32()
+
+    def get_setting(self, key):
+        settings, kind = self.settings[key]
+        return settings.get_uint(key) if kind == "uint" else settings.get_boolean(key)
+
+    def set_setting(self, key, value):
+        settings, kind = self.settings[key]
+        if kind == "uint":
+            settings.set_uint(key, value)
+        else:
+            settings.set_boolean(key, value)
+
+    def _session_call(self, name, path, iface, method, args, reply):
+        return self.session.call_sync(name, path, iface, method, args,
+                                      self.GLib.VariantType.new(reply) if reply else None,
+                                      self.Gio.DBusCallFlags.NONE, 2000, None)
+
+    def get_brightness(self):
+        """Screen brightness in percent, or None if there is no answer."""
+        try:
+            reply = self._session_call(
+                "org.gnome.SettingsDaemon.Power", "/org/gnome/SettingsDaemon/Power",
+                "org.freedesktop.DBus.Properties", "Get",
+                self.GLib.Variant("(ss)", ("org.gnome.SettingsDaemon.Power.Screen", "Brightness")), "(v)")
+        except self.GLib.Error:
+            return None
+        value = reply.unpack()[0]
+        return value if isinstance(value, int) and value >= 0 else None
+
+    def set_brightness(self, percent):
+        try:
+            self._session_call(
+                "org.gnome.SettingsDaemon.Power", "/org/gnome/SettingsDaemon/Power",
+                "org.freedesktop.DBus.Properties", "Set",
+                self.GLib.Variant("(ssv)", ("org.gnome.SettingsDaemon.Power.Screen", "Brightness",
+                                            self.GLib.Variant("i", int(percent)))), None)
+            return True
+        except self.GLib.Error as err:
+            print(f"low-power: could not set brightness: {err.message}", file=sys.stderr)
+            return False
+
+    def in_use(self):
+        try:
+            reply = self._session_call("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                                       "org.gnome.Mutter.IdleMonitor", "GetIdletime", None, "(t)")
+        except self.GLib.Error:
+            return False
+        return reply.unpack()[0] < IN_USE_MS
+
+    # -- state kept across restarts
+
+    def load_state(self):
+        try:
+            with open(STATE) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def save_state(self, state):
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        tmp = STATE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, STATE)
+
+    def clear_state(self):
+        try:
+            os.unlink(STATE)
+        except OSError:
+            pass
+
+    # -- the session half of the mode
+
+    def enter(self):
+        state = self.load_state()
+        # No record, or only the record of a brightness still waiting to be
+        # put back: the settings are the owner's own, so change them now.
+        if state is None or state.get("restoring"):
+            state = state or {"saved": {}, "set": {}}
+            state.pop("restoring", None)
+            current = {key: self.get_setting(key) for key in self.settings}
+            want = plan_apply(current, self.cfg)
+            state["saved"].update({key: current[key] for key in want})
+            state["set"].update(want)
+            self.save_state(state)
+            for key, value in want.items():
+                self.set_setting(key, value)
+            print(f"low-power: on; changed {want or 'nothing'}", flush=True)
+        # A brightness on record is still the dimmed one: nothing to do
+        self.queue_brightness(None if "brightness" in state["set"] else "dim")
+        self.applied = True
+
+    def leave(self):
+        state = self.load_state()
+        if state is not None and not state.get("restoring"):
+            current = {key: self.get_setting(key) for key in self.settings}
+            back = plan_restore(current, state["saved"],
+                                {k: v for k, v in state["set"].items() if k != "brightness"})
+            for key, value in back.items():
+                self.set_setting(key, value)
+            print(f"low-power: off; put back {back or 'nothing'}", flush=True)
+            if "brightness" in state["set"]:
+                # Brightness waits until the screen is in use; keep only that
+                state = {"saved": {"brightness": state["saved"]["brightness"]},
+                         "set": {"brightness": state["set"]["brightness"]}, "restoring": True}
+                self.save_state(state)
+            else:
+                state = None
+                self.clear_state()
+        self.queue_brightness("restore" if state is not None else None)
+        self.applied = False
+
+    def queue_brightness(self, what):
+        self.pending_brightness = what
+        if what is None:
+            return
+        if not self.do_brightness() and not self.brightness_timer:
+            self.brightness_timer = self.GLib.timeout_add_seconds(2, self.brightness_tick)
+
+    def brightness_tick(self):
+        if self.pending_brightness is None or self.do_brightness():
+            self.brightness_timer = 0
+            return False
+        return True
+
+    def do_brightness(self):
+        """Carry out the pending brightness change. False means try again later."""
+        what = self.pending_brightness
+        if what is None:
+            return True
+        if not self.in_use():
+            return False
+        now = self.get_brightness()
+        if now is None:
+            return False
+        state = self.load_state() or {"saved": {}, "set": {}}
+        if what == "dim":
+            new = dimmed(now, self.cfg)
+            if new is not None and self.set_brightness(new):
+                state["saved"]["brightness"] = now
+                state["set"]["brightness"] = new
+                self.save_state(state)
+                print(f"low-power: brightness {now}% -> {new}%", flush=True)
+        else:
+            was = state["set"].get("brightness")
+            # One step of tolerance: the backlight rounds percentages
+            if was is not None and abs(now - was) <= 1:
+                self.set_brightness(state["saved"]["brightness"])
+                print(f"low-power: brightness back to {state['saved']['brightness']}%", flush=True)
+            self.clear_state()
+        self.pending_brightness = None
+        return True
+
+    # -- the mode itself
+
+    def set_mode(self, on):
+        profile = "power-saver" if on else "balanced"
+        try:
+            self.system.call_sync(
+                PPD_NAME, PPD_PATH, "org.freedesktop.DBus.Properties", "Set",
+                self.GLib.Variant("(ssv)", (PPD_IFACE, "ActiveProfile", self.GLib.Variant("s", profile))),
+                None, self.Gio.DBusCallFlags.NONE, 5000, None)
+            # The change signal arrives later; until then a battery update
+            # would still see the old profile and undo the session settings.
+            self.ppd.set_cached_property("ActiveProfile", self.GLib.Variant("s", profile))
+            return True
+        except self.GLib.Error as err:
+            print(f"low-power: could not switch to {profile}: {err.message}", file=sys.stderr, flush=True)
+            return False
+
+    def notify(self, summary, body, actions=()):
+        flat = []
+        for key, label in actions:
+            flat += [key, label]
+        try:
+            reply = self._session_call(
+                "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications", "Notify",
+                self.GLib.Variant("(susssasa{sv}i)", ("Low Power Mode", self.notification,
+                                                      "power-profile-power-saver-symbolic",
+                                                      summary, body, flat, {}, -1)), "(u)")
+            self.notification = reply.unpack()[0]
+        except self.GLib.Error as err:
+            print(f"low-power: no notification: {err.message}", file=sys.stderr)
+
+    def on_action(self, _conn, _sender, _path, _iface, _signal, params):
+        ident, key = params.unpack()
+        if ident == self.notification and key == "turn-off":
+            self.set_mode(False)
+
+    def update(self, *_args):
+        percent, state = self.battery_now()
+        on = self.lpm_on()
+        if percent is not None:
+            action, self.mem = decide(self.mem, percent, state, on, self.cfg)
+            if action == "on" and self.set_mode(True):
+                self.notify("Low Power Mode on",
+                            f"Battery at {percent}%. It turns off when the battery reaches "
+                            f"{self.cfg['off_at']}%.", [("turn-off", "Turn Off")])
+                on = True
+            elif action == "off" and self.set_mode(False):
+                self.notify("Low Power Mode off", f"Battery charged to {percent}%.")
+                on = False
+        if on and self.applied is not True:
+            self.enter()
+        elif not on and self.applied is not False:
+            self.leave()
+
+    def run(self):
+        self.session.signal_subscribe(
+            None, "org.freedesktop.Notifications", "ActionInvoked", "/org/freedesktop/Notifications",
+            None, self.Gio.DBusSignalFlags.NONE, self.on_action)
+        self.ppd.connect("g-properties-changed", self.update)
+        self.battery.connect("g-properties-changed", self.update)
+        self.update()
+        self.GLib.MainLoop().run()
+
+    def status(self):
+        percent, state = self.battery_now()
+        names = {CHARGING: "charging", DISCHARGING: "discharging", FULL: "full", PENDING_CHARGE: "pending charge"}
+        print(f"mode:        {'on' if self.lpm_on() else 'off'}")
+        print(f"battery:     {percent}% {names.get(state, state)}")
+        print(f"settings:    " + ", ".join(f"{k}={self.get_setting(k)}" for k in self.settings))
+        print(f"brightness:  {self.get_brightness()}  screen in use: {self.in_use()}")
+        print(f"saved state: {self.load_state()}")
+        print(f"config:      {self.cfg}")
+
+
+def main():
+    if "--selftest" in sys.argv:
+        return selftest()
+    helper = Helper()
+    if "--status" in sys.argv:
+        helper.status()
+        return 0
+    helper.run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

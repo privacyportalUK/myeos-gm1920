@@ -1,0 +1,6 @@
+#!/bin/sh
+conf=/etc/tuned/ppd.conf
+if [ -f "$conf" ]; then
+	sed -i 's/^power-saver=myeos-low-power$/power-saver=powersave/' "$conf"
+fi
+exit 0
