@@ -93,9 +93,9 @@ the shell stops within half a minute of starting, the trial switches itself
 off, so a broken launcher cannot keep anyone out. Remove it once a shell
 package with the new launcher is installed: the file would hide later changes.
 
-On 29 November the phone was set to try it. It has not been seen on the
-phone's screen yet: the session running at the time keeps the old launcher
-until the next login.
+On 29 November the phone was set to try it and its session was logged out
+and in again; the shell's log shows it loading the file, with no errors. The
+owner has not yet said how it looks and feels on the screen.
 
 ## Found on the way
 

@@ -77,7 +77,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Auto-rotation | - | Y (accelerometer axes corrected with a mount matrix; both landscape sides, never upside down; Auto Rotate toggle in quick settings) |
 | Boot screen | - | P (no kernel log; bootloader logo, then the MyeOS animation; not yet confirmed by eye) |
 | Display refresh | - | 90 Hz (89.8 frames/s measured; `panel_oneplus_guacamole.refresh=60` selects 60 Hz) |
-| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; each name is a full-width row, hold one to pin or unpin (`app-launcher-style`). Redesigned on 29 November, checked off-screen, not yet seen on the phone: see `docs/LAUNCHER.md` |
+| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; each name is a full-width row, hold one to pin or unpin (`app-launcher-style`). Redesigned on 29 November, checked off-screen and running on the phone as a trial, not yet confirmed by the owner: see `docs/LAUNCHER.md` |
 | GPU stability | - | Y (kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks, so GPU addresses are now 64K-aligned; before it, translation faults and GPU resets lost textures) |
 | Low Power Mode | - | Y (the Power Saver switch slows the big cores and the GPU, dims the screen and locks after 30 s; on by itself at 20 % battery and off at 80 %; see `docs/POWER.md`. Switching by itself has not been seen on a real discharge yet) |
 
