@@ -97,7 +97,7 @@ Notes for debugging:
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 - While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (the SDX50M is not booted; there is no esoc/MHI support).
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (the SDX50M is not powered or booted; what that takes is in `docs/5G.md`).
 
 ### Charging
 
@@ -124,6 +124,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
 - `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.
+- `docs/5G.md`: how the 5G modem is wired, what mainline lacks for it, and the order of work.
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
