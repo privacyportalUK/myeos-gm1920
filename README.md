@@ -60,7 +60,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Touch | Y | Y |
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
-| Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off on 26 November; see "Modem" below for what it needs. On 29 November, roaming, only DNS answers arrived and the loss was before the phone: `docs/5G.md`, stage 5, second step) |
+| Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off on 26 November; see "Modem" below for what it needs. On 29 November, roaming, the network kept the SIM off the internet: `docs/5G.md`, stage 5, second step) |
 | SMS | N | Y (confirmed by the owner) |
 | Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |

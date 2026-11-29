@@ -25,7 +25,7 @@ depend on them say so.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
 | SIM, LTE registration | One slot on UIM1; see README "Modem" | Confirmed by the owner (signal bars) |
-| Mobile data | LTE connects. Ping, DNS and HTTPS worked with Wi-Fi off on 26 November. On 29 November, roaming on Vodafone Spain, only DNS answers arrive: the modem's own counters show the other replies never reach it, so the loss is before the phone (`docs/5G.md`, stage 5, second step). Not explained | Checked from the system |
+| Mobile data | LTE connects. Ping, DNS and HTTPS worked with Wi-Fi off on 26 November. On 29 November, roaming on Vodafone Spain, the operator's own servers answer and nothing on the internet does: the network keeps the SIM off the internet while it roams (`docs/5G.md`, stage 5, second step). To be checked again on the home network | Checked from the system |
 | Calls | Voice call both ways | Confirmed by the owner |
 | SMS | Sent and received | Confirmed by the owner |
 | Battery and charging | bq27411 gauge; 4.35 V float, 1.95 A, with the `qcom_smbx` fix. About 1.9 A from a wall charger; a computer's 500 mA port does not keep up with the phone in use | Checked from the charger registers; charge rate read from the gauge |
@@ -93,5 +93,5 @@ depend on them say so.
 2. Camera: low light, telephoto focus and full-resolution photos; then the ultra-wide and front cameras, the pop-up motor and video.
 3. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
 4. Reinstall with disk encryption, then arm and test the security features for real.
-5. 5G: see traffic cross the link between the two modems. Needs a cell that offers 5G to this SIM: try the SIM in another 5G phone at the same spot, or another SIM here. Then then what happens when either modem sleeps or restarts, then making it part of the system: device tree (the microcontroller's IOMMU stream, stream `0x1e7f` and a memory region for the 5G modem), the proxy and the MHI entry as kernel patches, power-on and firmware loading without the scripts. Also the decision on writing the 5G modem's storage sync to its partitions, and why mobile data carries no internet traffic at present.
+5. 5G (paused on 29 November until the phone is back on its home network): see traffic cross the link between the two modems. Needs a cell that offers 5G to this SIM: try the SIM in another 5G phone at the same spot, or another SIM here. Then then what happens when either modem sleeps or restarts, then making it part of the system: device tree (the microcontroller's IOMMU stream, stream `0x1e7f` and a memory region for the 5G modem), the proxy and the MHI entry as kernel patches, power-on and firmware loading without the scripts. Also the decision on writing the 5G modem's storage sync to its partitions, and why mobile data carries no internet traffic at present.
 6. Re-enable and retest suspend.

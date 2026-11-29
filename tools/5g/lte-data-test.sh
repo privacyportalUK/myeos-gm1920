@@ -14,6 +14,9 @@
 #     the network did not deliver them (plan, roaming, access point);
 #   - replies the modem counted that the phone did not get were lost between
 #     the two, which is the IPA and its driver.
+#   - the operator's own DNS server answering, alone and in one long
+#     conversation and over TCP, while nothing outside the operator's network
+#     does, is the network keeping this SIM off the internet.
 #
 # The modem's counters are refreshed every 30 seconds, so this waits 40
 # before the second reading. Run as root on the phone. Used on its own and
@@ -48,21 +51,59 @@ if [ -n "$DNS" ]; then
 	python3 - "$DEV" "$DNS" "$N" <<'PYEOF'
 import os, socket, struct, sys
 dev, server, count = sys.argv[1], sys.argv[2], int(sys.argv[3])
-ok = 0
-for i in range(count):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+def question(ident):
+    return ident + struct.pack(">HHHHH", 0x0100, 1, 0, 0, 0) + b"\x07example\x03com\x00" + struct.pack(">HH", 1, 1)
+
+def sock(kind):
+    s = socket.socket(socket.AF_INET, kind)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, dev.encode())
     s.settimeout(2)
+    return s
+
+def ask(s, to):
     ident = os.urandom(2)
-    q = ident + struct.pack(">HHHHH", 0x0100, 1, 0, 0, 0) + b"\x07example\x03com\x00" + struct.pack(">HH", 1, 1)
     try:
-        s.sendto(q, (server, 53))
-        if s.recv(2048)[:2] == ident:
-            ok += 1
+        s.sendto(question(ident), (to, 53))
+        return s.recv(2048)[:2] == ident
     except OSError:
-        pass
+        return False
+
+# each question a conversation of its own: one packet out, one back
+ok = 0
+for i in range(count):
+    s = sock(socket.SOCK_DGRAM)
+    ok += ask(s, server)
     s.close()
 print("DNS questions answered:   %d of %d" % (ok, count))
+
+# all in one conversation: the same addresses and ports every time
+s = sock(socket.SOCK_DGRAM)
+print("  in one conversation:    %d of %d" % (sum(ask(s, server) for i in range(count)), count))
+s.close()
+
+# a TCP connection to the same server: several packets each way
+t = sock(socket.SOCK_STREAM)
+t.settimeout(5)
+try:
+    t.connect((server, 53))
+    ident = os.urandom(2)
+    m = question(ident)
+    t.sendall(struct.pack(">H", len(m)) + m)
+    back = b""
+    while len(back) < 4:
+        piece = t.recv(4096)
+        if not piece:
+            break
+        back += piece
+    print("  over TCP:               %s" % ("answered" if back[2:4] == ident else "no answer"))
+except OSError as e:
+    print("  over TCP:               failed (%s)" % e)
+t.close()
+
+# the same question to a server that is not the operator's
+s = sock(socket.SOCK_DGRAM)
+print("DNS questions to 1.1.1.1: %d of %d answered" % (sum(ask(s, "1.1.1.1") for i in range(5)), 5))
 PYEOF
 fi
 got=$(ping -c "$N" -i 0.3 -W 2 -I "$DEV" 1.1.1.1 2>&1 | sed -n 's/.* \([0-9]*\) packets received.*/\1/p')
