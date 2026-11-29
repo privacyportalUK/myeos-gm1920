@@ -67,7 +67,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix; a flat battery is held in early boot until it has charged to 5 %; see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
 | Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
-| Audio | untested | P (speaker, earpiece and both microphones work for apps, measured by recording one with the other; calls work. The speaker is confirmed by the owner by ear, the rest has not been listened to. Headset audio over USB-C is not done. Earpiece and second microphone need kernel patches not yet in this repository) |
+| Audio | untested | P (speaker, earpiece and both microphones work for apps, measured by recording one with the other and confirmed by the owner by ear; calls work. Headset audio over USB-C is not done. Earpiece and second microphone need kernel patches not yet in this repository) |
 | Bluetooth | untested | P (controller up, scanning finds devices; pairing and audio untested) |
 | Camera | untested | P (main and telephoto back cameras at up to 2048x1536 and 30 frames/s, autofocus on the main one, with the MyeOS Camera app: see `docs/CAMERA-APP.md`. Dark in low light, no focus on the telephoto; ultra-wide, front camera, pop-up motor and video not started. The camera drivers are kernel patches not yet in this repository) |
 | XWayland | untested | Y (starts on demand; a GTK app run with the X11 backend gets an X11 window managed by the shell) |

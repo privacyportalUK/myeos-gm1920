@@ -42,7 +42,7 @@ depend on them say so.
 | XWayland | Starts on demand; an app run with the X11 backend gets an X11 window | Checked with `xprop` and a screenshot |
 | Speaker | Plays. It was silent for apps before kernel patch 0041: the amplifiers lost their "configured" flag at every power-down and the driver set it only once | Measured: a tone played on the speaker and recorded by the phone's microphone, amplitude 0.5 before, 7800 after; and confirmed by the owner by ear |
 | Microphone | The bottom microphone records for apps (kernel patch 0040 clocks the codec for capture; the device package adds a "Mic" input) | Measured: recording level rises from about 60 to about 1250 while the vibration motor runs |
-| Earpiece and second microphone | Four sound profiles: speaker or earpiece, each with the bottom or the top microphone. Needs kernel patches 0042 and 0043, not in this repository yet | The four profiles are present on the phone. Levels were measured on 27 November by playing a tone and recording it: speakers 7,900 at the bottom microphone and 7,200 at the top, earpiece 700 and 4,100. Not confirmed by ear |
+| Earpiece and second microphone | Four sound profiles: speaker or earpiece, each with the bottom or the top microphone. Needs kernel patches 0042 and 0043, not in this repository yet | The four profiles are present on the phone. Levels were measured on 27 November by playing a tone and recording it: speakers 7,900 at the bottom microphone and 7,200 at the top, earpiece 700 and 4,100. The earpiece and both microphones are confirmed by the owner by ear (29 November) |
 | Back cameras | Main (IMX586) and telephoto (S5K3M5) through libcamera's software pipeline: each size tried, up to 2048x1536, at 30 frames a second. Focus motor on the main camera. Needs kernel patches 0044 to 0051, not in this repository yet | Frame rates measured through PipeWire; photos looked at |
 | Camera app | MyeOS Camera: upright viewfinder at 1600x1200, contrast autofocus with tap to focus, pinch zoom, both lenses, photos saved the right way up however the phone is held. See `docs/CAMERA-APP.md` | Gestures confirmed by the owner. Autofocus by its sharpness scores (5.5, 16.4 at the peak, 4.7 across the lens travel) and by reading detail in a photo |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
@@ -63,7 +63,7 @@ depend on them say so.
 
 | Area | What is known |
 |---|---|
-| Earpiece and microphones by ear | Measured, not listened to. In-call audio has not been tested again since the earpiece work |
+| In-call audio | Not tested again since the earpiece work |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC | Untested |
 | Full disk encryption | Untested. Auto-reboot and the duress credential only do their real job with it; it needs a reinstall |
