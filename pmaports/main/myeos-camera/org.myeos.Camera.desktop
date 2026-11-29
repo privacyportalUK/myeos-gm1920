@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MyeOS Camera
+Comment=Take photos with autofocus, zoom and lens switching
+Exec=myeos-camera
+Icon=camera-photo-symbolic
+Terminal=false
+Categories=Graphics;Photography;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

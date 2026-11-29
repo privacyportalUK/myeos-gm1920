@@ -1,0 +1,48 @@
+# MyeOS Camera: a single-file GTK 4 camera app with its own contrast
+# autofocus, for a phone whose camera stack (libcamera's software pipeline)
+# has none. See docs/CAMERA-APP.md in the repository root.
+#
+# Not yet built as a package: the program was installed on the phone by hand
+# as /usr/bin/myeos-camera and tested there (29 November 2026).
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-camera
+pkgver=1
+pkgrel=0
+pkgdesc="MyeOS camera app: viewfinder, autofocus, lens switching, zoom, photos"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="noarch"
+license="MIT"
+# gst-plugins-rs-gtk4: the video sink that draws into the window.
+# gst-plugin-pipewire, pipewire-spa-libcamera: where the cameras come from.
+# wireplumber: wpctl, used to see whether another app holds the camera.
+# iio-sensor-proxy: which way up the phone is held, for the saved photo.
+depends="
+	gst-plugin-pipewire
+	gst-plugins-base
+	gst-plugins-good
+	gst-plugins-rs-gtk4
+	gtk4.0
+	iio-sensor-proxy
+	libadwaita
+	pipewire-spa-libcamera
+	py3-gobject3
+	py3-numpy
+	python3
+	wireplumber
+"
+options="!check" # tested on the phone; see docs/CAMERA-APP.md
+source="
+	myeos-camera.py
+	org.myeos.Camera.desktop
+"
+
+package() {
+	install -Dm755 "$srcdir"/myeos-camera.py "$pkgdir"/usr/bin/myeos-camera
+	install -Dm644 "$srcdir"/org.myeos.Camera.desktop \
+		-t "$pkgdir"/usr/share/applications
+}
+
+sha512sums="
+0d1e7192a60adca7d10ffa88e5b6c1e82413f60a19772058b5214f5bc20406adbdcb1445e59eadfbff0dc227f750d4da816b37af141217721c0f70800fb29959  myeos-camera.py
+52a5cc73f79dcbeb9c0aff32da8351da563045aadd0ebd82d5aa1f3c4a73f8283b0a1280ff3eec4346f8d93242d9c2102ea9f16003865115caa4ce7bf2f65a16  org.myeos.Camera.desktop
+"
