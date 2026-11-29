@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Sun, 29 Nov 2026 18:00:00 +0000
+Subject: [PATCH 2/2] net: ipa: Add a test attribute for microcontroller commands
+
+An attribute to try microcontroller commands by hand. For experiments
+only, not for the final driver.
+
+---
+ drivers/net/ipa/ipa_sysfs.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+), 0 deletions(-)
+
+diff --git a/drivers/net/ipa/ipa_sysfs.c b/drivers/net/ipa/ipa_sysfs.c
+--- a/drivers/net/ipa/ipa_sysfs.c
++++ b/drivers/net/ipa/ipa_sysfs.c
+@@ -8,6 +8,7 @@
+ 
+ #include "ipa.h"
+ #include "ipa_sysfs.h"
++#include "ipa_uc.h"
+ #include "ipa_version.h"
+ 
+ static const char *ipa_version_string(struct ipa *ipa)
+@@ -58,8 +59,42 @@
+ 
+ static DEVICE_ATTR_RO(version);
+ 
++/* For trying microcontroller commands by hand; not for the final driver.
++ *   echo no-op > uc_test
++ *   echo "remote <register, hex> <mailbox>" > uc_test
++ * The result goes to the kernel log.  The write fails with EIO if the
++ * microcontroller answered with a status other than success.
++ */
++static ssize_t uc_test_store(struct device *dev, struct device_attribute *attr,
++			     const char *buf, size_t count)
++{
++	struct ipa *ipa = dev_get_drvdata(dev);
++	u32 addr;
++	u32 mbox;
++	int ret;
++
++	if (sysfs_streq(buf, "no-op")) {
++		ret = ipa_uc_no_op(ipa);
++		dev_info(dev, "microcontroller no-op: %d\n", ret);
++	} else if (sscanf(buf, "remote %x %u", &addr, &mbox) == 2) {
++		ret = ipa_uc_remote_ipa_info(ipa, addr, mbox);
++		dev_info(dev, "microcontroller remote 0x%08x mailbox %u: %d\n",
++			 addr, mbox, ret);
++	} else {
++		return -EINVAL;
++	}
++
++	if (ret < 0)
++		return ret;
++
++	return ret ? -EIO : count;
++}
++
++static DEVICE_ATTR_WO(uc_test);
++
+ static struct attribute *ipa_attrs[] = {
+ 	&dev_attr_version.attr,
++	&dev_attr_uc_test.attr,
+ 	NULL
+ };
+ 
+-- 
+2.43.0
+
