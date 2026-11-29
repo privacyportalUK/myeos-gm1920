@@ -97,7 +97,7 @@ Notes for debugging:
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 - While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (the SDX50M is not powered or booted; what that takes is in `docs/5G.md`).
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (the SDX50M can be powered and seen on PCIe from a test image, but nothing loads its firmware; what that takes is in `docs/5G.md`).
 
 ### Charging
 
@@ -128,6 +128,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
+- `tools/5g/`: what stage 1 of `docs/5G.md` was done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, and readers for its pins and boot registers.
 - `tools/camera/`: camera checks that run on the phone (what each camera offers, frame rates, a frame grab) and a touch simulator for testing apps without a finger.
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
 
