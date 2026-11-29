@@ -1,0 +1,48 @@
+js globalThis.T = { dev: imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.TOUCHSCREEN_DEVICE), row(n) { return [...$L._rows.values()].find(r => r.app.get_name() === n); }, down(x, y) { this.dev.notify_touch_down(GLib.get_monotonic_time(), 0, x, y); }, move(x, y) { this.dev.notify_touch_motion(GLib.get_monotonic_time(), 0, x, y); }, up() { this.dev.notify_touch_up(GLib.get_monotonic_time(), 0); }, right(r) { const [x, y] = r.get_transformed_position(); return [x + r.width - 16, y + r.height / 2]; }, state(r) { return [Math.round(r.scale_x * 100) / 100, r.opacity, r._status.visible ? r._status.text : '', r._name.opacity]; } }
+print $L._box.get_children().slice(0, 8).map(c => Math.round(c.height))
+# 1. drag up by 200px with the finger on a row, then let go: the list scrolls and nothing opens
+js T.down(192, 740)
+sleep 0.05
+js T.move(192, 720)
+sleep 0.03
+js T.move(192, 680)
+sleep 0.03
+js T.move(192, 620)
+sleep 0.03
+js T.move(192, 560)
+sleep 0.03
+js T.move(192, 540)
+sleep 0.2
+print ['after drag, finger down', Math.round($L._scrollView.vadjustment.value)]
+js T.up()
+sleep 1.2
+print ['after release', Math.round($L._scrollView.vadjustment.value), 'pending', !!$L._pending, 'overview', Main.overview.visible]
+# 2. hold Maps at the far right of its row: it gets pinned, it does not open
+js $L._scrollView.vadjustment.value = 600
+sleep 0.3
+print ['Maps row at', T.right(T.row('Maps')).map(Math.round), 'pinned', global.settings.get_strv('favorite-apps').length]
+js T.down(...T.right(T.row('Maps')))
+sleep 0.15
+print ['pressed 150 ms', T.state(T.row('Maps'))]
+sleep 0.9
+print ['held 1 s: pinned', global.settings.get_strv('favorite-apps').length, 'Maps row at', T.right(T.row('Maps')).map(Math.round), T.state(T.row('Maps'))]
+js T.up()
+sleep 0.4
+print ['after release', T.state(T.row('Maps')), 'pending', !!$L._pending, 'overview', Main.overview.visible]
+shot touch-pinned
+sleep 2.0
+print ['2.4 s later', T.state(T.row('Maps'))]
+# 3. tap Calculator at the far right of its row, where there is no text
+js $L._scrollView.vadjustment.value = 240
+sleep 0.3
+print ['Calculator row at', T.right(T.row('Calculator')).map(Math.round)]
+js T.down(...T.right(T.row('Calculator')))
+sleep 0.12
+print ['pressed 120 ms', T.state(T.row('Calculator'))]
+js T.up()
+sleep 0.25
+print ['250 ms after release', T.state(T.row('Calculator')), 'pending', !!$L._pending, T.row('Calculator').accessible_name]
+shot touch-opening
+sleep 4.5
+print ['5 s later: overview', Main.overview.visible, 'windows', global.get_window_actors().map(a => a.meta_window.get_title())]
+shot touch-opened

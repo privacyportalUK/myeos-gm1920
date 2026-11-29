@@ -1,0 +1,17 @@
+js { const r = [...$L._rows.values()].find(r => r.app.get_name().startsWith('Maps and')); $L.scrollTo(r); }
+sleep 0.6
+print (() => { const r = [...$L._rows.values()].find(r => r.app.get_name().startsWith('Maps and')); return [r.width, r.height, Math.round(r._name.width), r._name.clutter_text.get_layout().is_ellipsized()]; })()
+shot long-name
+js [...$L._rows.values()].find(r => r.app.get_name().startsWith('Maps and')).setStatus('Opening…', true)
+shot long-name-opening
+js [...$L._rows.values()].find(r => r.app.get_name().startsWith('Maps and')).setStatus()
+js global.settings.set_strv('favorite-apps', ['org.myeos.LongName.desktop', 'org.gnome.Calls.desktop'])
+sleep 0.6
+js $L._scrollView.vadjustment.value = 0
+shot long-name-pinned
+js global.settings.reset('favorite-apps')
+js new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).set_double('text-scaling-factor', 1.5)
+sleep 1.2
+js $L._scrollView.vadjustment.value = 0
+print $L._box.get_children().slice(0, 8).map(c => Math.round(c.height))
+shot large-text

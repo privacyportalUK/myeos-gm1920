@@ -5,6 +5,13 @@ Add a launcher that lists applications by name only: the pinned ones in a
 short list, then all of them alphabetically. Tapping a name starts the
 application, holding it pins or unpins it. The new org.gnome.shell key
 app-launcher-style ('grid' or 'text') chooses between it and the icon grid.
+
+Each name is a row as wide as the list and at least 48px tall. A row shrinks
+a little while pressed, says "Opening…" while its application starts and
+"Pinned" or "Unpinned" after being held, and is highlighted when a keyboard
+is on it. The list fades out at an edge it continues past. Its text is
+white whatever the shell's theme: it is drawn on the overview's dark
+background, where the light theme's dark text cannot be read.
 ---
 diff --git a/data/org.gnome.shell.gschema.xml.in b/data/org.gnome.shell.gschema.xml.in
 index 2002b6b..30cd728 100644
@@ -68,17 +75,21 @@ index 2144145..f4500c1 100644
          wallpaper.add_constraint(new Layout.MonitorConstraint({primary: true}));
 diff --git a/js/ui/textLauncher.js b/js/ui/textLauncher.js
 new file mode 100755
-index 0000000..0bd30b0
+index 0000000..ca125cd
 --- /dev/null
 +++ b/js/ui/textLauncher.js
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,550 @@
++import Atk from 'gi://Atk';
 +import Clutter from 'gi://Clutter';
 +import Gio from 'gi://Gio';
 +import GLib from 'gi://GLib';
 +import GObject from 'gi://GObject';
++import Graphene from 'gi://Graphene';
++import Pango from 'gi://Pango';
 +import Shell from 'gi://Shell';
 +import St from 'gi://St';
 +
++import {ensureActorVisibleInScrollView} from '../misc/animationUtils.js';
 +import * as Haptics from '../misc/haptics.js';
 +import * as Main from './main.js';
 +
@@ -106,27 +117,78 @@ index 0000000..0bd30b0
 +// Desktop entries registered by the Android container (Waydroid)
 +const ANDROID_CATEGORY = 'X-WayDroid-App';
 +
-+const PINNED_STYLE = 'font-size: 1.9em; font-weight: 500; padding: 9px 0;';
-+const APP_STYLE = 'font-size: 1.35em; font-weight: 400; padding: 9px 0;';
-+const HEADING_STYLE =
-+    'font-size: 0.85em; font-weight: 700; ' +
-+    'padding: 26px 0 8px 0; color: rgba(255, 255, 255, 0.45);';
++// A pressed name shrinks and dims a little, and comes back on release
++const PRESS_SCALE = 0.96;
++const PRESS_OPACITY = 190;
++const PRESS_MS = 100;
++const RELEASE_MS = 160;
 +
-+const AppLabel = GObject.registerClass(
-+class AppLabel extends St.Button {
++// How long "Pinned" or "Unpinned" stays next to a name
++const NOTICE_MS = 1800;
++
++// Every name is a row as wide as the list and at least 48px tall (52px for
++// a pinned one), so it is easy to hit; larger text makes the rows taller.
++// The list's padding and the row's add up to the 40px margin.
++const LIST_STYLE = 'padding: 12px 24px 40px 24px;';
++// The list is drawn on the overview's dark background whatever the shell's
++// theme is, so it brings its own text colour: the light theme's is dark
++const ROW_STYLE = 'padding: 8px 16px; border-radius: 12px; color: #ffffff;';
++const PINNED_STYLE = `font-size: 1.9em; font-weight: 500; min-height: 36px; ${ROW_STYLE}`;
++const APP_STYLE = `font-size: 1.35em; font-weight: 400; min-height: 32px; ${ROW_STYLE}`;
++// Shown on the name a keyboard is on
++const FOCUS_STYLE = 'background-color: rgba(255, 255, 255, 0.14);';
++
++// Secondary text. Light enough to read on the wallpaper's bright areas too.
++const MUTED = 'color: rgba(255, 255, 255, 0.72);';
++const HEADING_STYLE =
++    `font-size: 0.95em; font-weight: 600; padding: 28px 16px 8px 16px; ${MUTED}`;
++const HINT_STYLE = `font-size: 0.95em; padding: 8px 16px 0 16px; ${MUTED}`;
++const FOOTER_STYLE = `font-size: 0.95em; padding: 28px 16px 0 16px; ${MUTED}`;
++// Next to a name, in the name's row: sized back down to the list's own text
++const PINNED_STATUS_STYLE =
++    `font-size: 0.5em; font-weight: 400; padding-left: 12px; ${MUTED}`;
++const APP_STATUS_STYLE =
++    `font-size: 0.7em; font-weight: 400; padding-left: 12px; ${MUTED}`;
++
++// The list fades out at an edge it continues past
++const SCROLL_STYLE = '-st-vfade-offset: 48px;';
++
++const AppRow = GObject.registerClass(
++class AppRow extends St.Button {
 +    _init(app, pinned, launcher) {
++        const name = app.get_name();
++        const style = pinned ? PINNED_STYLE : APP_STYLE;
++
 +        super._init({
-+            label: app.get_name(),
-+            style: pinned ? PINNED_STYLE : APP_STYLE,
-+            x_align: Clutter.ActorAlign.START,
++            style,
 +            x_expand: true,
 +            can_focus: true,
-+            accessible_name: app.get_name(),
++            accessible_name: name,
++            pivot_point: new Graphene.Point({x: 0, y: 0.5}),
 +        });
 +
 +        this._app = app;
++        this._appName = name;
 +        this._launcher = launcher;
 +        this._held = false;
++        this.pinned = pinned;
++
++        // A name too long for the row ends in an ellipsis
++        this._name = new St.Label({
++            text: name,
++            x_expand: true,
++            y_align: Clutter.ActorAlign.CENTER,
++        });
++        this._status = new St.Label({
++            style: pinned ? PINNED_STATUS_STYLE : APP_STATUS_STYLE,
++            y_align: Clutter.ActorAlign.CENTER,
++            visible: false,
++        });
++
++        const box = new St.BoxLayout({x_expand: true});
++        box.add_child(this._name);
++        box.add_child(this._status);
++        this.set_child(box);
 +
 +        this.connect('clicked', () => {
 +            // The click that ends a hold must not also start the app
@@ -142,15 +204,53 @@ index 0000000..0bd30b0
 +        hold.connect('recognize', () => {
 +            this._held = true;
 +            Haptics.keyPressed();
-+            this._launcher.togglePinned(this._app);
++            this._launcher.togglePinned(this._app, this);
 +        });
 +        this.add_action(hold);
 +
 +        this.get_click_gesture().connect('notify::pressed', gesture => {
-+            this.opacity = gesture.pressed ? 140 : 255;
 +            if (gesture.pressed)
 +                this._held = false;
++
++            this.ease({
++                scale_x: gesture.pressed ? PRESS_SCALE : 1,
++                scale_y: gesture.pressed ? PRESS_SCALE : 1,
++                opacity: gesture.pressed ? PRESS_OPACITY : 255,
++                duration: gesture.pressed ? PRESS_MS : RELEASE_MS,
++                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
++            });
 +        });
++
++        this.connect('key-focus-in', () => {
++            this.style = style + FOCUS_STYLE;
++            this._launcher.scrollTo(this);
++        });
++        this.connect('key-focus-out', () => {
++            this.style = style;
++        });
++    }
++
++    get app() {
++        return this._app;
++    }
++
++    /**
++     * Say something about the app next to its name, or stop saying it.
++     *
++     * @param {string=} text - for example "Opening…"; nothing to clear it
++     * @param {boolean=} busy - the app is being waited for: its name dims
++     */
++    setStatus(text = null, busy = false) {
++        this._status.text = text ?? '';
++        this._status.visible = !!text;
++        this._name.opacity = busy ? 150 : 255;
++        this.accessible_name =
++            text ? `${this._appName}, ${text}` : this._appName;
++
++        if (busy)
++            this.add_accessible_state(Atk.StateType.BUSY);
++        else
++            this.remove_accessible_state(Atk.StateType.BUSY);
 +    }
 +});
 +
@@ -166,11 +266,21 @@ index 0000000..0bd30b0
 +        this._box = new St.BoxLayout({
 +            orientation: Clutter.Orientation.VERTICAL,
 +            x_expand: true,
-+            style: 'padding: 12px 40px 48px 40px;',
++            style: LIST_STYLE,
 +        });
 +
++        // What scrolls is a box around the list: padding on the scrolled
++        // box itself would stay put, as a strip at each end that the names
++        // never reach, and the fade at the edges would fall on that
++        const scrolled = new St.BoxLayout({
++            orientation: Clutter.Orientation.VERTICAL,
++            x_expand: true,
++        });
++        scrolled.add_child(this._box);
++
 +        this._scrollView = new St.ScrollView({
-+            child: this._box,
++            child: scrolled,
++            style: SCROLL_STYLE,
 +            x_expand: true,
 +            y_expand: true,
 +            hscrollbar_policy: St.PolicyType.NEVER,
@@ -195,10 +305,14 @@ index 0000000..0bd30b0
 +        global.settings.connectObject(`changed::${PINNED_KEY}`,
 +            () => this._queueRebuild(), this);
 +
++        // The row of each app in the full list, by app id
++        this._rows = new Map();
 +        this._rebuildId = 0;
++        this._noticeId = 0;
 +        this.connect('destroy', () => {
 +            if (this._rebuildId)
 +                GLib.source_remove(this._rebuildId);
++            this._clearNotice();
 +            this._cancelPendingLaunch();
 +        });
 +
@@ -214,6 +328,10 @@ index 0000000..0bd30b0
 +    }
 +
 +    _onPanEnd(gesture) {
++        // With animations switched off the list stops where it was let go
++        if (!St.Settings.get().enable_animations)
++            return;
++
 +        const adjustment = this._scrollView.vadjustment;
 +        // pixels per millisecond
 +        const velocity = gesture.get_velocity().get_y();
@@ -237,14 +355,24 @@ index 0000000..0bd30b0
 +    }
 +
 +    /**
++     * Bring a row into view, for a keyboard moving through the list.
++     *
++     * @param {Clutter.Actor} row
++     */
++    scrollTo(row) {
++        this._scrollView.vadjustment.remove_transition('value');
++        ensureActorVisibleInScrollView(this._scrollView, row);
++    }
++
++    /**
 +     * Start or switch to an app. For an app that is not running yet, the
 +     * launcher stays up until its first window exists: leaving at once
 +     * would show whatever app was open before, and then switch.
 +     *
 +     * @param {Shell.App} app
-+     * @param {Clutter.Actor} label - the tapped entry, dimmed while waiting
++     * @param {AppRow} row - the tapped entry, which says "Opening…" meanwhile
 +     */
-+    launch(app, label) {
++    launch(app, row) {
 +        this._cancelPendingLaunch();
 +
 +        if (app.get_n_windows() > 0) {
@@ -252,8 +380,9 @@ index 0000000..0bd30b0
 +            return;
 +        }
 +
-+        label.opacity = 140;
-+        this._pending = {app, label};
++        this._clearNotice();
++        row.setStatus(_('Opening…'), true);
++        this._pending = {app, row};
 +        // The first Android app also has to start Android itself
 +        const isAndroid = (app.get_app_info()?.get_categories() ?? '')
 +            .split(';').includes(ANDROID_CATEGORY);
@@ -285,13 +414,13 @@ index 0000000..0bd30b0
 +        if (!this._pending)
 +            return;
 +
-+        const {app, label, timeoutId} = this._pending;
++        const {app, row, timeoutId} = this._pending;
 +        this._pending = null;
 +
 +        if (timeoutId)
 +            GLib.source_remove(timeoutId);
 +        app.disconnectObject(this);
-+        label.opacity = 255;
++        row.setStatus();
 +
 +        return app;
 +    }
@@ -303,12 +432,68 @@ index 0000000..0bd30b0
 +            this._showApp(app);
 +    }
 +
-+    togglePinned(app) {
++    /**
++     * Pin an app, or unpin a pinned one.
++     *
++     * @param {Shell.App} app
++     * @param {AppRow=} row - the entry that was held, if one was
++     */
++    togglePinned(app, row = null) {
 +        const id = app.get_id();
 +        const ids = global.settings.get_strv(PINNED_KEY);
++        const pinned = !ids.includes(id);
++
++        // Said next to the app's name once the list is rebuilt. A name held
++        // in the full list stays under the finger while the pinned names
++        // above it change.
++        this._pinNotice = {id, pinned, keepInPlace: row !== null && !row.pinned};
 +
 +        global.settings.set_strv(PINNED_KEY,
-+            ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id]);
++            pinned ? [...ids, id] : ids.filter(i => i !== id));
++    }
++
++    _clearNotice() {
++        if (!this._noticeId)
++            return;
++
++        GLib.source_remove(this._noticeId);
++        this._noticeId = 0;
++        this._noticeRow.setStatus();
++        this._noticeRow = null;
++    }
++
++    _showNotice(row, text) {
++        this._clearNotice();
++
++        row.setStatus(text);
++        this._noticeRow = row;
++        this._noticeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, NOTICE_MS, () => {
++            this._noticeId = 0;
++            this._noticeRow = null;
++            row.setStatus();
++            return GLib.SOURCE_REMOVE;
++        });
++    }
++
++    /**
++     * @param {string} id - an app id
++     * @returns {number?} how far down the list the app's row starts, worked
++     *   out from the rows' own heights so that it is right before the list
++     *   has been laid out again
++     */
++    _offsetOf(id) {
++        const row = this._rows.get(id);
++        if (!row || !this.get_stage())
++            return null;
++
++        let offset = 0;
++        for (const child of this._box.get_children()) {
++            if (child === row)
++                return offset;
++            offset += child.get_preferred_height(-1)[1];
++        }
++
++        return null;
 +    }
 +
 +    _queueRebuild() {
@@ -360,31 +545,80 @@ index 0000000..0bd30b0
 +            text,
 +            style: HEADING_STYLE,
 +            x_align: Clutter.ActorAlign.START,
++            accessible_role: Atk.Role.HEADING,
 +        }));
++    }
++
++    _addHint(text, style) {
++        const label = new St.Label({text, style, x_expand: true});
++
++        label.clutter_text.line_wrap = true;
++        label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
++        this._box.add_child(label);
++    }
++
++    _addApps(apps) {
++        for (const app of apps) {
++            const row = new AppRow(app, false, this);
++
++            this._rows.set(app.get_id(), row);
++            this._box.add_child(row);
++        }
 +    }
 +
 +    _rebuild() {
 +        this._cancelPendingLaunch();
++        this._clearNotice();
++
++        const notice = this._pinNotice;
++        this._pinNotice = null;
++        const offsetBefore =
++            notice?.keepInPlace ? this._offsetOf(notice.id) : null;
++
 +        this._box.destroy_all_children();
++        this._rows.clear();
 +
 +        const pinned = global.settings.get_strv(PINNED_KEY)
 +            .map(id => this._appSystem.lookup_app(id))
 +            .filter(app => app !== null);
 +        for (const app of pinned)
-+            this._box.add_child(new AppLabel(app, true, this));
++            this._box.add_child(new AppRow(app, true, this));
 +
-+        if (pinned.length > 0)
-+            this._addHeading(_('All apps'));
++        // Nothing pinned: say where pinned apps go, and how they get there
++        if (pinned.length === 0)
++            this._addHint(_('Hold a name to pin it here.'), HINT_STYLE);
 +
 +        const {native, android} = this._installedApps();
 +
-+        for (const app of native)
-+            this._box.add_child(new AppLabel(app, false, this));
++        this._addHeading(_('All apps'));
++        this._addApps(native);
 +
 +        if (android.length > 0)
 +            this._addHeading(_('Android'));
-+        for (const app of android)
-+            this._box.add_child(new AppLabel(app, false, this));
++        this._addApps(android);
++
++        if (pinned.length > 0)
++            this._addHint(_('Hold a name to pin or unpin it.'), FOOTER_STYLE);
++
++        if (!notice)
++            return;
++
++        const row = this._rows.get(notice.id);
++        if (!row)
++            return;
++
++        const offsetAfter = this._offsetOf(notice.id);
++        if (offsetBefore !== null && offsetAfter !== null) {
++            const adjustment = this._scrollView.vadjustment;
++            const shift = offsetAfter - offsetBefore;
++
++            // The list's new height is known before it is laid out again
++            adjustment.remove_transition('value');
++            adjustment.upper += shift;
++            adjustment.value += shift;
++        }
++
++        this._showNotice(row, notice.pinned ? _('Pinned') : _('Unpinned'));
 +    }
 +});
 +

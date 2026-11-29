@@ -1,0 +1,34 @@
+print [$L._scrollView.vadjustment.value, $L._scrollView.vadjustment.upper, $L._scrollView.vadjustment.page_size]
+shot top
+js $L._scrollView.vadjustment.value = ($L._scrollView.vadjustment.upper - $L._scrollView.vadjustment.page_size) / 2
+shot middle
+js [...$L._rows.values()].find(r => r.app.get_name() === 'Maps').setStatus('Opening…', true)
+shot opening
+js [...$L._rows.values()].find(r => r.app.get_name() === 'Maps').setStatus()
+js { const r = [...$L._rows.values()].find(r => r.app.get_name() === 'Maps'); r.set_scale(0.96, 0.96); r.opacity = 190; }
+shot pressed
+js { const r = [...$L._rows.values()].find(r => r.app.get_name() === 'Maps'); r.set_scale(1, 1); r.opacity = 255; r.grab_key_focus(); }
+shot focus
+js global.stage.set_key_focus(null)
+print Math.round([...$L._rows.values()].find(r => r.app.get_name() === 'Maps').get_transformed_position()[1])
+js { const r = [...$L._rows.values()].find(r => r.app.get_name() === 'Maps'); $L.togglePinned(r.app, r); }
+sleep 0.5
+print [Math.round([...$L._rows.values()].find(r => r.app.get_name() === 'Maps').get_transformed_position()[1]), global.settings.get_strv('favorite-apps').length, $L._scrollView.vadjustment.value, $L._scrollView.vadjustment.upper]
+shot pinned
+sleep 2.0
+print [...$L._rows.values()].find(r => r.app.get_name() === 'Maps').accessible_name
+js { const r = [...$L._rows.values()].find(r => r.app.get_name() === 'Maps'); $L.togglePinned(r.app, r); }
+sleep 0.5
+print [Math.round([...$L._rows.values()].find(r => r.app.get_name() === 'Maps').get_transformed_position()[1]), global.settings.get_strv('favorite-apps').length, $L._scrollView.vadjustment.value, $L._scrollView.vadjustment.upper]
+shot unpinned
+js $L._scrollView.vadjustment.value = $L._scrollView.vadjustment.upper
+shot bottom
+js global.settings.set_strv('favorite-apps', [])
+sleep 0.6
+js $L._scrollView.vadjustment.value = 0
+shot empty
+js global.settings.reset('favorite-apps')
+sleep 0.6
+js { const s = new Gio.Settings({schema_id: 'org.gnome.desktop.background'}); s.set_string('picture-options', 'none'); s.set_string('primary-color', '#f4f4f4'); s.set_string('color-shading-type', 'solid'); }
+sleep 1.5
+shot light-wallpaper

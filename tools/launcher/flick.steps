@@ -1,0 +1,39 @@
+# A flick up the list, first with animations on, then with them off.
+# With them on the list coasts on after the finger lifts; with them off it
+# stops where it was let go.
+js globalThis.T = { dev: imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.TOUCHSCREEN_DEVICE), down(x, y) { this.dev.notify_touch_down(GLib.get_monotonic_time(), 0, x, y); }, move(x, y) { this.dev.notify_touch_motion(GLib.get_monotonic_time(), 0, x, y); }, up() { this.dev.notify_touch_up(GLib.get_monotonic_time(), 0); } }
+js T.down(192, 760)
+sleep 0.03
+js T.move(192, 740)
+sleep 0.012
+js T.move(192, 710)
+sleep 0.012
+js T.move(192, 680)
+sleep 0.012
+js T.move(192, 650)
+sleep 0.012
+js T.move(192, 620)
+sleep 0.012
+js T.up()
+print ['animations on, at release', Math.round($L._scrollView.vadjustment.value)]
+sleep 1.5
+print ['animations on, 1.5 s later', Math.round($L._scrollView.vadjustment.value)]
+js $L._scrollView.vadjustment.value = 0
+js new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).set_boolean('enable-animations', false)
+sleep 0.5
+js T.down(192, 760)
+sleep 0.03
+js T.move(192, 740)
+sleep 0.012
+js T.move(192, 710)
+sleep 0.012
+js T.move(192, 680)
+sleep 0.012
+js T.move(192, 650)
+sleep 0.012
+js T.move(192, 620)
+sleep 0.012
+js T.up()
+print ['animations off, at release', Math.round($L._scrollView.vadjustment.value)]
+sleep 1.5
+print ['animations off, 1.5 s later', Math.round($L._scrollView.vadjustment.value)]

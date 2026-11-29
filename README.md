@@ -77,7 +77,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Auto-rotation | - | Y (accelerometer axes corrected with a mount matrix; both landscape sides, never upside down; Auto Rotate toggle in quick settings) |
 | Boot screen | - | P (no kernel log; bootloader logo, then the MyeOS animation; not yet confirmed by eye) |
 | Display refresh | - | 90 Hz (89.8 frames/s measured; `panel_oneplus_guacamole.refresh=60` selects 60 Hz) |
-| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; hold a name to pin or unpin (`app-launcher-style`) |
+| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; each name is a full-width row, hold one to pin or unpin (`app-launcher-style`). Redesigned on 29 November, checked off-screen, not yet seen on the phone: see `docs/LAUNCHER.md` |
 | GPU stability | - | Y (kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks, so GPU addresses are now 64K-aligned; before it, translation faults and GPU resets lost textures) |
 | Low Power Mode | - | Y (the Power Saver switch slows the big cores and the GPU, dims the screen and locks after 30 s; on by itself at 20 % battery and off at 80 %; see `docs/POWER.md`. Switching by itself has not been seen on a real discharge yet) |
 
@@ -124,6 +124,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
 - `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.
+- `docs/LAUNCHER.md`: the text launcher's design, the rules it follows, and how to capture it off-screen; `tools/launcher/` is the capture tool.
 - `docs/5G.md`: how the 5G modem is wired, what mainline lacks for it, and the order of work.
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
