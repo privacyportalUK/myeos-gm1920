@@ -20,9 +20,10 @@ lens on this phone, which is why this exists.
 
 ## How it does it
 
-- **Size.** The stream is asked for at 1600x1200. Both cameras deliver every
-  size up to 2048x1536 at 30 frames a second (`tools/camera/camsizes.py`).
-  With no size asked for, the stack picks 640x480.
+- **Size.** The stream is asked for at 1600x1200. Both cameras delivered each
+  size tried, up to 2048x1536, at 30 frames a second
+  (`tools/camera/camsizes.py`). With no size asked for, the stack picks
+  640x480.
 - **Photos** are taken from the stream (the sink's last frame), not from the
   screen: grabbing the picture off the screen never saved one.
 - **Which way up.** The stream carries an orientation tag (`rotate-270` for

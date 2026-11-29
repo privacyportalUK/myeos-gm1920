@@ -1,17 +1,24 @@
-# Status: milestone 1 (26 November 2026)
+# Status: 29 November 2026
 
 OnePlus 7 Pro 5G (GM1920, `oneplus-guacamoleg`), mainline kernel 7.4-rc1 with the
-patch series in `kernel/patches`, GNOME Shell Mobile 48.
+patch series in `kernel/patches`, GNOME Shell Mobile 48. Milestone 1 was tagged
+on 26 November (`milestone-1`); this is the state three days later.
 
 "Confirmed by the owner" means a person used the feature on the phone. "Checked
 from the system" means logs, registers or screenshots say it works but nobody
 has used it by hand.
 
+**Not everything on the phone is in this repository yet.** The phone runs
+kernel patches 0042 to 0051 (earpiece and second microphone, the two back
+cameras, the main camera's focus motor). They were written on the build
+machine and have not been pushed; `kernel/patches` here ends at 0041. Rows that
+depend on them say so.
+
 ## Works
 
 | Area | State | How it was checked |
 |---|---|---|
-| Boot and flashing | Rootfs in `system_a`, kernel in `boot_a`, empty DTBO | Boots unattended |
+| Boot and flashing | Root filesystem in the install image on `userdata` (a 480 MB boot partition and the root partition inside it), kernel in `boot_a`, empty DTBO. `system_a` is no longer used | Boots unattended |
 | Display | DSI panel with DSC, backlight | Confirmed by the owner |
 | Touch | Samsung S6SY761 | Confirmed by the owner |
 | 3D acceleration | GNOME Shell on freedreno (Adreno 640) | Checked from the system; one GPU fault seen once |
@@ -21,7 +28,9 @@ has used it by hand.
 | Mobile data | LTE, ping, DNS and HTTPS with Wi-Fi off | Checked from the system |
 | Calls | Voice call both ways | Confirmed by the owner |
 | SMS | Sent and received | Confirmed by the owner |
-| Battery and charging | bq27411 gauge; 4.35 V float, 1.95 A, with the `qcom_smbx` fix | Checked from the charger registers |
+| Battery and charging | bq27411 gauge; 4.35 V float, 1.95 A, with the `qcom_smbx` fix. About 1.9 A from a wall charger; a computer's 500 mA port does not keep up with the phone in use | Checked from the charger registers; charge rate read from the gauge |
+| Flat battery | At 3 % or below with a charger connected the phone waits in early boot, showing the level, and starts at 5 %. At 2 % or below without one it asks for a charger and powers off. Before this, a flat phone on a weak port restarted about every 50 seconds. See `docs/POWER.md` | Run on the phone with a pretended level: it held for 75 s and gained about 300 mA on a 500 mA port. 14 scripted cases. The text on the screen is not confirmed by eye |
+| Low Power Mode | The Power Saver switch: big and prime cores stop at 1.61 GHz and the GPU at 427 MHz, no CPU floor for the session, dimmer screen, lock after 30 s, no animations. On by itself at 20 % and 10 % while draining, off past 80 %. See `docs/POWER.md` | Measured with eight cores busy: about 800 mA less for 27 % less work. Session settings switched on and off live. Switching by itself has not been seen on a real discharge |
 | Sensors | Accelerometer, light, proximity, compass through the SLPI | Checked from the system |
 | Auto-rotation | Portrait and both landscape sides, never upside down, Auto Rotate toggle | Confirmed by the owner |
 | Haptics | New `aw8697` driver; keyboard and PIN pad taps (60 ms); Keyboard Haptics toggle | Confirmed by the owner |
@@ -33,6 +42,9 @@ has used it by hand.
 | XWayland | Starts on demand; an app run with the X11 backend gets an X11 window | Checked with `xprop` and a screenshot |
 | Speaker | Plays. It was silent for apps before kernel patch 0041: the amplifiers lost their "configured" flag at every power-down and the driver set it only once | Measured: a tone played on the speaker and recorded by the phone's microphone, amplitude 0.5 before, 7800 after; and confirmed by the owner by ear |
 | Microphone | The bottom microphone records for apps (kernel patch 0040 clocks the codec for capture; the device package adds a "Mic" input) | Measured: recording level rises from about 60 to about 1250 while the vibration motor runs |
+| Earpiece and second microphone | Four sound profiles: speaker or earpiece, each with the bottom or the top microphone. Needs kernel patches 0042 and 0043, not in this repository yet | The four profiles are present on the phone. Levels were measured on 27 November by playing a tone and recording it: speakers 7,900 at the bottom microphone and 7,200 at the top, earpiece 700 and 4,100. Not confirmed by ear |
+| Back cameras | Main (IMX586) and telephoto (S5K3M5) through libcamera's software pipeline: each size tried, up to 2048x1536, at 30 frames a second. Focus motor on the main camera. Needs kernel patches 0044 to 0051, not in this repository yet | Frame rates measured through PipeWire; photos looked at |
+| Camera app | MyeOS Camera: upright viewfinder at 1600x1200, contrast autofocus with tap to focus, pinch zoom, both lenses, photos saved the right way up however the phone is held. See `docs/CAMERA-APP.md` | Gestures confirmed by the owner. Autofocus by its sharpness scores (5.5, 16.4 at the peak, 4.7 across the lens travel) and by reading detail in a photo |
 | Boot screen, kernel log | No kernel text or console takeover during boot | Checked from the boot log, not confirmed by eye |
 
 ## Does not work
@@ -41,9 +53,9 @@ has used it by hand.
 |---|---|
 | Duress credential | Written and tested in dry-run mode and against a throw-away LUKS file, but it cannot be armed on this phone: the disk is not encrypted, so there is no key to destroy. See `docs/SECURITY.md` |
 | 5G | The SDX50M modem is never booted; there is no esoc/MHI support for it |
-| Camera | No mainline camera drivers for this board (front pop-up motor included) |
+| Camera, the rest | Low light is dark: the main sensor runs out of exposure and gain. No focus on the telephoto. Photos stop at 2048x1536. Ultra-wide and front cameras, the pop-up motor and video are not started. The stock Camera app holds the camera while it is open in the background and blocks any other app; it is hidden on the development phone |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
-| Second microphone, earpiece output, headset | Only the bottom microphone and one "Speaker" output are defined for apps. The second microphone (AMIC3) showed no response in the same test that proved the main one; the earpiece is not a separate output; USB-C headset audio is not wired up |
+| Headset audio | USB-C headset audio is not wired up: the port works only as a device |
 | Modem crash recovery | While the modem was asserting, the whole phone reset instead of only the modem restarting. Not investigated since the assert was fixed |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not subscribe to the accelerometer again until the next login |
 
@@ -51,16 +63,18 @@ has used it by hand.
 
 | Area | What is known |
 |---|---|
-| Earpiece, call audio routing | Calls work; which paths were used is not characterised |
+| Earpiece and microphones by ear | Measured, not listened to. In-call audio has not been tested again since the earpiece work |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC | Untested |
 | Full disk encryption | Untested. Auto-reboot and the duress credential only do their real job with it; it needs a reinstall |
 | Vibration for calls and notifications | Goes through the same feedback service as the keyboard; untested |
 | Login-screen number pad haptics after a cold boot | Same code as the unlock pad, which is confirmed |
-| Charging speed (Warp) | Only standard USB charging was observed |
+| Charging speed (Warp) | Only standard charging was observed: about 1.9 A from a wall charger |
 | Stable Wi-Fi MAC address | Untested |
-| A full image built from this repository | The fixes are in the flashed boot image, installed packages and files on the phone; a clean rootfs has not been rebuilt and flashed from the packages |
-| Battery life | Not measured; suspend is off, so it will be poor |
+| A full image built from this repository | The fixes are in the flashed boot image, installed packages and files on the phone; a clean rootfs has not been rebuilt and flashed from the packages. `myeos-power` and `myeos-camera` were installed by hand and their packages have not been built |
+| Battery life | Not measured; suspend is off, so it is poor |
+| Low Power Mode switching by itself | On at 20 % and off at 80 % have not been seen on a real discharge and charge |
+| Charge hold on a really flat battery | Only run with a pretended level |
 
 ## Since milestone 1
 
@@ -68,11 +82,16 @@ has used it by hand.
 - MyeOS branding: name, boot animation, wallpaper, icon.
 - Text launcher in place of the icon grid.
 - None of these has been confirmed by the owner yet, except that the launcher was seen (and its scrolling, reported broken, has since been fixed).
+- Earpiece and second microphone (27 November).
+- The two back cameras and the main camera's focus motor (27 November); MyeOS Camera (27 to 29 November).
+- The charge hold for a flat battery and Low Power Mode (28 November), after the phone ran flat on a computer's USB port and restarted in a loop.
+- The root filesystem is on `userdata` now; it was in `system_a`.
 
 ## Next
 
-1. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
-2. Reinstall with disk encryption, then arm and test the security features for real.
-3. Camera: sensor and ISP bring-up, then a camera app.
-4. 5G: boot the SDX50M modem.
-5. Re-enable and retest suspend.
+1. Push kernel patches 0042 to 0051 from the build machine, so that this repository matches the phone.
+2. Camera: low light, telephoto focus and full-resolution photos; then the ultra-wide and front cameras, the pop-up motor and video.
+3. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
+4. Reinstall with disk encryption, then arm and test the security features for real.
+5. 5G: boot the SDX50M modem.
+6. Re-enable and retest suspend.

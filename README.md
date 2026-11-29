@@ -44,14 +44,18 @@ Nura's existing `oneplus-guacamole` package targets the 4G OnePlus 7 Pro
 
 ## Feature status
 
-The milestone summary (works, does not work, not tested yet) is in [STATUS.md](STATUS.md).
+The summary (works, does not work, not tested yet) is in [STATUS.md](STATUS.md).
+
+The phone also runs kernel patches 0042 to 0051 (earpiece and second
+microphone, the two back cameras, the focus motor), which have not been pushed
+from the build machine yet; `kernel/patches` here ends at 0041.
 
 
 The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated as work lands.
 
 | Feature | Wiki (7 Pro) | 7 Pro 5G (this port) |
 |---|---|---|
-| Flashing | Y | Y (rootfs in `system_a`, kernel via `fastboot boot`; needs an empty DTBO) |
+| Flashing | Y | Y (root filesystem image on `userdata`, kernel in `boot_a`; needs an empty DTBO) |
 | USB networking | Y | Y (NCM, SSH on 172.16.42.1; USB ID changed so Windows does not bind its ADB driver) |
 | Touch | Y | Y |
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
@@ -60,12 +64,12 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | SMS | N | Y (confirmed by the owner) |
 | Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
-| Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix, see "Charging") |
+| Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix; a flat battery is held in early boot until it has charged to 5 %; see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
 | Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
-| Audio | untested | P (speaker and main microphone work for apps, both measured by recording one with the other; calls work. Second microphone, earpiece as a separate output and headset are not done; speaker confirmed by the owner by ear) |
+| Audio | untested | P (speaker, earpiece and both microphones work for apps, measured by recording one with the other; calls work. The speaker is confirmed by the owner by ear, the rest has not been listened to. Headset audio over USB-C is not done. Earpiece and second microphone need kernel patches not yet in this repository) |
 | Bluetooth | untested | P (controller up, scanning finds devices; pairing and audio untested) |
-| Camera | untested | N (no mainline camera drivers for this board) |
+| Camera | untested | P (main and telephoto back cameras at up to 2048x1536 and 30 frames/s, autofocus on the main one, with the MyeOS Camera app: see `docs/CAMERA-APP.md`. Dark in low light, no focus on the telephoto; ultra-wide, front camera, pop-up motor and video not started. The camera drivers are kernel patches not yet in this repository) |
 | XWayland | untested | Y (starts on demand; a GTK app run with the X11 backend gets an X11 window managed by the shell) |
 | Full disk encryption | untested | untested |
 | Login and lock screen | - | Y (number pad on both, for any PIN length; full keyboard for other passwords and in landscape) |
@@ -75,6 +79,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Display refresh | - | 90 Hz (89.8 frames/s measured; `panel_oneplus_guacamole.refresh=60` selects 60 Hz) |
 | Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; hold a name to pin or unpin (`app-launcher-style`) |
 | GPU stability | - | Y (kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks, so GPU addresses are now 64K-aligned; before it, translation faults and GPU resets lost textures) |
+| Low Power Mode | - | Y (the Power Saver switch slows the big cores and the GPU, dims the screen and locks after 30 s; on by itself at 20 % battery and off at 80 %; see `docs/POWER.md`. Switching by itself has not been seen on a real discharge yet) |
 
 ### Modem
 
@@ -98,6 +103,8 @@ Still open: suspend (after a suspend/resume cycle the modem stopped answering ov
 
 `kernel/patches` carries a fix for `qcom_smbx` on PM8150B: the driver programmed the float voltage and the charge currents with the PMI8998 encodings, so a 4.35 V battery limit became a 4.75 V float voltage and every current was doubled. Do not use the charger driver from the base kernel with a battery node that sets `voltage-max-design-microvolt` without that patch.
 
+A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is less than the phone uses when it is busy, and suspend is disabled, so the phone can run flat while plugged in. Flat, it used to restart about every 50 seconds: UPower powered it off at 2 % and the cable switched it back on. An initramfs hook now holds it at a charging screen until 5 %, and Low Power Mode stretches what is left. Both are in `pmaports/main/myeos-power`; the measurements are in `docs/POWER.md`.
+
 ## Sources this builds on
 
 - Kernel: [soc/qualcomm-sm8150/linux](https://gitlab.nura.eco/soc/qualcomm-sm8150/linux), branch `sm8150/7.4-rc1-wip`
@@ -114,11 +121,15 @@ Still open: suspend (after a suspend/resume cycle the modem stopped answering ov
 - `pmaports/main/myeos-branding/`: the MyeOS name (`os-release`), boot animation, wallpaper, icon and default look.
 - `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.
 - `pmaports/main/myeos-security/`: auto-reboot and the duress credential; design and limits in `docs/SECURITY.md`.
+- `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
+- `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
+- `tools/camera/`: camera checks that run on the phone (what each camera offers, frame rates, a frame grab) and a touch simulator for testing apps without a finger.
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
+
 ## Not in this repository
 
 Partition backups, proprietary firmware blobs and anything that identifies a
