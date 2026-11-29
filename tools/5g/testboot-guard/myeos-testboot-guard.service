@@ -1,0 +1,11 @@
+[Unit]
+Description=Bring a test boot back if the computer cannot reach it over USB
+ConditionKernelCommandLine=myeos.testboot
+After=usb-gadget.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/myeos-testboot-guard
+
+[Install]
+WantedBy=multi-user.target

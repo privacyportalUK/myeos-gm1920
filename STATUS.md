@@ -25,7 +25,7 @@ depend on them say so.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
 | SIM, LTE registration | One slot on UIM1; see README "Modem" | Confirmed by the owner (signal bars) |
-| Mobile data | LTE, ping, DNS and HTTPS with Wi-Fi off | Checked from the system |
+| Mobile data | LTE connects. Ping, DNS and HTTPS worked with Wi-Fi off on 26 November. On 29 November, roaming on Vodafone Spain, only DNS answers arrive: the modem's own counters show the other replies never reach it, so the loss is before the phone (`docs/5G.md`, stage 5, second step). Not explained | Checked from the system |
 | Calls | Voice call both ways | Confirmed by the owner |
 | SMS | Sent and received | Confirmed by the owner |
 | Battery and charging | bq27411 gauge; 4.35 V float, 1.95 A, with the `qcom_smbx` fix. About 1.9 A from a wall charger; a computer's 500 mA port does not keep up with the phone in use | Checked from the charger registers; charge rate read from the gauge |
@@ -93,5 +93,5 @@ depend on them say so.
 2. Camera: low light, telephoto focus and full-resolution photos; then the ultra-wide and front cameras, the pop-up motor and video.
 3. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
 4. Reinstall with disk encryption, then arm and test the security features for real.
-5. 5G: the rest of stage 5 of `docs/5G.md`: the microcontroller relay, the 5G modem's two channels, and granting the allocation. Needs a way to change the IPA driver. Also the decision on writing the 5G modem's storage sync to its partitions.
+5. 5G: the rest of stage 5 of `docs/5G.md`: the microcontroller relay, the 5G modem's two channels, and granting the allocation. The IPA driver can now be rebuilt and run for one boot. Also the decision on writing the 5G modem's storage sync to its partitions, a fixed address for the phone's USB network link (a locked Mac ignores it otherwise), and why mobile data carries no internet traffic at present.
 6. Re-enable and retest suspend.

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Restart the phone at once, without shutting anything down first.
+#
+# For leaving a test boot of docs/5G.md. An ordinary restart stops every
+# service, and with it the main modem. On a test boot where the IPA driver
+# was started by hand that stop has hung once: the driver never finished
+# stopping the modem while holding the lock all network devices share, the
+# USB service waiting behind it could not be killed, and the restart never
+# happened. The phone stayed on its shutdown screen until it was restarted by
+# hand.
+#
+# This writes what is pending to storage, makes the filesystems read-only and
+# asks the kernel for an immediate restart. The phone comes back on its
+# installed system, never in the bootloader: a restart of this kind cannot
+# carry that request.
+sync
+echo u > /proc/sysrq-trigger
+sleep 1
+sync
+echo b > /proc/sysrq-trigger

@@ -1,0 +1,47 @@
+#!/bin/sh
+# On a test boot, bring the phone back if the computer cannot reach it.
+#
+# The test images of docs/5G.md are started from memory and worked on over
+# the USB network link. If that link does not come up, nothing can be done
+# from the computer, not even a restart. This watches the link on test boots
+# only (the kernel option myeos.testboot, which pcie1-test-image.py adds):
+# no link 40 seconds after start-up, it takes the phone off the USB bus and
+# puts it back, which makes the computer set the link up again; still none
+# after two tries, it restarts the phone (myeos-hard-restart, beside this),
+# which lands on the installed system. Once the link has been seen it stops
+# watching.
+#
+# FORCE=1 skips the first wait and goes straight to the re-plug, for trying
+# it out.
+UDC=/sys/kernel/config/usb_gadget/g1/UDC
+WAIT=${WAIT:-40}
+
+up() { [ "$(cat /sys/class/net/usb0/carrier 2>/dev/null)" = 1 ]; }
+wait_up() {
+	n=0
+	while [ $n -lt "$1" ]; do
+		up && return 0
+		sleep 1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+if [ "${FORCE:-0}" != 1 ]; then
+	wait_up "$WAIT" && exit 0
+fi
+for try in 1 2; do
+	name=$(cat "$UDC" 2>/dev/null)
+	if [ -n "$name" ]; then
+		logger -t testboot-guard "no USB network link, re-plugging (try $try)"
+		echo "" > "$UDC"
+		sleep 3
+		echo "$name" > "$UDC"
+	fi
+	if wait_up "$WAIT"; then
+		logger -t testboot-guard "USB network link is up"
+		exit 0
+	fi
+done
+logger -t testboot-guard "still no USB network link, restarting into the installed system"
+exec /usr/local/sbin/myeos-hard-restart
