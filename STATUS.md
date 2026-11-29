@@ -52,7 +52,7 @@ depend on them say so.
 | Area | State |
 |---|---|
 | Duress credential | Written and tested in dry-run mode and against a throw-away LUKS file, but it cannot be armed on this phone: the disk is not encrypted, so there is no key to destroy. See `docs/SECURITY.md` |
-| 5G | Not working. From a test image the SDX50M modem can be powered on and seen on PCIe, waiting in its boot ROM for firmware (stage 1 of `docs/5G.md`, 29 November). Nothing loads it: mainline has no driver for its power-on, its firmware loading or its data path, and PCIe stays disabled in the device tree the phone runs |
+| 5G | Not working. From a test image the SDX50M modem can be powered on, seen on PCIe and given its first loader by the kernel's MHI driver: it reaches its loader with the link active (stages 1 and 2 of `docs/5G.md`, 29 November). The rest of its firmware is not loaded, the two modems are not joined and there is no data path; PCIe stays disabled in the device tree the phone runs |
 | Camera, the rest | Low light is dark: the main sensor runs out of exposure and gain. No focus on the telephoto. Photos stop at 2048x1536. Ultra-wide and front cameras, the pop-up motor and video are not started. The stock Camera app holds the camera while it is open in the background and blocks any other app; it is hidden on the development phone |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
 | Headset audio | USB-C headset audio is not wired up: the port works only as a device |
@@ -93,5 +93,5 @@ depend on them say so.
 2. Camera: low light, telephoto focus and full-resolution photos; then the ultra-wide and front cameras, the pop-up motor and video.
 3. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
 4. Reinstall with disk encryption, then arm and test the security features for real.
-5. 5G: stage 2 of `docs/5G.md`, an MHI entry for the SDX50M and sending it its first loader. Needs a kernel build.
+5. 5G: stage 3 of `docs/5G.md`, a proper MHI entry for the SDX50M with its Sahara channel and a Sahara server for the rest of its firmware. Needs a kernel build.
 6. Re-enable and retest suspend.

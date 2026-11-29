@@ -6,7 +6,10 @@ import os
 import struct
 
 dev = "/sys/bus/pci/devices/0001:01:00.0"
-open(dev + "/enable", "w").write("1")
+try:
+    open(dev + "/enable", "w").write("1")
+except OSError:
+    pass  # already enabled by a driver
 fd = os.open(dev + "/resource0", os.O_RDONLY | os.O_SYNC)
 m = mmap.mmap(fd, 0x1000, mmap.MAP_SHARED, mmap.PROT_READ)
 
