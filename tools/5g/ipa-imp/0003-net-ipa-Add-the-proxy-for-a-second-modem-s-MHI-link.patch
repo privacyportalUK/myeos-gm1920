@@ -1,0 +1,1496 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Sun, 29 Nov 2026 18:00:00 +0000
+Subject: [PATCH 3/3] net: ipa: Add the proxy for a second modem's MHI link
+
+Some phones have a second modem beside the one in the SoC: on SM8150 the
+SDX50M, behind PCIe. The two modems pass data to each other directly over
+two MHI channels of the second one, in rings that are the main modem's
+memory. The AP has to bring them together: it tells the IPA's
+microcontroller where the second modem's doorbells are, tells the main
+modem that the second one is there (MHI_READY), lets the second modem
+reach the memory the main modem then names (MHI_ALLOC_CHANNEL), writes the
+main modem's rings into the contexts of the two channels and their event
+rings, starts the channels, and answers the main modem's requests to keep
+the link awake (MHI_CLK_VOTE).
+
+The modem's own QMI client is recorded when it registers for indications,
+because that is where MHI_READY has to go, not to its service.
+
+A first version for experiments, with module parameters to hold each step
+apart (imp_grant, imp_start, imp_hold_ms, imp_step_ms, imp_scratch). It
+writes the MHI contexts through the MHI core's internal header, for want
+of a call for it, and assumes the second modem is a PCI device with its
+registers in BAR 0.
+
+On a OnePlus 7 Pro 5G everything up to the main modem's use of the link
+works. The phone resets when the second modem then reads the rings: it
+reaches them through the AP's IOMMU, and the main modem's memory is not
+the AP's to reach. See docs/5G.md.
+
+---
+ drivers/net/ipa/Makefile      | 5 ++++-
+ drivers/net/ipa/ipa_imp.c     | 848 +++++++++++++++++++++++++++++++++++++++
+ drivers/net/ipa/ipa_imp.h     | 45 +++++++++++++++++++++++
+ drivers/net/ipa/ipa_main.c    | 9 +++++++++
+ drivers/net/ipa/ipa_qmi.c     | 101 ++++++++++++++++++++++++++++++++++
+ drivers/net/ipa/ipa_qmi.h     | 15 +++++++++++++++
+ drivers/net/ipa/ipa_qmi_msg.c | 142 ++++++++++++++++++++++++++++++++++++
+ drivers/net/ipa/ipa_qmi_msg.h | 125 +++++++++++++++++++++++++++++++-
+ 8 files changed, 1287 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ipa/Makefile b/drivers/net/ipa/Makefile
+--- a/drivers/net/ipa/Makefile
++++ b/drivers/net/ipa/Makefile
+@@ -16,8 +16,11 @@
+ 				gsi_trans.o ipa_gsi.o ipa_smp2p.o ipa_uc.o \
+ 				ipa_endpoint.o ipa_cmd.o ipa_modem.o \
+ 				ipa_resource.o ipa_qmi.o ipa_qmi_msg.o \
+-				ipa_sysfs.o
++				ipa_sysfs.o ipa_imp.o
+ 
++# ipa_imp.c writes MHI contexts, which the MHI core has no call for
++CFLAGS_ipa_imp.o	:=	-I$(srctree)/drivers/bus/mhi/host
++
+ ipa-y			+=	$(IPA_REG_VERSIONS:%=reg/ipa_reg-v%.o)
+ 
+ ipa-y			+=	$(GSI_REG_VERSIONS:%=reg/gsi_reg-v%.o)
+diff --git a/drivers/net/ipa/ipa_imp.c b/drivers/net/ipa/ipa_imp.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/net/ipa/ipa_imp.c
+@@ -0,0 +1,848 @@
++// SPDX-License-Identifier: GPL-2.0
++
++/* The proxy for a second modem's MHI link
++ *
++ * Some phones have a second modem beside the one in the SoC: on SM8150 the
++ * SDX50M, which does 5G and nothing else and sits behind PCIe.  The two
++ * modems pass data to each other directly, from one IPA to the other, over
++ * two MHI channels of the second modem.  Neither the data nor the rings it
++ * travels in ever belong to the AP.  But the main modem cannot reach PCIe,
++ * and the second modem is an MHI device of the AP's, so the AP has to bring
++ * the two together:
++ *
++ *  - It tells the IPA's microcontroller where the doorbells of the two
++ *    channels and their two event rings are.  The main modem rings a
++ *    mailbox of the microcontroller instead, and the microcontroller passes
++ *    that on.
++ *  - It tells the main modem that the second one is there, and which
++ *    mailboxes to ring (the IPA_QMI_MHI_READY indication).
++ *  - The main modem answers with the rings it has made in its own memory
++ *    (the IPA_QMI_MHI_ALLOC_CHANNEL request).  The AP lets the second modem
++ *    reach that memory, writes the rings into the contexts of the two
++ *    channels and their event rings, and starts the channels.
++ *  - After that the main modem asks for the link to be kept awake, or
++ *    allowed to sleep, as it needs it (the IPA_QMI_MHI_CLK_VOTE request).
++ *
++ * Qualcomm's own driver calls this the IPA MHI proxy, "IMP".
++ *
++ * This is a first version for experiments.  It writes the contexts through
++ * the MHI core's internal header, because the core has no call for it; it
++ * assumes the second modem is a PCI device with its registers in BAR 0; and
++ * it does not yet tell the main modem when the second one goes away.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/dma-direction.h>
++#include <linux/dma-mapping.h>
++#include <linux/iommu.h>
++#include <linux/mhi.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/pci.h>
++#include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
++#include <linux/sizes.h>
++#include <linux/slab.h>
++#include <linux/types.h>
++#include <linux/workqueue.h>
++
++#include "internal.h"	/* the MHI core's: contexts, struct mhi_chan */
++
++#include "ipa.h"
++#include "ipa_imp.h"
++#include "ipa_qmi.h"
++#include "ipa_qmi_msg.h"
++#include "ipa_uc.h"
++
++/* The mailboxes the main modem rings are those of row 1.  Their addresses
++ * follow from where the IPA's registers start.
++ */
++#define IPA_IMP_MAILBOX_OFFSET(n)	(0x32000 + 0x80 * 1 + 4 * (n))
++
++/* Which mailbox stands for which doorbell */
++enum ipa_imp_mailbox {
++	IPA_IMP_MAILBOX_UL_CHAN,
++	IPA_IMP_MAILBOX_UL_EVENT,
++	IPA_IMP_MAILBOX_DL_CHAN,
++	IPA_IMP_MAILBOX_DL_EVENT,
++	IPA_IMP_MAILBOX_COUNT,
++};
++
++enum ipa_imp_state {
++	IPA_IMP_IDLE,		/* no second modem */
++	IPA_IMP_READY,		/* the main modem has been told of it */
++	IPA_IMP_STARTED,	/* the channels are running */
++};
++
++#define IPA_IMP_MAPPINGS_MAX	(1 + 2 * IPA_QMI_MHI_MAPPINGS_MAX)
++
++struct ipa_imp_mapping {
++	struct iommu_domain *domain;
++	unsigned long iova;
++	size_t size;
++};
++
++static struct ipa_imp {
++	struct mutex mutex;
++	struct ipa *ipa;
++	struct mhi_device *mhi_dev;
++	enum ipa_imp_state state;
++	bool voted;
++	phys_addr_t doorbell[IPA_IMP_MAILBOX_COUNT];
++	struct ipa_imp_mapping mapping[IPA_IMP_MAPPINGS_MAX];
++	u32 mapping_count;
++	__le32 *scratch;
++	dma_addr_t scratch_addr;
++	struct delayed_work scratch_work;
++	u32 scratch_looks;
++} ipa_imp = {
++	.mutex = __MUTEX_INITIALIZER(ipa_imp.mutex),
++};
++
++/* For experiments.  A wrong step here can reset the phone, and then the
++ * last second of the kernel log is lost: a pause after each step lets the
++ * log reach storage first.
++ */
++static unsigned int imp_step_ms;
++module_param(imp_step_ms, uint, 0644);
++MODULE_PARM_DESC(imp_step_ms, "pause after each step of the MHI proxy, in milliseconds");
++
++static bool imp_grant = true;
++module_param(imp_grant, bool, 0644);
++MODULE_PARM_DESC(imp_grant, "let the main modem have the channels it asks for (default on)");
++
++static bool imp_start = true;
++module_param(imp_start, bool, 0644);
++MODULE_PARM_DESC(imp_start, "start the second modem's channels when granting (default on)");
++
++/* For experiments: have the microcontroller pass the main modem's rings on to
++ * a page of memory, 16 bytes for each mailbox, and not to the second modem.
++ * The page is printed a few times after the main modem has its answer.
++ */
++static bool imp_scratch;
++module_param(imp_scratch, bool, 0644);
++MODULE_PARM_DESC(imp_scratch, "relay the main modem's doorbell rings to a page of memory");
++
++static unsigned int imp_hold_ms;
++module_param(imp_hold_ms, uint, 0644);
++MODULE_PARM_DESC(imp_hold_ms, "pause before answering the main modem, in milliseconds");
++
++static void ipa_imp_step(struct ipa *ipa, const char *what)
++{
++	dev_info(ipa->dev, "imp: %s\n", what);
++	if (imp_step_ms)
++		msleep(imp_step_ms);
++}
++
++/* Map memory one to one for a device, and remember it for ipa_imp_unmap() */
++static int ipa_imp_map(struct ipa_imp *imp, struct iommu_domain *domain,
++		       phys_addr_t pa, size_t size, int prot)
++{
++	struct ipa *ipa = imp->ipa;
++	struct ipa_imp_mapping *mapping;
++	phys_addr_t start;
++	u32 i;
++	int ret;
++
++	start = round_down(pa, PAGE_SIZE);
++	size = round_up(pa + size, PAGE_SIZE) - start;
++
++	/* The main modem names its rings on their own and again as part of
++	 * its data memory.
++	 */
++	for (i = 0; i < imp->mapping_count; i++) {
++		mapping = &imp->mapping[i];
++		if (mapping->domain == domain && start >= mapping->iova &&
++		    start + size <= mapping->iova + mapping->size)
++			return 0;
++	}
++
++	if (imp->mapping_count == ARRAY_SIZE(imp->mapping))
++		return -ENOSPC;
++
++	ret = iommu_map(domain, start, start, size, prot, GFP_KERNEL);
++	if (ret) {
++		dev_err(ipa->dev, "imp: error %d mapping %zu bytes at %pa\n",
++			ret, size, &start);
++		return ret;
++	}
++
++	mapping = &imp->mapping[imp->mapping_count++];
++	mapping->domain = domain;
++	mapping->iova = start;
++	mapping->size = size;
++
++	dev_info(ipa->dev, "imp: mapped %zu bytes at %pa%s\n", size, &start,
++		 prot & IOMMU_MMIO ? " (registers)" : "");
++
++	return 0;
++}
++
++/* Undo the mappings made for one device, or with a null domain all of them */
++static void ipa_imp_unmap(struct ipa_imp *imp, struct iommu_domain *domain)
++{
++	u32 kept = 0;
++	u32 i;
++
++	for (i = 0; i < imp->mapping_count; i++) {
++		struct ipa_imp_mapping *mapping = &imp->mapping[i];
++
++		if (domain && mapping->domain != domain) {
++			imp->mapping[kept++] = *mapping;
++			continue;
++		}
++		iommu_unmap(mapping->domain, mapping->iova, mapping->size);
++	}
++	imp->mapping_count = kept;
++}
++
++/* The main modem asks for memory and for the page of the mailboxes alike.
++ * The mailboxes are registers of the IPA, which all lie in the megabyte its
++ * register space starts in.
++ */
++static int ipa_imp_prot(struct ipa *ipa, phys_addr_t pa)
++{
++	struct platform_device *pdev = to_platform_device(ipa->dev);
++	int prot = IOMMU_READ | IOMMU_WRITE;
++	struct resource *res;
++
++	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "ipa-reg");
++	if (res && pa >= round_down(res->start, SZ_1M) &&
++	    pa < round_down(res->start, SZ_1M) + SZ_1M)
++		prot |= IOMMU_MMIO;
++
++	return prot;
++}
++
++/* The address of mailbox @n, as the main modem is to be told */
++static int ipa_imp_mailbox(struct ipa *ipa, u32 n, u32 *addr)
++{
++	struct platform_device *pdev = to_platform_device(ipa->dev);
++	struct resource *res;
++
++	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "ipa-reg");
++	if (!res)
++		return -ENODEV;
++
++	*addr = lower_32_bits(res->start) + IPA_IMP_MAILBOX_OFFSET(n);
++
++	return 0;
++}
++
++/* Find the four doorbells of the second modem */
++static int ipa_imp_doorbells(struct ipa_imp *imp, struct mhi_device *mhi_dev)
++{
++	struct mhi_controller *mhi_cntrl = mhi_dev->mhi_cntrl;
++	struct mhi_chan *ul_chan = mhi_dev->ul_chan;
++	struct mhi_chan *dl_chan = mhi_dev->dl_chan;
++	struct pci_dev *pdev;
++	phys_addr_t base;
++	u32 chdb;
++	u32 erdb;
++	int ret;
++
++	if (!dev_is_pci(mhi_cntrl->cntrl_dev))
++		return -EINVAL;
++	pdev = to_pci_dev(mhi_cntrl->cntrl_dev);
++	base = pci_resource_start(pdev, 0);
++	if (!base || mhi_cntrl->reg_len > pci_resource_len(pdev, 0))
++		return -EINVAL;
++
++	ret = mhi_cntrl->read_reg(mhi_cntrl, mhi_cntrl->regs + CHDBOFF, &chdb);
++	if (ret)
++		return ret;
++	ret = mhi_cntrl->read_reg(mhi_cntrl, mhi_cntrl->regs + ERDBOFF, &erdb);
++	if (ret)
++		return ret;
++
++	imp->doorbell[IPA_IMP_MAILBOX_UL_CHAN] = base + chdb + 8 * ul_chan->chan;
++	imp->doorbell[IPA_IMP_MAILBOX_UL_EVENT] = base + erdb + 8 * ul_chan->er_index;
++	imp->doorbell[IPA_IMP_MAILBOX_DL_CHAN] = base + chdb + 8 * dl_chan->chan;
++	imp->doorbell[IPA_IMP_MAILBOX_DL_EVENT] = base + erdb + 8 * dl_chan->er_index;
++
++	return 0;
++}
++
++#define IPA_IMP_SCRATCH_SLOT	16	/* bytes for each mailbox */
++#define IPA_IMP_SCRATCH_LOOKS	6
++
++static void ipa_imp_scratch_work(struct work_struct *work)
++{
++	struct ipa_imp *imp = &ipa_imp;
++	static const unsigned int later[IPA_IMP_SCRATCH_LOOKS] = {
++		100, 400, 1000, 2000, 5000, 10000,
++	};
++	const __le32 *p = imp->scratch;
++	u32 n;
++
++	if (!p || !imp->ipa)
++		return;
++
++	for (n = 0; n < IPA_IMP_MAILBOX_COUNT; n++, p += IPA_IMP_SCRATCH_SLOT / 4)
++		dev_info(imp->ipa->dev, "imp: scratch, mailbox %u: %08x %08x %08x %08x\n",
++			 n, le32_to_cpu(p[0]), le32_to_cpu(p[1]),
++			 le32_to_cpu(p[2]), le32_to_cpu(p[3]));
++
++	if (++imp->scratch_looks < IPA_IMP_SCRATCH_LOOKS)
++		schedule_delayed_work(&imp->scratch_work,
++				      msecs_to_jiffies(later[imp->scratch_looks]));
++}
++
++/* Point the microcontroller at a page of our own */
++static int ipa_imp_relay_scratch(struct ipa_imp *imp)
++{
++	struct ipa *ipa = imp->ipa;
++	struct device *dev = ipa->dev;
++	u64 mask;
++	u32 n;
++	int ret;
++
++	if (!imp->scratch) {
++		/* A 32-bit address, as in ipa_uc_remote_ipa_info() */
++		mask = dev->coherent_dma_mask;
++		dev->coherent_dma_mask = DMA_BIT_MASK(32);
++		imp->scratch = dma_alloc_coherent(dev, PAGE_SIZE,
++						  &imp->scratch_addr, GFP_KERNEL);
++		dev->coherent_dma_mask = mask;
++		if (!imp->scratch)
++			return -ENOMEM;
++		INIT_DELAYED_WORK(&imp->scratch_work, ipa_imp_scratch_work);
++	}
++	if (upper_32_bits(imp->scratch_addr))
++		return -EOVERFLOW;
++	memset(imp->scratch, 0xa5, PAGE_SIZE);
++
++	for (n = 0; n < IPA_IMP_MAILBOX_COUNT; n++) {
++		u32 addr = lower_32_bits(imp->scratch_addr) + IPA_IMP_SCRATCH_SLOT * n;
++
++		ret = ipa_uc_remote_ipa_info(ipa, addr, n);
++		if (ret) {
++			dev_err(dev, "imp: scratch %#x, mailbox %u: %d\n", addr, n, ret);
++			return ret < 0 ? ret : -EIO;
++		}
++	}
++	dev_info(dev, "imp: the microcontroller relays to a scratch page at %pad, NOT to the second modem\n",
++		 &imp->scratch_addr);
++
++	return 0;
++}
++
++/* Tell the microcontroller where the doorbells are, and let it reach them */
++static int ipa_imp_relay(struct ipa_imp *imp)
++{
++	struct ipa *ipa = imp->ipa;
++	struct iommu_domain *domain;
++	phys_addr_t first = imp->doorbell[0];
++	phys_addr_t last = imp->doorbell[0];
++	u32 n;
++	int ret;
++
++	if (imp_scratch)
++		return ipa_imp_relay_scratch(imp);
++
++	domain = iommu_get_domain_for_dev(ipa->dev);
++	if (!domain)
++		return -ENODEV;
++
++	for (n = 1; n < IPA_IMP_MAILBOX_COUNT; n++) {
++		first = min(first, imp->doorbell[n]);
++		last = max(last, imp->doorbell[n]);
++	}
++
++	ret = ipa_imp_map(imp, domain, first, last + 8 - first,
++			  IOMMU_READ | IOMMU_WRITE | IOMMU_MMIO);
++	if (ret)
++		return ret;
++	ipa_imp_step(ipa, "the microcontroller can reach the doorbells");
++
++	for (n = 0; n < IPA_IMP_MAILBOX_COUNT; n++) {
++		if (upper_32_bits(imp->doorbell[n]))
++			return -EOVERFLOW;
++
++		ret = ipa_uc_remote_ipa_info(ipa, lower_32_bits(imp->doorbell[n]), n);
++		if (ret) {
++			dev_err(ipa->dev, "imp: doorbell %pa, mailbox %u: %d\n",
++				&imp->doorbell[n], n, ret);
++			return ret < 0 ? ret : -EIO;
++		}
++	}
++	ipa_imp_step(ipa, "the microcontroller knows the doorbells");
++
++	return 0;
++}
++
++/* Tell the main modem that the second one is there */
++static int ipa_imp_ready(struct ipa_imp *imp)
++{
++	struct mhi_device *mhi_dev = imp->mhi_dev;
++	struct mhi_chan *ul_chan = mhi_dev->ul_chan;
++	struct mhi_chan *dl_chan = mhi_dev->dl_chan;
++	struct ipa_mhi_ch_init_info *info;
++	struct ipa_mhi_ready_ind *ind;
++	struct ipa *ipa = imp->ipa;
++	int ret;
++
++	ind = kzalloc(sizeof(*ind), GFP_KERNEL);
++	if (!ind)
++		return -ENOMEM;
++
++	info = &ind->ch_info_arr[0];
++	info->ch_id = ul_chan->chan;
++	info->er_id = ul_chan->er_index;
++	info->direction_type = DMA_TO_DEVICE;
++	ret = ipa_imp_mailbox(ipa, IPA_IMP_MAILBOX_UL_CHAN, &info->ch_doorbell_addr);
++	if (!ret)
++		ret = ipa_imp_mailbox(ipa, IPA_IMP_MAILBOX_UL_EVENT,
++				      &info->er_doorbell_addr);
++	if (ret)
++		goto out_free;
++
++	info = &ind->ch_info_arr[1];
++	info->ch_id = dl_chan->chan;
++	info->er_id = dl_chan->er_index;
++	info->direction_type = DMA_FROM_DEVICE;
++	ret = ipa_imp_mailbox(ipa, IPA_IMP_MAILBOX_DL_CHAN, &info->ch_doorbell_addr);
++	if (!ret)
++		ret = ipa_imp_mailbox(ipa, IPA_IMP_MAILBOX_DL_EVENT,
++				      &info->er_doorbell_addr);
++	if (ret)
++		goto out_free;
++
++	ind->ch_info_arr_len = 2;
++
++	ret = ipa_qmi_mhi_ready(ipa, ind);
++	if (ret)
++		dev_err(ipa->dev, "imp: error %d telling the main modem\n", ret);
++	else
++		dev_info(ipa->dev, "imp: main modem told: channels %u and %u, event rings %u and %u, mailboxes from %#x\n",
++			 ul_chan->chan, dl_chan->chan, ul_chan->er_index,
++			 dl_chan->er_index, ind->ch_info_arr[0].ch_doorbell_addr);
++out_free:
++	kfree(ind);
++
++	return ret;
++}
++
++static int ipa_imp_mhi_probe(struct mhi_device *mhi_dev,
++			     const struct mhi_device_id *id)
++{
++	struct ipa_imp *imp = &ipa_imp;
++	struct ipa *ipa;
++	int ret;
++
++	mutex_lock(&imp->mutex);
++
++	ipa = imp->ipa;
++	ret = -ENODEV;
++	if (!ipa)
++		goto out_unlock;
++	ret = -EBUSY;
++	if (imp->mhi_dev)
++		goto out_unlock;
++	ret = -EINVAL;
++	if (!mhi_dev->ul_chan || !mhi_dev->dl_chan)
++		goto out_unlock;
++	ret = -EAGAIN;
++	if (!ipa->uc_loaded) {
++		dev_err(ipa->dev, "imp: the microcontroller is not up\n");
++		goto out_unlock;
++	}
++
++	/* The IPA stays powered for as long as the second modem is there */
++	ret = pm_runtime_get_sync(ipa->dev);
++	if (ret < 0)
++		goto err_power_put;
++
++	ret = ipa_imp_doorbells(imp, mhi_dev);
++	if (ret)
++		goto err_power_put;
++	dev_info(ipa->dev, "imp: doorbells at %pa, %pa, %pa and %pa\n",
++		 &imp->doorbell[0], &imp->doorbell[1], &imp->doorbell[2],
++		 &imp->doorbell[3]);
++
++	ret = ipa_imp_relay(imp);
++	if (ret)
++		goto err_unmap;
++
++	imp->mhi_dev = mhi_dev;
++	imp->voted = false;
++
++	ret = ipa_imp_ready(imp);
++	if (ret)
++		goto err_forget;
++
++	imp->state = IPA_IMP_READY;
++
++	mutex_unlock(&imp->mutex);
++
++	return 0;
++
++err_forget:
++	imp->mhi_dev = NULL;
++err_unmap:
++	ipa_imp_unmap(imp, NULL);
++err_power_put:
++	pm_runtime_put_noidle(ipa->dev);
++out_unlock:
++	mutex_unlock(&imp->mutex);
++
++	return ret;
++}
++
++static void ipa_imp_mhi_remove(struct mhi_device *mhi_dev)
++{
++	struct ipa_imp *imp = &ipa_imp;
++	struct ipa *ipa;
++
++	mutex_lock(&imp->mutex);
++
++	ipa = imp->ipa;
++	if (imp->mhi_dev != mhi_dev)
++		goto out_unlock;
++
++	if (imp->state == IPA_IMP_STARTED) {
++		mhi_unprepare_from_transfer(mhi_dev);
++		if (imp->voted)
++			mhi_device_put(mhi_dev);
++	}
++	ipa_imp_unmap(imp, NULL);
++	if (imp->scratch)
++		cancel_delayed_work(&imp->scratch_work);
++	imp->voted = false;
++	imp->state = IPA_IMP_IDLE;
++	imp->mhi_dev = NULL;
++
++	if (ipa) {
++		dev_info(ipa->dev, "imp: the second modem is gone\n");
++		(void)pm_runtime_put_autosuspend(ipa->dev);
++	}
++out_unlock:
++	mutex_unlock(&imp->mutex);
++}
++
++/* The event ring of the channel from the second modem is not ours, so the
++ * MHI core wants to be able to tell us of data it sees pending there.  There
++ * is nothing for us to do about it.
++ */
++static void ipa_imp_mhi_status(struct mhi_device *mhi_dev, enum mhi_callback cb)
++{
++}
++
++/* Write what the main modem asked for into the contexts of one channel and
++ * its event ring.  The MHI core leaves both alone for a channel of this
++ * kind.
++ */
++static void ipa_imp_contexts(struct mhi_controller *mhi_cntrl,
++			     struct mhi_chan *mhi_chan,
++			     const struct ipa_mhi_tr_info *tr,
++			     const struct ipa_mhi_er_info *er)
++{
++	struct mhi_event_ctxt *er_ctxt;
++	struct mhi_chan_ctxt *chan_ctxt;
++	u32 brstmode;
++	u32 val;
++
++	er_ctxt = &mhi_cntrl->mhi_ctxt->er_ctxt[mhi_chan->er_index];
++	chan_ctxt = &mhi_cntrl->mhi_ctxt->chan_ctxt[mhi_chan->chan];
++
++	val = FIELD_PREP(EV_CTX_INTMODC_MASK, er->intmod_count);
++	val |= FIELD_PREP(EV_CTX_INTMODT_MASK, er->intmod_cycles);
++	er_ctxt->intmod = cpu_to_le32(val);
++	er_ctxt->ertype = cpu_to_le32(MHI_ER_TYPE_VALID);
++	/* Not a vector: where the second modem is to write for an interrupt */
++	er_ctxt->msivec = cpu_to_le32(er->msi_addr);
++	er_ctxt->rbase = cpu_to_le64(er->ring_iova);
++	er_ctxt->rlen = cpu_to_le64(er->ring_len);
++	er_ctxt->rp = cpu_to_le64(er->rp);
++	er_ctxt->wp = cpu_to_le64(er->wp);
++
++	switch (tr->brst_mode_type) {
++	case IPA_MHI_BRST_MODE_ENABLED:
++		brstmode = MHI_DB_BRST_ENABLE;
++		break;
++	case IPA_MHI_BRST_MODE_DISABLED:
++		brstmode = MHI_DB_BRST_DISABLE;
++		break;
++	default:
++		brstmode = 0;
++		break;
++	}
++	val = FIELD_PREP(CHAN_CTX_BRSTMODE_MASK, brstmode);
++	val |= FIELD_PREP(CHAN_CTX_POLLCFG_MASK, tr->poll_cfg);
++	chan_ctxt->chcfg = cpu_to_le32(val);
++	chan_ctxt->chtype = cpu_to_le32(mhi_chan->dir);
++	chan_ctxt->erindex = cpu_to_le32(mhi_chan->er_index);
++	chan_ctxt->rbase = cpu_to_le64(tr->ring_iova);
++	chan_ctxt->rlen = cpu_to_le64(tr->ring_len);
++	chan_ctxt->rp = cpu_to_le64(tr->rp);
++	chan_ctxt->wp = cpu_to_le64(tr->wp);
++}
++
++static void ipa_imp_refuse(const struct ipa_mhi_alloc_channel_req *req,
++			   struct ipa_mhi_alloc_channel_rsp *rsp)
++{
++	u32 count = min_t(u32, req->tr_info_arr_len, IPA_QMI_MHI_CHANNELS_MAX);
++	u32 i;
++
++	rsp->rsp.result = QMI_RESULT_FAILURE_V01;
++	rsp->rsp.error = QMI_ERR_INCOMPATIBLE_STATE_V01;
++	rsp->alloc_resp_arr_valid = 1;
++	for (i = 0; i < count; i++) {
++		rsp->alloc_resp_arr[i].ch_id = req->tr_info_arr[i].ch_id;
++		rsp->alloc_resp_arr[i].is_success = 0;
++	}
++	rsp->alloc_resp_arr_len = count;
++}
++
++static void ipa_imp_alloc_log(struct ipa *ipa,
++			      const struct ipa_mhi_alloc_channel_req *req)
++{
++	struct device *dev = ipa->dev;
++	u32 i;
++
++	for (i = 0; i < req->tr_info_arr_len; i++) {
++		const struct ipa_mhi_tr_info *tr = &req->tr_info_arr[i];
++
++		dev_info(dev, "imp:   channel %u: ring at %#llx, %llu bytes, rp %#llx, wp %#llx, poll %u, burst mode %u\n",
++			 tr->ch_id, tr->ring_iova, tr->ring_len, tr->rp, tr->wp,
++			 tr->poll_cfg, tr->brst_mode_type);
++	}
++	for (i = 0; i < req->er_info_arr_len; i++) {
++		const struct ipa_mhi_er_info *er = &req->er_info_arr[i];
++
++		dev_info(dev, "imp:   event ring %u: ring at %#llx, %llu bytes, rp %#llx, wp %#llx, moderation %u cycles / %u events, interrupt at %#x\n",
++			 er->er_id, er->ring_iova, er->ring_len, er->rp, er->wp,
++			 er->intmod_cycles, er->intmod_count, er->msi_addr);
++	}
++	for (i = 0; i < req->ctrl_addr_map_info_len; i++)
++		dev_info(dev, "imp:   control memory: %#llx (bus %#llx), %llu bytes\n",
++			 req->ctrl_addr_map_info[i].pa,
++			 req->ctrl_addr_map_info[i].iova,
++			 req->ctrl_addr_map_info[i].size);
++	for (i = 0; i < req->data_addr_map_info_len; i++)
++		dev_info(dev, "imp:   data memory: %#llx (bus %#llx), %llu bytes\n",
++			 req->data_addr_map_info[i].pa,
++			 req->data_addr_map_info[i].iova,
++			 req->data_addr_map_info[i].size);
++}
++
++/* Let the second modem reach the memory the main modem named.  The main
++ * modem was not offered bus addresses of its own, so it expects the second
++ * modem to use the addresses the memory really has.
++ */
++static int ipa_imp_alloc_map(struct ipa_imp *imp, struct iommu_domain *domain,
++			     const struct ipa_mhi_mem_addr_info *info, u32 count)
++{
++	u32 i;
++	int ret;
++
++	for (i = 0; i < count; i++) {
++		if (info[i].iova && info[i].iova != info[i].pa)
++			return -EINVAL;
++
++		ret = ipa_imp_map(imp, domain, info[i].pa, info[i].size,
++				  ipa_imp_prot(imp->ipa, info[i].pa));
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++void ipa_imp_alloc_channel(struct ipa *ipa,
++			   const struct ipa_mhi_alloc_channel_req *req,
++			   struct ipa_mhi_alloc_channel_rsp *rsp)
++{
++	struct ipa_imp *imp = &ipa_imp;
++	struct mhi_controller *mhi_cntrl;
++	struct iommu_domain *domain;
++	struct mhi_device *mhi_dev;
++	u32 i;
++	int ret;
++
++	dev_info(ipa->dev, "imp: the main modem asks for %u channels and %u event rings, with %u and %u pieces of memory\n",
++		 req->tr_info_arr_len, req->er_info_arr_len,
++		 req->ctrl_addr_map_info_len, req->data_addr_map_info_len);
++
++	if (req->tr_info_arr_len > IPA_QMI_MHI_CHANNELS_MAX ||
++	    req->er_info_arr_len > IPA_QMI_MHI_CHANNELS_MAX ||
++	    req->ctrl_addr_map_info_len > IPA_QMI_MHI_MAPPINGS_MAX ||
++	    req->data_addr_map_info_len > IPA_QMI_MHI_MAPPINGS_MAX) {
++		ipa_imp_refuse(req, rsp);
++		return;
++	}
++	ipa_imp_alloc_log(ipa, req);
++
++	mutex_lock(&imp->mutex);
++
++	mhi_dev = imp->mhi_dev;
++	if (!imp_grant || imp->state != IPA_IMP_READY || !mhi_dev) {
++		dev_info(ipa->dev, "imp: refused (%s)\n",
++			 !imp_grant ? "told to" : "nothing to give");
++		goto err_refuse;
++	}
++	mhi_cntrl = mhi_dev->mhi_cntrl;
++
++	domain = iommu_get_domain_for_dev(mhi_cntrl->cntrl_dev);
++	if (!domain)
++		goto err_refuse;
++
++	ret = ipa_imp_alloc_map(imp, domain, req->data_addr_map_info,
++				req->data_addr_map_info_len);
++	if (!ret)
++		ret = ipa_imp_alloc_map(imp, domain, req->ctrl_addr_map_info,
++					req->ctrl_addr_map_info_len);
++	if (ret)
++		goto err_unmap;
++	ipa_imp_step(ipa, "the second modem can reach the main modem's memory");
++
++	for (i = 0; i < req->tr_info_arr_len; i++) {
++		const struct ipa_mhi_tr_info *tr = &req->tr_info_arr[i];
++		const struct ipa_mhi_er_info *er = NULL;
++		struct mhi_chan *mhi_chan;
++		u32 j;
++
++		if (tr->ch_id == mhi_dev->ul_chan->chan)
++			mhi_chan = mhi_dev->ul_chan;
++		else if (tr->ch_id == mhi_dev->dl_chan->chan)
++			mhi_chan = mhi_dev->dl_chan;
++		else
++			goto err_unmap;
++
++		for (j = 0; j < req->er_info_arr_len; j++)
++			if (req->er_info_arr[j].er_id == mhi_chan->er_index)
++				er = &req->er_info_arr[j];
++		if (!er)
++			goto err_unmap;
++
++		ipa_imp_contexts(mhi_cntrl, mhi_chan, tr, er);
++	}
++	ipa_imp_step(ipa, "contexts written");
++
++	if (imp_start) {
++		ret = mhi_prepare_for_transfer(mhi_dev);
++		if (ret) {
++			dev_err(ipa->dev, "imp: error %d starting the channels\n",
++				ret);
++			goto err_unmap;
++		}
++		ipa_imp_step(ipa, "channels started");
++	} else {
++		ipa_imp_step(ipa, "channels not started (told not to)");
++	}
++
++	if (imp_hold_ms) {
++		dev_info(ipa->dev, "imp: holding the answer for %u ms\n",
++			 imp_hold_ms);
++		msleep(imp_hold_ms);
++		dev_info(ipa->dev, "imp: answering now\n");
++	}
++
++	rsp->rsp.result = QMI_RESULT_SUCCESS_V01;
++	rsp->alloc_resp_arr_valid = 1;
++	rsp->alloc_resp_arr[0].ch_id = mhi_dev->ul_chan->chan;
++	rsp->alloc_resp_arr[0].is_success = 1;
++	rsp->alloc_resp_arr[1].ch_id = mhi_dev->dl_chan->chan;
++	rsp->alloc_resp_arr[1].is_success = 1;
++	rsp->alloc_resp_arr_len = 2;
++
++	imp->state = IPA_IMP_STARTED;
++
++	if (imp->scratch) {
++		imp->scratch_looks = 0;
++		schedule_delayed_work(&imp->scratch_work, msecs_to_jiffies(100));
++	}
++
++	mutex_unlock(&imp->mutex);
++
++	return;
++
++err_unmap:
++	ipa_imp_unmap(imp, domain);
++err_refuse:
++	mutex_unlock(&imp->mutex);
++	ipa_imp_refuse(req, rsp);
++}
++
++int ipa_imp_clk_vote(struct ipa *ipa, bool vote)
++{
++	struct ipa_imp *imp = &ipa_imp;
++	int ret = 0;
++
++	mutex_lock(&imp->mutex);
++
++	if (imp->state != IPA_IMP_STARTED) {
++		ret = -ENOTCONN;
++	} else if (vote == imp->voted) {
++		ret = -EALREADY;
++	} else if (vote) {
++		ret = mhi_device_get_sync(imp->mhi_dev);
++		if (!ret)
++			imp->voted = true;
++	} else {
++		mhi_device_put(imp->mhi_dev);
++		imp->voted = false;
++	}
++
++	mutex_unlock(&imp->mutex);
++
++	dev_info_ratelimited(ipa->dev, "imp: the main modem wants the link %s: %d\n",
++			     vote ? "awake" : "free to sleep", ret);
++
++	return ret;
++}
++
++static const struct mhi_device_id ipa_imp_mhi_match[] = {
++	{ .chan = "IP_HW_OFFLOAD_0" },
++	{ },
++};
++
++static struct mhi_driver ipa_imp_mhi_driver = {
++	.id_table	= ipa_imp_mhi_match,
++	.probe		= ipa_imp_mhi_probe,
++	.remove		= ipa_imp_mhi_remove,
++	.status_cb	= ipa_imp_mhi_status,
++	.driver		= {
++		.name	= "ipa-imp",
++	},
++};
++
++int ipa_imp_init(struct ipa *ipa)
++{
++	struct ipa_imp *imp = &ipa_imp;
++	int ret;
++
++	mutex_lock(&imp->mutex);
++	if (imp->ipa) {
++		mutex_unlock(&imp->mutex);
++		return -EBUSY;
++	}
++	imp->ipa = ipa;
++	mutex_unlock(&imp->mutex);
++
++	ret = mhi_driver_register(&ipa_imp_mhi_driver);
++	if (ret) {
++		mutex_lock(&imp->mutex);
++		imp->ipa = NULL;
++		mutex_unlock(&imp->mutex);
++	}
++
++	return ret;
++}
++
++void ipa_imp_exit(struct ipa *ipa)
++{
++	struct ipa_imp *imp = &ipa_imp;
++
++	if (imp->ipa != ipa)
++		return;
++
++	mhi_driver_unregister(&ipa_imp_mhi_driver);
++
++	mutex_lock(&imp->mutex);
++	imp->ipa = NULL;
++	mutex_unlock(&imp->mutex);
++}
+diff --git a/drivers/net/ipa/ipa_imp.h b/drivers/net/ipa/ipa_imp.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/net/ipa/ipa_imp.h
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++
++#ifndef _IPA_IMP_H_
++#define _IPA_IMP_H_
++
++#include <linux/types.h>
++
++struct ipa;
++struct ipa_mhi_alloc_channel_req;
++struct ipa_mhi_alloc_channel_rsp;
++
++/**
++ * ipa_imp_init() - Start looking out for a second modem
++ * @ipa:	IPA pointer
++ *
++ * Return:	0 if successful, or a negative error code
++ */
++int ipa_imp_init(struct ipa *ipa);
++
++/**
++ * ipa_imp_exit() - Inverse of ipa_imp_init()
++ * @ipa:	IPA pointer
++ */
++void ipa_imp_exit(struct ipa *ipa);
++
++/**
++ * ipa_imp_alloc_channel() - The main modem asks for the second modem's channels
++ * @ipa:	IPA pointer
++ * @req:	What it asks for: its rings, and the memory they are in
++ * @rsp:	The answer to send, filled in here
++ */
++void ipa_imp_alloc_channel(struct ipa *ipa,
++			   const struct ipa_mhi_alloc_channel_req *req,
++			   struct ipa_mhi_alloc_channel_rsp *rsp);
++
++/**
++ * ipa_imp_clk_vote() - The main modem wants the link awake, or lets it sleep
++ * @ipa:	IPA pointer
++ * @vote:	True to keep the link to the second modem awake
++ *
++ * Return:	0 if successful, or a negative error code
++ */
++int ipa_imp_clk_vote(struct ipa *ipa, bool vote);
++
++#endif /* _IPA_IMP_H_ */
+diff --git a/drivers/net/ipa/ipa_main.c b/drivers/net/ipa/ipa_main.c
+--- a/drivers/net/ipa/ipa_main.c
++++ b/drivers/net/ipa/ipa_main.c
+@@ -21,6 +21,7 @@
+ #include "ipa_cmd.h"
+ #include "ipa_data.h"
+ #include "ipa_endpoint.h"
++#include "ipa_imp.h"
+ #include "ipa_interrupt.h"
+ #include "ipa_mem.h"
+ #include "ipa_modem.h"
+@@ -914,6 +915,12 @@
+ 	if (ret)
+ 		goto err_deconfig;
+ done:
++	/* A second modem may turn up, or not: without the proxy for it the
++	 * IPA works as before.
++	 */
++	if (ipa_imp_init(ipa))
++		dev_warn(dev, "no proxy for a second modem\n");
++
+ 	(void)pm_runtime_put_autosuspend(dev);
+ 
+ 	return 0;
+@@ -958,6 +965,8 @@
+ 	power = ipa->power;
+ 	interrupt = ipa->interrupt;
+ 
++	ipa_imp_exit(ipa);
++
+ 	/* Prevent the modem from triggering a call to ipa_setup().  This
+ 	 * also ensures a modem-initiated setup that's underway completes.
+ 	 */
+diff --git a/drivers/net/ipa/ipa_qmi.c b/drivers/net/ipa/ipa_qmi.c
+--- a/drivers/net/ipa/ipa_qmi.c
++++ b/drivers/net/ipa/ipa_qmi.c
+@@ -5,10 +5,12 @@
+  */
+ 
+ #include <linux/qrtr.h>
++#include <linux/slab.h>
+ #include <linux/string.h>
+ #include <linux/types.h>
+ 
+ #include "ipa.h"
++#include "ipa_imp.h"
+ #include "ipa_mem.h"
+ #include "ipa_modem.h"
+ #include "ipa_qmi_msg.h"
+@@ -156,6 +158,7 @@
+ 
+ 	/* The modem client and server go away at the same time */
+ 	memset(&ipa_qmi->modem_sq, 0, sizeof(ipa_qmi->modem_sq));
++	memset(&ipa_qmi->modem_client_sq, 0, sizeof(ipa_qmi->modem_client_sq));
+ 
+ 	/* initial_boot doesn't change when modem reboots */
+ 	/* uc_ready doesn't change when modem reboots */
+@@ -185,6 +188,11 @@
+ 	ipa_qmi = container_of(qmi, struct ipa_qmi, server_handle);
+ 	ipa = container_of(ipa_qmi, struct ipa, qmi);
+ 
++	/* The request comes from the modem's client of this service, and
++	 * that is where it wants the indications it registers for here.
++	 */
++	ipa_qmi->modem_client_sq = *sq;
++
+ 	rsp.rsp.result = QMI_RESULT_SUCCESS_V01;
+ 	rsp.rsp.error = QMI_ERR_NONE_V01;
+ 
+@@ -230,6 +238,71 @@
+ }
+ 
+ /* The server handles two request message types sent by the modem. */
++/* The main modem asks for the channels of a second modem: see "ipa_imp.c" */
++static void ipa_server_mhi_alloc_channel(struct qmi_handle *qmi,
++					 struct sockaddr_qrtr *sq,
++					 struct qmi_txn *txn,
++					 const void *decoded)
++{
++	struct ipa_mhi_alloc_channel_rsp *rsp;
++	struct ipa_qmi *ipa_qmi;
++	struct ipa *ipa;
++	int ret;
++
++	ipa_qmi = container_of(qmi, struct ipa_qmi, server_handle);
++	ipa = container_of(ipa_qmi, struct ipa, qmi);
++
++	rsp = kzalloc(sizeof(*rsp), GFP_KERNEL);
++	if (!rsp)
++		return;
++
++	ipa_imp_alloc_channel(ipa, decoded, rsp);
++
++	ret = qmi_send_response(qmi, sq, txn, IPA_QMI_MHI_ALLOC_CHANNEL,
++				IPA_QMI_MHI_ALLOC_CHANNEL_RSP_SZ,
++				ipa_mhi_alloc_channel_rsp_ei, rsp);
++	if (ret)
++		dev_err(ipa->dev,
++			"error %d sending MHI alloc channel response\n", ret);
++	else
++		dev_info(ipa->dev, "imp: answered the main modem: %s\n",
++			 rsp->rsp.result == QMI_RESULT_SUCCESS_V01 ?
++			 "granted" : "refused");
++
++	kfree(rsp);
++}
++
++/* The main modem wants the link to a second modem awake, or lets it sleep */
++static void ipa_server_mhi_clk_vote(struct qmi_handle *qmi,
++				    struct sockaddr_qrtr *sq,
++				    struct qmi_txn *txn,
++				    const void *decoded)
++{
++	const struct ipa_mhi_clk_vote_req *req = decoded;
++	struct ipa_mhi_clk_vote_rsp rsp = { };
++	struct ipa_qmi *ipa_qmi;
++	struct ipa *ipa;
++	int ret;
++
++	ipa_qmi = container_of(qmi, struct ipa_qmi, server_handle);
++	ipa = container_of(ipa_qmi, struct ipa, qmi);
++
++	if (ipa_imp_clk_vote(ipa, !!req->mhi_vote)) {
++		rsp.rsp.result = QMI_RESULT_FAILURE_V01;
++		rsp.rsp.error = QMI_ERR_INCOMPATIBLE_STATE_V01;
++	} else {
++		rsp.rsp.result = QMI_RESULT_SUCCESS_V01;
++		rsp.rsp.error = QMI_ERR_NONE_V01;
++	}
++
++	ret = qmi_send_response(qmi, sq, txn, IPA_QMI_MHI_CLK_VOTE,
++				IPA_QMI_MHI_CLK_VOTE_RSP_SZ,
++				ipa_mhi_clk_vote_rsp_ei, &rsp);
++	if (ret)
++		dev_err(ipa->dev,
++			"error %d sending MHI clock vote response\n", ret);
++}
++
+ static const struct qmi_msg_handler ipa_server_msg_handlers[] = {
+ 	{
+ 		.type		= QMI_REQUEST,
+@@ -244,10 +317,38 @@
+ 		.ei		= ipa_driver_init_complete_req_ei,
+ 		.decoded_size	= IPA_QMI_DRIVER_INIT_COMPLETE_REQ_SZ,
+ 		.fn		= ipa_server_driver_init_complete,
++	},
++	{
++		.type		= QMI_REQUEST,
++		.msg_id		= IPA_QMI_MHI_ALLOC_CHANNEL,
++		.ei		= ipa_mhi_alloc_channel_req_ei,
++		.decoded_size	= sizeof(struct ipa_mhi_alloc_channel_req),
++		.fn		= ipa_server_mhi_alloc_channel,
+ 	},
++	{
++		.type		= QMI_REQUEST,
++		.msg_id		= IPA_QMI_MHI_CLK_VOTE,
++		.ei		= ipa_mhi_clk_vote_req_ei,
++		.decoded_size	= sizeof(struct ipa_mhi_clk_vote_req),
++		.fn		= ipa_server_mhi_clk_vote,
++	},
+ 	{ },
+ };
++
++/* Send the main modem an MHI_READY indication: a second modem is up */
++int ipa_qmi_mhi_ready(struct ipa *ipa, const struct ipa_mhi_ready_ind *ind)
++{
++	struct ipa_qmi *ipa_qmi = &ipa->qmi;
+ 
++	if (ipa_qmi->modem_client_sq.sq_family != AF_QIPCRTR)
++		return -ENOTCONN;
++
++	return qmi_send_indication(&ipa_qmi->server_handle,
++				   &ipa_qmi->modem_client_sq,
++				   IPA_QMI_MHI_READY, IPA_QMI_MHI_READY_IND_SZ,
++				   ipa_mhi_ready_ind_ei, ind);
++}
++
+ /* Handle an INIT_DRIVER response message from the modem. */
+ static void ipa_client_init_driver(struct qmi_handle *qmi,
+ 				   struct sockaddr_qrtr *sq,
+diff --git a/drivers/net/ipa/ipa_qmi.h b/drivers/net/ipa/ipa_qmi.h
+--- a/drivers/net/ipa/ipa_qmi.h
++++ b/drivers/net/ipa/ipa_qmi.h
+@@ -12,6 +12,7 @@
+ #include <linux/soc/qcom/qmi.h>
+ 
+ struct ipa;
++struct ipa_mhi_ready_ind;
+ 
+ /**
+  * struct ipa_qmi - QMI state associated with an IPA
+@@ -33,6 +34,9 @@
+ 	struct sockaddr_qrtr modem_sq;
+ 	struct work_struct init_driver_work;
+ 
++	/* The modem's own client of the server handle: where indications go */
++	struct sockaddr_qrtr modem_client_sq;
++
+ 	/* Flags used in negotiating readiness */
+ 	bool initial_boot;
+ 	bool uc_ready;
+@@ -63,4 +67,15 @@
+  */
+ void ipa_qmi_teardown(struct ipa *ipa);
+ 
++/**
++ * ipa_qmi_mhi_ready() - Tell the modem that a second modem is up
++ * @ipa:		IPA pointer
++ * @ind:		The indication to send: its channels, and where the
++ *			modem is to ring for them
++ *
++ * Return:	0 if successful, -ENOTCONN if the modem has not asked for
++ *		indications yet, or another negative error code
++ */
++int ipa_qmi_mhi_ready(struct ipa *ipa, const struct ipa_mhi_ready_ind *ind);
++
+ #endif /* !_IPA_QMI_H_ */
+diff --git a/drivers/net/ipa/ipa_qmi_msg.c b/drivers/net/ipa/ipa_qmi_msg.c
+--- a/drivers/net/ipa/ipa_qmi_msg.c
++++ b/drivers/net/ipa/ipa_qmi_msg.c
+@@ -721,4 +721,146 @@
+ 	{
+ 		.data_type	= QMI_EOTI,
+ 	},
++};
++
++/* The messages for a second modem's MHI link.  Their elements are written
++ * with macros: there are many, and they differ in little.
++ */
++#define IPA_MHI_EI(_type, _tlv, _struct, _field, _ei)			\
++	{								\
++		.data_type	= _type,				\
++		.elem_len	= 1,					\
++		.elem_size	= sizeof_field(_struct, _field),	\
++		.tlv_type	= _tlv,					\
++		.offset		= offsetof(_struct, _field),		\
++		.ei_array	= _ei,					\
++	}
++/* The count in front of an array: one byte on the wire, a u32 here */
++#define IPA_MHI_EI_LEN(_tlv, _struct, _field)				\
++	{								\
++		.data_type	= QMI_DATA_LEN,				\
++		.elem_len	= 1,					\
++		.elem_size	= sizeof(u8),				\
++		.tlv_type	= _tlv,					\
++		.offset		= offsetof(_struct, _field),		\
++	}
++#define IPA_MHI_EI_ARRAY(_max, _tlv, _struct, _field, _ei)		\
++	{								\
++		.data_type	= QMI_STRUCT,				\
++		.elem_len	= _max,					\
++		.elem_size	= sizeof_field(_struct, _field[0]),	\
++		.array_type	= VAR_LEN_ARRAY,			\
++		.tlv_type	= _tlv,					\
++		.offset		= offsetof(_struct, _field),		\
++		.ei_array	= _ei,					\
++	}
++#define IPA_MHI_EI_END	{ .data_type = QMI_EOTI, }
++
++static const struct qmi_elem_info ipa_mhi_ch_init_info_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0, struct ipa_mhi_ch_init_info, ch_id, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0, struct ipa_mhi_ch_init_info, er_id, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0, struct ipa_mhi_ch_init_info, ch_doorbell_addr, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0, struct ipa_mhi_ch_init_info, er_doorbell_addr, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0, struct ipa_mhi_ch_init_info, direction_type, NULL),
++	IPA_MHI_EI_END
++};
++
++static const struct qmi_elem_info ipa_mhi_smmu_info_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_smmu_info, iova_ctl_base_addr, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_smmu_info, iova_ctl_size, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_smmu_info, iova_data_base_addr, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_smmu_info, iova_data_size, NULL),
++	IPA_MHI_EI_END
++};
++
++/* QMI message structure definition for struct ipa_mhi_ready_ind */
++const struct qmi_elem_info ipa_mhi_ready_ind_ei[] = {
++	IPA_MHI_EI_LEN(0x01, struct ipa_mhi_ready_ind, ch_info_arr_len),
++	IPA_MHI_EI_ARRAY(IPA_QMI_MHI_CHANNELS_MAX, 0x01, struct ipa_mhi_ready_ind,
++			 ch_info_arr, ipa_mhi_ch_init_info_ei),
++	IPA_MHI_EI(QMI_OPT_FLAG, 0x10, struct ipa_mhi_ready_ind, smmu_info_valid, NULL),
++	IPA_MHI_EI(QMI_STRUCT, 0x10, struct ipa_mhi_ready_ind, smmu_info, ipa_mhi_smmu_info_ei),
++	IPA_MHI_EI_END
++};
++
++static const struct qmi_elem_info ipa_mhi_mem_addr_info_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_mem_addr_info, pa, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_mem_addr_info, iova, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_mem_addr_info, size, NULL),
++	IPA_MHI_EI_END
++};
++
++static const struct qmi_elem_info ipa_mhi_tr_info_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0, struct ipa_mhi_tr_info, ch_id, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_2_BYTE, 0, struct ipa_mhi_tr_info, poll_cfg, NULL),
++	IPA_MHI_EI(QMI_SIGNED_4_BYTE_ENUM, 0, struct ipa_mhi_tr_info, brst_mode_type, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_tr_info, ring_iova, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_tr_info, ring_len, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_tr_info, rp, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_tr_info, wp, NULL),
++	IPA_MHI_EI_END
+ };
++
++static const struct qmi_elem_info ipa_mhi_er_info_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0, struct ipa_mhi_er_info, er_id, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0, struct ipa_mhi_er_info, intmod_cycles, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0, struct ipa_mhi_er_info, intmod_count, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0, struct ipa_mhi_er_info, msi_addr, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_er_info, ring_iova, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_er_info, ring_len, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_er_info, rp, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_8_BYTE, 0, struct ipa_mhi_er_info, wp, NULL),
++	IPA_MHI_EI_END
++};
++
++/* QMI message structure definition for struct ipa_mhi_alloc_channel_req */
++const struct qmi_elem_info ipa_mhi_alloc_channel_req_ei[] = {
++	IPA_MHI_EI_LEN(0x01, struct ipa_mhi_alloc_channel_req, tr_info_arr_len),
++	IPA_MHI_EI_ARRAY(IPA_QMI_MHI_CHANNELS_MAX, 0x01, struct ipa_mhi_alloc_channel_req,
++			 tr_info_arr, ipa_mhi_tr_info_ei),
++	IPA_MHI_EI_LEN(0x02, struct ipa_mhi_alloc_channel_req, er_info_arr_len),
++	IPA_MHI_EI_ARRAY(IPA_QMI_MHI_CHANNELS_MAX, 0x02, struct ipa_mhi_alloc_channel_req,
++			 er_info_arr, ipa_mhi_er_info_ei),
++	IPA_MHI_EI_LEN(0x03, struct ipa_mhi_alloc_channel_req, ctrl_addr_map_info_len),
++	IPA_MHI_EI_ARRAY(IPA_QMI_MHI_MAPPINGS_MAX, 0x03, struct ipa_mhi_alloc_channel_req,
++			 ctrl_addr_map_info, ipa_mhi_mem_addr_info_ei),
++	IPA_MHI_EI_LEN(0x04, struct ipa_mhi_alloc_channel_req, data_addr_map_info_len),
++	IPA_MHI_EI_ARRAY(IPA_QMI_MHI_MAPPINGS_MAX, 0x04, struct ipa_mhi_alloc_channel_req,
++			 data_addr_map_info, ipa_mhi_mem_addr_info_ei),
++	IPA_MHI_EI_END
++};
++
++static const struct qmi_elem_info ipa_mhi_ch_alloc_resp_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0, struct ipa_mhi_ch_alloc_resp, ch_id, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0, struct ipa_mhi_ch_alloc_resp, is_success, NULL),
++	IPA_MHI_EI_END
++};
++
++/* QMI message structure definition for struct ipa_mhi_alloc_channel_rsp */
++const struct qmi_elem_info ipa_mhi_alloc_channel_rsp_ei[] = {
++	IPA_MHI_EI(QMI_STRUCT, 0x02, struct ipa_mhi_alloc_channel_rsp, rsp,
++		   qmi_response_type_v01_ei),
++	IPA_MHI_EI(QMI_OPT_FLAG, 0x10, struct ipa_mhi_alloc_channel_rsp,
++		   alloc_resp_arr_valid, NULL),
++	IPA_MHI_EI_LEN(0x10, struct ipa_mhi_alloc_channel_rsp, alloc_resp_arr_len),
++	IPA_MHI_EI_ARRAY(IPA_QMI_MHI_CHANNELS_MAX, 0x10, struct ipa_mhi_alloc_channel_rsp,
++			 alloc_resp_arr, ipa_mhi_ch_alloc_resp_ei),
++	IPA_MHI_EI_END
++};
++
++/* QMI message structure definition for struct ipa_mhi_clk_vote_req */
++const struct qmi_elem_info ipa_mhi_clk_vote_req_ei[] = {
++	IPA_MHI_EI(QMI_UNSIGNED_1_BYTE, 0x01, struct ipa_mhi_clk_vote_req, mhi_vote, NULL),
++	IPA_MHI_EI(QMI_OPT_FLAG, 0x10, struct ipa_mhi_clk_vote_req, tput_value_valid, NULL),
++	IPA_MHI_EI(QMI_UNSIGNED_4_BYTE, 0x10, struct ipa_mhi_clk_vote_req, tput_value, NULL),
++	IPA_MHI_EI(QMI_OPT_FLAG, 0x11, struct ipa_mhi_clk_vote_req, clk_rate_valid, NULL),
++	IPA_MHI_EI(QMI_SIGNED_4_BYTE_ENUM, 0x11, struct ipa_mhi_clk_vote_req, clk_rate, NULL),
++	IPA_MHI_EI_END
++};
++
++/* QMI message structure definition for struct ipa_mhi_clk_vote_rsp */
++const struct qmi_elem_info ipa_mhi_clk_vote_rsp_ei[] = {
++	IPA_MHI_EI(QMI_STRUCT, 0x02, struct ipa_mhi_clk_vote_rsp, rsp,
++		   qmi_response_type_v01_ei),
++	IPA_MHI_EI_END
++};
+diff --git a/drivers/net/ipa/ipa_qmi_msg.h b/drivers/net/ipa/ipa_qmi_msg.h
+--- a/drivers/net/ipa/ipa_qmi_msg.h
++++ b/drivers/net/ipa/ipa_qmi_msg.h
+@@ -6,7 +6,7 @@
+ #ifndef _IPA_QMI_MSG_H_
+ #define _IPA_QMI_MSG_H_
+ 
+-/* === Only "ipa_qmi" and "ipa_qmi_msg.c" should include this file === */
++/* === Only "ipa_qmi", "ipa_imp" and "ipa_qmi_msg.c" should include this file === */
+ 
+ #include <linux/types.h>
+ 
+@@ -19,6 +19,9 @@
+ #define IPA_QMI_INIT_DRIVER		0x21	/* AP -> modem request */
+ #define IPA_QMI_INIT_COMPLETE		0x22	/* AP -> modem indication */
+ #define IPA_QMI_DRIVER_INIT_COMPLETE	0x35	/* modem -> AP request */
++#define IPA_QMI_MHI_CLK_VOTE		0x3b	/* modem -> AP request */
++#define IPA_QMI_MHI_READY		0x3c	/* AP -> modem indication */
++#define IPA_QMI_MHI_ALLOC_CHANNEL	0x3d	/* modem -> AP request */
+ 
+ /* The maximum size required for message types.  These sizes include
+  * the message data, along with type (1 byte) and length (2 byte)
+@@ -32,9 +35,14 @@
+ #define IPA_QMI_INIT_COMPLETE_IND_SZ		7	/* <- server handle */
+ #define IPA_QMI_DRIVER_INIT_COMPLETE_REQ_SZ	4	/* -> server handle */
+ #define IPA_QMI_DRIVER_INIT_COMPLETE_RSP_SZ	7	/* <- server handle */
++#define IPA_QMI_MHI_CLK_VOTE_REQ_SZ		18	/* -> server handle */
++#define IPA_QMI_MHI_CLK_VOTE_RSP_SZ		7	/* <- server handle */
++#define IPA_QMI_MHI_READY_IND_SZ		123	/* <- server handle */
++#define IPA_QMI_MHI_ALLOC_CHANNEL_REQ_SZ	808	/* -> server handle */
++#define IPA_QMI_MHI_ALLOC_CHANNEL_RSP_SZ	23	/* <- server handle */
+ 
+ /* Maximum size of messages we expect the AP to receive (max of above) */
+-#define IPA_QMI_SERVER_MAX_RCV_SZ		8
++#define IPA_QMI_SERVER_MAX_RCV_SZ		808
+ #define IPA_QMI_CLIENT_MAX_RCV_SZ		25
+ 
+ /* Request message for the IPA_QMI_INDICATION_REGISTER request */
+@@ -245,8 +253,116 @@
+ 	 */
+ 	u8				modem_driver_init_pending_valid;
+ 	u8				modem_driver_init_pending;
++};
++
++/* The messages below are for a second modem that the main one reaches over
++ * MHI: see "ipa_imp.c".
++ */
++#define IPA_QMI_MHI_CHANNELS_MAX	6
++#define IPA_QMI_MHI_MAPPINGS_MAX	6
++
++/* One channel of the second modem, in the IPA_QMI_MHI_READY indication */
++struct ipa_mhi_ch_init_info {
++	u8 ch_id;
++	u8 er_id;
++	u32 ch_doorbell_addr;	/* where the main modem is to ring for it */
++	u32 er_doorbell_addr;
++	u32 direction_type;	/* enum dma_data_direction */
++};
++
++/* Bus address ranges the main modem may use, if they are not its own */
++struct ipa_mhi_smmu_info {
++	u64 iova_ctl_base_addr;
++	u64 iova_ctl_size;
++	u64 iova_data_base_addr;
++	u64 iova_data_size;
+ };
+ 
++/* The IPA_QMI_MHI_READY indication: the second modem is up */
++struct ipa_mhi_ready_ind {
++	u32 ch_info_arr_len;
++	struct ipa_mhi_ch_init_info ch_info_arr[IPA_QMI_MHI_CHANNELS_MAX];
++	u8 smmu_info_valid;
++	struct ipa_mhi_smmu_info smmu_info;
++};
++
++/* Memory of the main modem the second modem has to reach */
++struct ipa_mhi_mem_addr_info {
++	u64 pa;
++	u64 iova;
++	u64 size;
++};
++
++enum ipa_mhi_brst_mode {
++	IPA_MHI_BRST_MODE_DEFAULT	= 0,
++	IPA_MHI_BRST_MODE_ENABLED	= 1,
++	IPA_MHI_BRST_MODE_DISABLED	= 2,
++};
++
++/* A transfer ring the main modem has made for one channel */
++struct ipa_mhi_tr_info {
++	u8 ch_id;
++	u16 poll_cfg;
++	u32 brst_mode_type;	/* enum ipa_mhi_brst_mode */
++	u64 ring_iova;
++	u64 ring_len;
++	u64 rp;
++	u64 wp;
++};
++
++/* An event ring the main modem has made */
++struct ipa_mhi_er_info {
++	u8 er_id;
++	u32 intmod_cycles;
++	u32 intmod_count;
++	u32 msi_addr;
++	u64 ring_iova;
++	u64 ring_len;
++	u64 rp;
++	u64 wp;
++};
++
++/* Request message for the IPA_QMI_MHI_ALLOC_CHANNEL request */
++struct ipa_mhi_alloc_channel_req {
++	u32 tr_info_arr_len;
++	struct ipa_mhi_tr_info tr_info_arr[IPA_QMI_MHI_CHANNELS_MAX];
++	u32 er_info_arr_len;
++	struct ipa_mhi_er_info er_info_arr[IPA_QMI_MHI_CHANNELS_MAX];
++	u32 ctrl_addr_map_info_len;
++	struct ipa_mhi_mem_addr_info ctrl_addr_map_info[IPA_QMI_MHI_MAPPINGS_MAX];
++	u32 data_addr_map_info_len;
++	struct ipa_mhi_mem_addr_info data_addr_map_info[IPA_QMI_MHI_MAPPINGS_MAX];
++};
++
++struct ipa_mhi_ch_alloc_resp {
++	u8 ch_id;
++	u8 is_success;
++};
++
++/* Response message for the IPA_QMI_MHI_ALLOC_CHANNEL request */
++struct ipa_mhi_alloc_channel_rsp {
++	struct qmi_response_type_v01 rsp;
++	u8 alloc_resp_arr_valid;
++	u32 alloc_resp_arr_len;
++	struct ipa_mhi_ch_alloc_resp alloc_resp_arr[IPA_QMI_MHI_CHANNELS_MAX];
++};
++
++/* Request message for the IPA_QMI_MHI_CLK_VOTE request */
++struct ipa_mhi_clk_vote_req {
++	u8 mhi_vote;
++	u8 tput_value_valid;
++	u32 tput_value;
++	u8 clk_rate_valid;
++	u32 clk_rate;
++};
++
++/* The response to a IPA_QMI_MHI_CLK_VOTE request consists only of a
++ * standard QMI response.
++ */
++struct ipa_mhi_clk_vote_rsp {
++	struct qmi_response_type_v01 rsp;
++};
++
+ /* Message structure definitions defined in "ipa_qmi_msg.c" */
+ extern const struct qmi_elem_info ipa_indication_register_req_ei[];
+ extern const struct qmi_elem_info ipa_indication_register_rsp_ei[];
+@@ -258,5 +374,10 @@
+ extern const struct qmi_elem_info ipa_mem_range_ei[];
+ extern const struct qmi_elem_info ipa_init_modem_driver_req_ei[];
+ extern const struct qmi_elem_info ipa_init_modem_driver_rsp_ei[];
++extern const struct qmi_elem_info ipa_mhi_ready_ind_ei[];
++extern const struct qmi_elem_info ipa_mhi_alloc_channel_req_ei[];
++extern const struct qmi_elem_info ipa_mhi_alloc_channel_rsp_ei[];
++extern const struct qmi_elem_info ipa_mhi_clk_vote_req_ei[];
++extern const struct qmi_elem_info ipa_mhi_clk_vote_rsp_ei[];
+ 
+ #endif /* !_IPA_QMI_MSG_H_ */
+-- 
+2.43.0
+

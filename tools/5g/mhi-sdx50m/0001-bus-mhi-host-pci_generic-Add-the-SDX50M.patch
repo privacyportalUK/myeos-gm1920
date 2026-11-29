@@ -35,12 +35,20 @@ With this the modem loads its firmware, starts, takes 1,500 loopback
 transfers of up to 16 KB without loss, joins QRTR as two nodes and hands
 over its storage on the EFS channel.
 
+Channels 104 and 105 with event rings 5 and 6 (IP_HW_OFFLOAD_0) are the
+link between this modem and the SM8150's own. Their rings are the main
+modem's memory, as are the first 60 MB of the window, so the entry marks
+them as someone else's and keeps its own pool, now 8 MB, above that part
+of the window. The IPA driver's proxy for the link fills in their
+contexts and starts them. With them in the table the modem starts,
+loops back and joins QRTR as before.
+
 Built as a module on the phone against 7.4-rc1 and tested there. The
 device tree side (pcie1 and its PHY enabled, PERST active low) is not
 part of this patch.
 ---
-  drivers/bus/mhi/host/pci_generic.c |  179 +++++++++++++++++++++++++++++++++++++
-  1 file changed, 179 insertions(+)
+  drivers/bus/mhi/host/pci_generic.c |  199 +++++++++++++++++++++++++++++++++++++
+  1 file changed, 199 insertions(+)
 
 --- a/drivers/bus/mhi/host/pci_generic.c
 +++ b/drivers/bus/mhi/host/pci_generic.c
@@ -62,34 +70,35 @@ part of this patch.
  #define MHI_PCI_DEFAULT_BAR_NUM 0
  
  #define MHI_POST_RESET_DELAY_MS 2000
-@@ -47,6 +51,11 @@
+@@ -47,6 +51,13 @@
   *		   of inband wake support (such as sdx24)
   * @no_m3: M3 not supported
   * @reset_on_remove: Set true for devices that require SoC during driver removal
 + * @iova_start: lowest bus address the device can reach (optional)
 + * @iova_stop: highest bus address the device can reach. Zero means everything
 + *	       that @dma_data_width allows
++ * @iova_shared: with an address window: how much of its bottom end belongs
++ *		 to someone else, whose memory is mapped there one to one
 + * @bb_pool_size: with an address window: size of the pool at the top of it
 + *		  that all data is copied through
   */
  struct mhi_pci_dev_info {
  	const struct mhi_controller_config *config;
-@@ -62,6 +71,9 @@
+@@ -62,6 +73,10 @@
  	bool sideband_wake;
  	bool no_m3;
  	bool reset_on_remove;
 +	dma_addr_t iova_start;
 +	dma_addr_t iova_stop;
++	size_t iova_shared;
 +	size_t bb_pool_size;
  };
  
  #define MHI_CHANNEL_CONFIG_UL(ch_num, ch_name, el_count, ev_ring) \
-@@ -434,8 +446,65 @@
- 	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
- 	.dma_data_width = 32,
+@@ -436,6 +451,80 @@
  	.sideband_wake = true,
-+};
-+
+ };
+ 
 +/*
 + * SDX50M (X50): the 5G-only modem beside the SM8150 in "fusion" phones such
 + * as the OnePlus 7 Pro 5G. It has no flash of its own. The boot ROM takes
@@ -97,10 +106,19 @@ part of this patch.
 + * its log to BL. The channels, their event rings and their sizes follow the
 + * downstream device tree for this modem (sm8150 "mhi_0").
 + *
++ * Channels 104 and 105 with event rings 5 and 6 are the link between this
++ * modem and the SM8150's own. Their rings are the main modem's memory and
++ * their contents never pass through the kernel: the IPA driver's proxy for
++ * that link fills in their contexts and starts them (IP_HW_OFFLOAD_0). The
++ * first 60 MB of the address window are that modem's memory as well.
++ *
 + * Still to add from that table: QMI0 (14/15), QMI1 (16/17), IP_CTRL (18/19),
-+ * TF (22/23), DCI (26/27), DUN (32/33), and the hardware channels 104/105
-+ * that the IPA of the SM8150 drives directly.
++ * TF (22/23), DCI (26/27), DUN (32/33).
 + */
++#define MHI_CHANNEL_CONFIG_OFFLOAD(ch_num, ch_name, direction, ev_ring, lpm) 	{								.num = ch_num,						.name = ch_name,					.num_elements = 1,	/* not used, must not be 0 */ 		.event_ring = ev_ring,					.dir = direction,					.ee_mask = BIT(MHI_EE_AMSS),				.pollcfg = 0,						.doorbell = MHI_DB_BRST_DISABLE,			.lpm_notify = lpm,					.offload_channel = true,				.doorbell_mode_switch = false,			}
++
++#define MHI_EVENT_CONFIG_OFFLOAD(ev_ring, ch_num) 	{							.num_elements = 0,				.irq_moderation_ms = 0,				.irq = (ev_ring) + 1,				.priority = 1,					.mode = MHI_DB_BRST_ENABLE,			.data_type = MHI_ER_DATA,			.hardware_event = true,				.client_managed = true,				.offload_channel = true,			.channel = ch_num,			}
++
 +static const struct mhi_channel_config mhi_qcom_sdx50m_channels[] = {
 +	MHI_CHANNEL_CONFIG_UL(0, "LOOPBACK", 64, 2),
 +	MHI_CHANNEL_CONFIG_DL(1, "LOOPBACK", 32, 2),
@@ -113,8 +131,10 @@ part of this patch.
 +	MHI_CHANNEL_CONFIG_UL(20, "IPCR", 64, 2),
 +	MHI_CHANNEL_CONFIG_DL(21, "IPCR", 32, 2),
 +	MHI_CHANNEL_CONFIG_DL_SBL(25, "BL", 64, 2),
- };
- 
++	MHI_CHANNEL_CONFIG_OFFLOAD(104, "IP_HW_OFFLOAD_0", DMA_TO_DEVICE, 5, false),
++	MHI_CHANNEL_CONFIG_OFFLOAD(105, "IP_HW_OFFLOAD_0", DMA_FROM_DEVICE, 6, true),
++};
++
 +static struct mhi_event_config mhi_qcom_sdx50m_events[] = {
 +	/* first ring is the control ring */
 +	MHI_EVENT_CONFIG_CTRL(0, 32),
@@ -122,6 +142,11 @@ part of this patch.
 +	MHI_EVENT_CONFIG_SW_DATA(1, 256),
 +	MHI_EVENT_CONFIG_SW_DATA(2, 256),
 +	MHI_EVENT_CONFIG_SW_DATA(3, 256),
++	/* downstream: bandwidth requests, which are not asked for here */
++	MHI_EVENT_CONFIG_SW_DATA(4, 64),
++	/* the main modem's, for channels 104 and 105 */
++	MHI_EVENT_CONFIG_OFFLOAD(5, 104),
++	MHI_EVENT_CONFIG_OFFLOAD(6, 105),
 +};
 +
 +static const struct mhi_controller_config mhi_qcom_sdx50m_config = {
@@ -144,13 +169,14 @@ part of this patch.
 +	/* "qcom,addr-win" and the "mhi_region" pool downstream */
 +	.iova_start = 0xa0000000,
 +	.iova_stop = 0xa4bfffff,
-+	.bb_pool_size = SZ_16M,
++	.iova_shared = 60 * SZ_1M,
++	.bb_pool_size = SZ_8M,
 +};
 +
  static const struct mhi_channel_config mhi_quectel_em1xx_channels[] = {
  	MHI_CHANNEL_CONFIG_UL(0, "NMEA", 32, 0),
  	MHI_CHANNEL_CONFIG_DL(1, "NMEA", 32, 0),
-@@ -979,6 +1048,8 @@
+@@ -979,6 +1068,8 @@
  		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx35_info },
  	{ PCI_DEVICE(PCI_VENDOR_ID_QCOM, 0x0304),
  		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx24_info },
@@ -159,7 +185,7 @@ part of this patch.
  	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0306, PCI_VENDOR_ID_QCOM, 0x010c),
  		.driver_data = (kernel_ulong_t) &mhi_foxconn_sdx55_info },
  	/* EM919x (sdx55), use the same vid:pid as qcom-sdx55m */
-@@ -1116,8 +1187,88 @@
+@@ -1116,8 +1207,88 @@
  	unsigned long status;
  	bool no_m3;
  	bool reset_on_remove;
@@ -215,7 +241,7 @@ part of this patch.
 +		      buf_info->len);
 +}
 +
-+static int mhi_pci_bb_pool_init(struct pci_dev *pdev, size_t size)
++static int mhi_pci_bb_pool_init(struct pci_dev *pdev, size_t size, size_t shared)
 +{
 +	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
 +	struct mhi_controller *mhi_cntrl = &mhi_pdev->mhi_cntrl;
@@ -226,9 +252,9 @@ part of this patch.
 +	if (!mhi_pdev->bb_virt)
 +		return -ENOMEM;
 +
-+	if (mhi_pdev->bb_dma < mhi_cntrl->iova_start ||
++	if (mhi_pdev->bb_dma < mhi_cntrl->iova_start + shared ||
 +	    mhi_pdev->bb_dma + size - 1 > mhi_cntrl->iova_stop) {
-+		dev_err(&pdev->dev, "buffer pool at %pad is outside the address window\n",
++		dev_err(&pdev->dev, "buffer pool at %pad is outside the part of the address window that is this driver's\n",
 +			&mhi_pdev->bb_dma);
 +		return -ERANGE;
 +	}
@@ -248,7 +274,7 @@ part of this patch.
  static int mhi_pci_read_reg(struct mhi_controller *mhi_cntrl,
  			    void __iomem *addr, u32 *out)
  {
-@@ -1415,6 +1566,19 @@
+@@ -1415,6 +1586,19 @@
  	mhi_cntrl->cntrl_dev = &pdev->dev;
  	mhi_cntrl->iova_start = 0;
  	mhi_cntrl->iova_stop = (dma_addr_t)DMA_BIT_MASK(dma_data_width);
@@ -268,33 +294,33 @@ part of this patch.
  	mhi_cntrl->fw_image = info->fw;
  	mhi_cntrl->edl_image = info->edl;
  	mhi_cntrl->no_m3 = info->no_m3;
-@@ -1451,6 +1615,13 @@
+@@ -1450,6 +1634,13 @@
+ 		return err;
  
  	pci_set_drvdata(pdev, mhi_pdev);
- 
++
 +	/* Before anything else is mapped, so that it gets the top of the window */
 +	if (mhi_pdev->addr_win && info->bb_pool_size) {
-+		err = mhi_pci_bb_pool_init(pdev, info->bb_pool_size);
++		err = mhi_pci_bb_pool_init(pdev, info->bb_pool_size, info->iova_shared);
 +		if (err)
 +			return err;
 +	}
-+
+ 
  	/* Have stored pci confspace at hand for restore in sudden PCI error.
  	 * cache the state locally and discard the PCI core one.
- 	 */
-@@ -1461,6 +1632,11 @@
- 	err = mhi_register_controller(mhi_cntrl, mhi_cntrl_config);
+@@ -1462,6 +1653,11 @@
  	if (err)
  		return err;
-+
+ 
 +	if (mhi_pdev->bb_pool) {
 +		mhi_cntrl->map_single = mhi_pci_map_bb;
 +		mhi_cntrl->unmap_single = mhi_pci_unmap_bb;
 +	}
- 
++
  	/* MHI bus does not power up the controller by default */
  	err = mhi_prepare_for_power_up(mhi_cntrl);
-@@ -1524,6 +1700,9 @@
+ 	if (err) {
+@@ -1524,6 +1720,9 @@
  		mhi_soc_reset(mhi_cntrl);
  
  	mhi_unregister_controller(mhi_cntrl);

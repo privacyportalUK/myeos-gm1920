@@ -60,6 +60,9 @@ start)
 	if [ "$KO" = stock ]; then
 		modprobe ipa "$@" || exit 1
 	else
+		# with the proxy for the 5G modem's link (ipa-imp) the driver
+		# uses the MHI bus
+		modprobe mhi 2>/dev/null
 		insmod "$KO" "$@" || exit 1
 	fi
 	n=0
