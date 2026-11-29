@@ -7,6 +7,8 @@ and the service it names, or for data the QMI message type and number.
 
   qrtr-trace.sh show             (calls this)
   qrtr-trace-decode.py -q < t    summary only
+  qrtr-trace-decode.py -x < t    also print what each data packet carries,
+                                 in hex, as far as it was recorded
 """
 import collections
 import re
@@ -37,8 +39,8 @@ def rx(f):
     """Take a received packet's header apart, either layout. Returns
     (type, source node, source port, destination node, destination port,
     size, payload words) or None."""
-    h = [f.get("h%d" % n) for n in range(13)]
-    if h[0] is None:
+    h = [f["h%d" % n] for n in range(128) if "h%d" % n in f]
+    if not h or h[0] is None:
         return None
     ver = h[0] & 0xFF
     if ver == 1 and None not in h[:8]:
@@ -84,6 +86,9 @@ def main():
                 msg = ((w[0] >> 24) & 0xFF) | ((w[1] & 0xFF) << 8)
                 note = "QMI %s, message %#06x, %d bytes" % (QMI.get(kind, "type %d" % kind), msg, size)
                 talk[(snode, sport, dnode, dport)] += 1
+                if "-x" in sys.argv:
+                    raw = b"".join(x.to_bytes(4, "little") for x in w)[:size]
+                    note += "\n" + "\n".join("%14s%04x  %s" % ("", i, raw[i:i + 16].hex(" ")) for i in range(0, len(raw), 16))
             elif typ_n in (4, 5) and len(w) >= 5:
                 note = "service %d, version %d, instance %d, on %d:%d" % (w[1], w[2] & 0xFF, w[2] >> 8, w[3], w[4])
             elif typ_n in (6, 7) and len(w) >= 3:

@@ -11,7 +11,8 @@
 # By default it records packets from and to the 5G modem's nodes (2 and 3)
 # and any packet for a node that is not the phone (node 1). ALL=1 records
 # every packet from every node, which on a phone with a working main modem is
-# a lot.
+# a lot. WORDS=80 records the first 320 bytes of each packet instead of the
+# first 52 ("show -x" then prints what each data packet carries, in hex).
 #
 # Run as root on the phone. Needs CONFIG_KPROBE_EVENTS.
 set -u
@@ -30,7 +31,7 @@ start)
 	# uses); qrtr-trace-decode.py takes either apart.
 	H=
 	n=0
-	while [ $n -le 12 ]; do
+	while [ $n -le "${WORDS:-12}" ]; do
 		H="$H h$n=+$((n * 4))(\$arg2):x32"
 		n=$((n + 1))
 	done
@@ -48,7 +49,8 @@ start)
 	echo "recording"
 	;;
 show)
-	python3 "$HERE/qrtr-trace-decode.py" < "$I/trace"
+	shift
+	python3 "$HERE/qrtr-trace-decode.py" "$@" < "$I/trace"
 	;;
 raw)
 	cat "$I/trace"
