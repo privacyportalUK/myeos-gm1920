@@ -52,7 +52,7 @@ depend on them say so.
 | Area | State |
 |---|---|
 | Duress credential | Written and tested in dry-run mode and against a throw-away LUKS file, but it cannot be armed on this phone: the disk is not encrypted, so there is no key to destroy. See `docs/SECURITY.md` |
-| 5G | Not working. From a test image the SDX50M modem can be powered on, seen on PCIe, given all of its firmware and kept running under a driver entry of its own; the phone sees its services over QRTR, answers its storage sync and can collect its crash dump (stages 1 to 3 and the first half of stage 4 of `docs/5G.md`, 29 November). All of it runs from scripts and modules built on the phone, not from the installed kernel. The phone does not yet pass messages between the two modems, the storage sync is saved to files and not written back, and there is no data path; PCIe stays disabled in the device tree the phone runs |
+| 5G | Not working. From a test image the SDX50M modem can be powered on, seen on PCIe, given all of its firmware and kept running under a driver entry of its own; the phone sees its services over QRTR, answers its storage sync and can collect its crash dump (stages 1 to 4 of `docs/5G.md`, 29 November). All of it runs from scripts and modules built on the phone, not from the installed kernel. What introduces the two modems to each other and carries 5G data between them, a proxy in the IPA driver, is not written; the storage sync is saved to files and not written back; PCIe stays disabled in the device tree the phone runs |
 | Camera, the rest | Low light is dark: the main sensor runs out of exposure and gain. No focus on the telephoto. Photos stop at 2048x1536. Ultra-wide and front cameras, the pop-up motor and video are not started. The stock Camera app holds the camera while it is open in the background and blocks any other app; it is hidden on the development phone |
 | Suspend | Disabled (`sleep.target` and `suspend.target` are masked). Before the power-domain fix the modem stopped answering after resume, and the Wi-Fi and sensor DSPs crashed around suspend |
 | Headset audio | USB-C headset audio is not wired up: the port works only as a device |
@@ -93,5 +93,5 @@ depend on them say so.
 2. Camera: low light, telephoto focus and full-resolution photos; then the ultra-wide and front cameras, the pop-up motor and video.
 3. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
 4. Reinstall with disk encryption, then arm and test the security features for real.
-5. 5G: the second half of stage 4 of `docs/5G.md`, QRTR forwarding between the two modems in `net/qrtr`; then the decision on writing the 5G modem's storage sync to its partitions.
+5. 5G: stage 5 of `docs/5G.md`, the IPA MHI proxy that joins the two modems (changes in MHI and in the IPA driver); and the decision on writing the 5G modem's storage sync to its partitions.
 6. Re-enable and retest suspend.
