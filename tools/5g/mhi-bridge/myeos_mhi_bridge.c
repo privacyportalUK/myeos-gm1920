@@ -65,6 +65,8 @@ struct bridge {
 	struct miscdevice misc;
 	char name[48];
 	size_t mtu;
+	bool has_ul;		/* some channels run in one direction only */
+	bool has_dl;
 
 	/*
 	 * Guards the state below and every call into MHI from a file
@@ -119,7 +121,11 @@ static void bridge_dl_cb(struct mhi_device *mhi_dev, struct mhi_result *res)
 	list_add_tail(&rx->node, &br->rx_ready);
 	spin_unlock_irqrestore(&br->rx_lock, flags);
 
-	if (res->transaction_status)
+	/*
+	 * -EOVERFLOW: the modem's packet did not fit this buffer and goes on
+	 * in the next one. Normal for bulk data, which is read as a stream.
+	 */
+	if (res->transaction_status && res->transaction_status != -EOVERFLOW)
 		dev_warn(&mhi_dev->dev, "rx: %zu bytes, status %d\n",
 			 res->bytes_xferd, res->transaction_status);
 	else if (debug)
@@ -187,6 +193,8 @@ static ssize_t bridge_read(struct file *file, char __user *ubuf, size_t count,
 
 	if (!count)
 		return 0;
+	if (!br->has_dl)
+		return -EOPNOTSUPP;
 
 	ret = mutex_lock_interruptible(&br->read_lock);
 	if (ret)
@@ -283,6 +291,8 @@ static ssize_t bridge_write(struct file *file, const char __user *ubuf,
 
 	if (!count)
 		return 0;
+	if (!br->has_ul)
+		return -EOPNOTSUPP;
 	if (count > BRIDGE_MAX_WRITE)
 		return -EMSGSIZE;
 
@@ -448,10 +458,10 @@ static int bridge_open(struct inode *inode, struct file *file)
 		goto err_free;
 	}
 
-	nr = mhi_get_free_desc_count(br->mhi_dev, DMA_TO_DEVICE);
+	nr = br->has_ul ? mhi_get_free_desc_count(br->mhi_dev, DMA_TO_DEVICE) : 0;
 	br->tx_max = max(nr, 1);
 
-	nr = mhi_get_free_desc_count(br->mhi_dev, DMA_FROM_DEVICE);
+	nr = br->has_dl ? mhi_get_free_desc_count(br->mhi_dev, DMA_FROM_DEVICE) : 0;
 	nr = min(nr, BRIDGE_RX_BUFS);
 	for (i = 0; i < nr; i++) {
 		ret = mhi_queue_buf(br->mhi_dev, DMA_FROM_DEVICE, br->rx[i].buf,
@@ -534,6 +544,8 @@ static int bridge_probe(struct mhi_device *mhi_dev,
 	init_waitqueue_head(&br->tx_wq);
 
 	br->mhi_dev = mhi_dev;
+	br->has_ul = !!mhi_dev->ul_chan;
+	br->has_dl = !!mhi_dev->dl_chan;
 	br->mtu = clamp(mtu, BRIDGE_MIN_MTU, BRIDGE_MAX_MTU);
 	strscpy(br->name, dev_name(&mhi_dev->dev), sizeof(br->name));
 
@@ -551,8 +563,10 @@ static int bridge_probe(struct mhi_device *mhi_dev,
 		return ret;
 	}
 
-	dev_info(&mhi_dev->dev, "channel %s is at /dev/%s, %zu byte buffers\n",
-		 id->chan, br->name, br->mtu);
+	dev_info(&mhi_dev->dev, "channel %s is at /dev/%s, %zu byte buffers%s\n",
+		 id->chan, br->name, br->mtu,
+		 !br->has_ul ? ", from the modem only" :
+		 !br->has_dl ? ", to the modem only" : "");
 	return 0;
 }
 
@@ -581,12 +595,14 @@ static void bridge_remove(struct mhi_device *mhi_dev)
 /*
  * Binding a channel does nothing to the modem; opening its device node
  * starts it. With the SDX50M bound under the QDU100's settings, starting
- * LOOPBACK makes the modem restart (docs/5G.md, stage 3).
+ * LOOPBACK makes the modem restart (docs/5G.md, stage 3). BL is the loader's
+ * log, from the modem only.
  */
 static const struct mhi_device_id bridge_ids[] = {
 	{ .chan = "SAHARA" },
 	{ .chan = "EFS" },
 	{ .chan = "LOOPBACK" },
+	{ .chan = "BL" },
 	{}
 };
 MODULE_DEVICE_TABLE(mhi, bridge_ids);

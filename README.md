@@ -97,7 +97,7 @@ Notes for debugging:
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 - While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (from a test image the SDX50M can be powered, seen on PCIe, loaded with all of its firmware and started, but it is not yet joined to the main modem and there is no data path; what that takes is in `docs/5G.md`).
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (from a test image the SDX50M can be powered, seen on PCIe, loaded with all of its firmware, kept running and reached over QRTR, but the phone does not yet pass messages between it and the main modem and there is no data path; what that takes is in `docs/5G.md`).
 
 ### Charging
 
@@ -128,7 +128,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
-- `tools/5g/`: what stages 1 to 3 of `docs/5G.md` were done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, the probe that has the MHI driver send it its first loader, a module that hands an MHI channel to a script, the Sahara server that sends the modem the rest of its firmware (with a self-test), and readers for its pins and boot registers.
+- `tools/5g/`: what the stages of `docs/5G.md` were done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, a patch that gives the MHI PCI driver an entry for it, a module that hands an MHI channel to a script, the Sahara server that sends the modem its firmware, answers its storage sync and collects its crash dump (with a self-test), a QRTR service lister, a check for modules built on the phone, and readers for its pins and boot registers.
 - `tools/camera/`: camera checks that run on the phone (what each camera offers, frame rates, a frame grab) and a touch simulator for testing apps without a finger.
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
 

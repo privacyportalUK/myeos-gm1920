@@ -2,7 +2,10 @@
 """Watch the 5G modem's status lines and its MHI registers and print every
 change with the time, plus a line every 30 s. Run as root on the phone:
 
-  modem-watch.py SECONDS
+  modem-watch.py SECONDS [--lines]
+
+--lines watches the two status lines only and leaves the modem's registers
+alone. Use it when the modem is expected to drop off the bus.
 """
 import mmap
 import os
@@ -49,7 +52,7 @@ last = None
 beat = 0
 while time.monotonic() - t0 < float(sys.argv[1]):
     now = time.monotonic() - t0
-    cur = "%s  %s" % (lines(), registers())
+    cur = lines() if "--lines" in sys.argv else "%s  %s" % (lines(), registers())
     if cur != last or now - beat >= 30:
         print("%6.1fs  %s" % (now, cur), flush=True)
         last, beat = cur, now

@@ -145,6 +145,66 @@ def main():
     code, log = m.finish()
     check("server exits 1 and says the modem wants to upload a dump", code == 1 and "memory debug" in log, log[-300:])
 
+    print("-- memory debug mode, collected")
+    memory = {0x1000: None, 0x8000000: os.urandom(70000), 0x9000000: os.urandom(300)}
+    table = b""
+    for base, name in ((0x8000000, b"DDRCS0.BIN"), (0x9000000, b"CODERAM.BIN")):
+        table += struct.pack("<3Q", 1, base, len(memory[base])) + b"region".ljust(20, b"\0") + name.ljust(20, b"\0")
+    memory[0x1000] = table
+    m = Modem(files, parts, out, extra=("--memory-debug", "--reset-after-dump", "--dump-chunk", "32768"))
+    hello(m, mode=2)
+    m.send(struct.pack("<IIQQ", 16, 24, 0x1000, len(table)))
+    reads = 0
+    ok = True
+    while True:
+        r = m.recv()
+        if r is None or len(r) < 8:
+            ok = False
+            break
+        c = struct.unpack_from("<I", r)[0]
+        if c == 7:
+            break
+        if c != 17 or len(r) != 24:
+            ok = False
+            break
+        addr, length = struct.unpack_from("<QQ", r, 8)
+        base = max(b for b in memory if b <= addr)
+        data = memory[base][addr - base:addr - base + length]
+        # as the modem does: in pieces no larger than a receive buffer
+        for i in range(0, len(data), 30000):
+            m.send(data[i:i + 30000])
+        reads += 1
+    check("the table and both regions are read with 64-bit memory reads, then RESET is sent", ok and reads == 5, reads)
+    m.send(cmd(8))
+    code, log = m.finish()
+    d = os.path.join(out, "dump")
+    same = all(open(os.path.join(d, n), "rb").read() == memory[b] for b, n in ((0x8000000, "DDRCS0.BIN"), (0x9000000, "CODERAM.BIN")))
+    check("the regions are saved intact under their own names", same)
+    check("server exits 0 and says a dump was collected", code == 0 and "memory dump collected" in log, log[-300:])
+
+    print("-- storage sync: two in a row on one channel")
+    m = Modem(files, parts, out, extra=("--efs-sync", "--dump-chunk", "32768"))
+    images = [os.urandom(5000), os.urandom(7000)]
+    ok = True
+    for n, image in enumerate(images):
+        hello(m, mode=2)
+        t = struct.pack("<3I", 1, 0x1000, len(image)) + b"efs".ljust(20, b"\0") + b"m9k1_efs1.bin".ljust(20, b"\0")
+        m.send(struct.pack("<IIII", 9, 16, 0x100, len(t)))
+        for want in (t, image):
+            r = m.recv()
+            ok = ok and r is not None and struct.unpack_from("<I", r)[0] == 10
+            m.send(want)
+        r = m.recv()
+        ok = ok and r == cmd(7)
+        m.send(cmd(8))
+    check("each sync: 32-bit table and region read, then RESET", ok)
+    import time as _t
+    _t.sleep(0.5)
+    saved = [open(os.path.join(out, "sync-%02d" % (n + 1), "m9k1_efs1.bin"), "rb").read() for n in range(2)]
+    check("both syncs saved, each in its own directory", saved == images)
+    code, log = m.finish()
+    check("server keeps going until the channel closes, then exits 0", code == 0 and "2 storage syncs" in log, log[-300:])
+
     print("-- silence")
     m = Modem(files, parts, out)
     hello(m)

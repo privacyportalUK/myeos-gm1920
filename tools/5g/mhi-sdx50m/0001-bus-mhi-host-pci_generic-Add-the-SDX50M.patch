@@ -1,0 +1,306 @@
+From: A Root Guy <privacyportal@mail.com>
+Date: Sun, 29 Nov 2026 13:40:00 +0000
+Subject: [PATCH] bus: mhi: host: pci_generic: Add the SDX50M
+
+Snapdragon 855 phones with 5G, the OnePlus 7 Pro 5G among them, carry an
+SDX50M (X50) modem beside the SM8150, on the second PCIe port, as
+17cb:0305. It has no flash of its own: its boot ROM takes sbl1 over BHI,
+and that loader asks the host for every other image on the SAHARA
+channels while writing its log to BL.
+
+Add an entry for it with the channels needed so far, taken with their
+event rings and sizes from the downstream device tree of the SM8150
+("mhi_0").
+
+The modem reaches a single window of host memory, 0xa0000000 to
+0xa4bfffff ("qcom,addr-win" downstream), which the host announces
+through the MHI base and limit registers. Its loader does not mind
+addresses outside it. Its running software does:
+
+ - with buffers mapped near 4 GB, starting the LOOPBACK channels made
+   the modem raise its fatal-error line at once and restart;
+ - with only the bus DMA limit capped at the top of the window, it ran,
+   and restarted after two minutes once QRTR was up. Addresses are
+   handed out downwards from the limit and nothing keeps them above the
+   bottom of the window.
+
+So give mhi_pci_dev_info an optional window and, for a device that has
+one, copy all channel data through one pool that is mapped once, first,
+inside the window. The rings and contexts are allocated right after it.
+Downstream does the same with "mhi,use-bb" and a reserved region. The
+addr_win parameter is there to switch this off while the modem is being
+brought up.
+
+With this the modem loads its firmware, starts, takes 1,500 loopback
+transfers of up to 16 KB without loss, joins QRTR as two nodes and hands
+over its storage on the EFS channel.
+
+Built as a module on the phone against 7.4-rc1 and tested there. The
+device tree side (pcie1 and its PHY enabled, PERST active low) is not
+part of this patch.
+---
+  drivers/bus/mhi/host/pci_generic.c |  179 +++++++++++++++++++++++++++++++++++++
+  1 file changed, 179 insertions(+)
+
+--- a/drivers/bus/mhi/host/pci_generic.c
++++ b/drivers/bus/mhi/host/pci_generic.c
+@@ -10,13 +10,17 @@
+ 
+ #include <linux/delay.h>
+ #include <linux/device.h>
++#include <linux/genalloc.h>
+ #include <linux/mhi.h>
+ #include <linux/module.h>
+ #include <linux/pci.h>
+ #include <linux/pm_runtime.h>
++#include <linux/sizes.h>
+ #include <linux/timer.h>
+ #include <linux/workqueue.h>
+ 
++#include "internal.h"
++
+ #define MHI_PCI_DEFAULT_BAR_NUM 0
+ 
+ #define MHI_POST_RESET_DELAY_MS 2000
+@@ -47,6 +51,11 @@
+  *		   of inband wake support (such as sdx24)
+  * @no_m3: M3 not supported
+  * @reset_on_remove: Set true for devices that require SoC during driver removal
++ * @iova_start: lowest bus address the device can reach (optional)
++ * @iova_stop: highest bus address the device can reach. Zero means everything
++ *	       that @dma_data_width allows
++ * @bb_pool_size: with an address window: size of the pool at the top of it
++ *		  that all data is copied through
+  */
+ struct mhi_pci_dev_info {
+ 	const struct mhi_controller_config *config;
+@@ -62,6 +71,9 @@
+ 	bool sideband_wake;
+ 	bool no_m3;
+ 	bool reset_on_remove;
++	dma_addr_t iova_start;
++	dma_addr_t iova_stop;
++	size_t bb_pool_size;
+ };
+ 
+ #define MHI_CHANNEL_CONFIG_UL(ch_num, ch_name, el_count, ev_ring) \
+@@ -434,8 +446,65 @@
+ 	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
+ 	.dma_data_width = 32,
+ 	.sideband_wake = true,
++};
++
++/*
++ * SDX50M (X50): the 5G-only modem beside the SM8150 in "fusion" phones such
++ * as the OnePlus 7 Pro 5G. It has no flash of its own. The boot ROM takes
++ * sbl1 over BHI; that loader asks for every other image on SAHARA and writes
++ * its log to BL. The channels, their event rings and their sizes follow the
++ * downstream device tree for this modem (sm8150 "mhi_0").
++ *
++ * Still to add from that table: QMI0 (14/15), QMI1 (16/17), IP_CTRL (18/19),
++ * TF (22/23), DCI (26/27), DUN (32/33), and the hardware channels 104/105
++ * that the IPA of the SM8150 drives directly.
++ */
++static const struct mhi_channel_config mhi_qcom_sdx50m_channels[] = {
++	MHI_CHANNEL_CONFIG_UL(0, "LOOPBACK", 64, 2),
++	MHI_CHANNEL_CONFIG_DL(1, "LOOPBACK", 32, 2),
++	MHI_CHANNEL_CONFIG_UL_SBL(2, "SAHARA", 128, 1),
++	MHI_CHANNEL_CONFIG_DL_SBL(3, "SAHARA", 128, 1),
++	MHI_CHANNEL_CONFIG_UL(4, "DIAG", 64, 1),
++	MHI_CHANNEL_CONFIG_DL(5, "DIAG", 64, 3),
++	MHI_CHANNEL_CONFIG_UL(10, "EFS", 64, 1),
++	MHI_CHANNEL_CONFIG_DL(11, "EFS", 32, 1),
++	MHI_CHANNEL_CONFIG_UL(20, "IPCR", 64, 2),
++	MHI_CHANNEL_CONFIG_DL(21, "IPCR", 32, 2),
++	MHI_CHANNEL_CONFIG_DL_SBL(25, "BL", 64, 2),
+ };
+ 
++static struct mhi_event_config mhi_qcom_sdx50m_events[] = {
++	/* first ring is the control ring */
++	MHI_EVENT_CONFIG_CTRL(0, 32),
++	/* software channels */
++	MHI_EVENT_CONFIG_SW_DATA(1, 256),
++	MHI_EVENT_CONFIG_SW_DATA(2, 256),
++	MHI_EVENT_CONFIG_SW_DATA(3, 256),
++};
++
++static const struct mhi_controller_config mhi_qcom_sdx50m_config = {
++	.max_channels = 111,
++	.timeout_ms = 8000,
++	.num_channels = ARRAY_SIZE(mhi_qcom_sdx50m_channels),
++	.ch_cfg = mhi_qcom_sdx50m_channels,
++	.num_events = ARRAY_SIZE(mhi_qcom_sdx50m_events),
++	.event_cfg = mhi_qcom_sdx50m_events,
++};
++
++static const struct mhi_pci_dev_info mhi_qcom_sdx50m_info = {
++	.name = "qcom-sdx50m",
++	.fw = "qcom/sdx50m/sbl1.mbn",
++	.config = &mhi_qcom_sdx50m_config,
++	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
++	.dma_data_width = 32,
++	.sideband_wake = false,
++	.no_m3 = true,
++	/* "qcom,addr-win" and the "mhi_region" pool downstream */
++	.iova_start = 0xa0000000,
++	.iova_stop = 0xa4bfffff,
++	.bb_pool_size = SZ_16M,
++};
++
+ static const struct mhi_channel_config mhi_quectel_em1xx_channels[] = {
+ 	MHI_CHANNEL_CONFIG_UL(0, "NMEA", 32, 0),
+ 	MHI_CHANNEL_CONFIG_DL(1, "NMEA", 32, 0),
+@@ -979,6 +1048,8 @@
+ 		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx35_info },
+ 	{ PCI_DEVICE(PCI_VENDOR_ID_QCOM, 0x0304),
+ 		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx24_info },
++	{ PCI_DEVICE(PCI_VENDOR_ID_QCOM, 0x0305),
++		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx50m_info },
+ 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0306, PCI_VENDOR_ID_QCOM, 0x010c),
+ 		.driver_data = (kernel_ulong_t) &mhi_foxconn_sdx55_info },
+ 	/* EM919x (sdx55), use the same vid:pid as qcom-sdx55m */
+@@ -1116,8 +1187,88 @@
+ 	unsigned long status;
+ 	bool no_m3;
+ 	bool reset_on_remove;
++	bool addr_win;
++	struct gen_pool *bb_pool;
++	void *bb_virt;
++	dma_addr_t bb_dma;
+ };
+ 
++/* For bring-up: lets a device with an address window be tried without it */
++static bool addr_win = true;
++module_param(addr_win, bool, 0444);
++MODULE_PARM_DESC(addr_win, "Honour a device's bus address window (default on)");
++
++/*
++ * A device with an address window maps that one stretch of host memory and
++ * nothing else. Mapping each buffer where it lies cannot promise to stay
++ * inside it: DMA addresses are handed out downwards from the bus limit, and
++ * with enough traffic they pass the bottom of the window. So one pool is
++ * mapped once, first, which puts it at the top of the window, and all data
++ * is copied through it. The rings and contexts are allocated right after
++ * and land just below it. Downstream does the same with "mhi,use-bb" and a
++ * reserved region.
++ */
++static int mhi_pci_map_bb(struct mhi_controller *mhi_cntrl,
++			  struct mhi_buf_info *buf_info)
++{
++	struct mhi_pci_device *mhi_pdev = container_of(mhi_cntrl, struct mhi_pci_device,
++						       mhi_cntrl);
++	unsigned long va = gen_pool_alloc(mhi_pdev->bb_pool, buf_info->len);
++
++	if (!va)
++		return -ENOMEM;
++
++	buf_info->bb_addr = (void *)va;
++	buf_info->p_addr = mhi_pdev->bb_dma + (va - (unsigned long)mhi_pdev->bb_virt);
++	if (buf_info->dir == DMA_TO_DEVICE)
++		memcpy(buf_info->bb_addr, buf_info->v_addr, buf_info->len);
++
++	return 0;
++}
++
++static void mhi_pci_unmap_bb(struct mhi_controller *mhi_cntrl,
++			     struct mhi_buf_info *buf_info)
++{
++	struct mhi_pci_device *mhi_pdev = container_of(mhi_cntrl, struct mhi_pci_device,
++						       mhi_cntrl);
++
++	if (buf_info->dir == DMA_FROM_DEVICE)
++		memcpy(buf_info->v_addr, buf_info->bb_addr, buf_info->len);
++
++	gen_pool_free(mhi_pdev->bb_pool, (unsigned long)buf_info->bb_addr,
++		      buf_info->len);
++}
++
++static int mhi_pci_bb_pool_init(struct pci_dev *pdev, size_t size)
++{
++	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
++	struct mhi_controller *mhi_cntrl = &mhi_pdev->mhi_cntrl;
++	int err;
++
++	mhi_pdev->bb_virt = dmam_alloc_coherent(&pdev->dev, size, &mhi_pdev->bb_dma,
++						GFP_KERNEL);
++	if (!mhi_pdev->bb_virt)
++		return -ENOMEM;
++
++	if (mhi_pdev->bb_dma < mhi_cntrl->iova_start ||
++	    mhi_pdev->bb_dma + size - 1 > mhi_cntrl->iova_stop) {
++		dev_err(&pdev->dev, "buffer pool at %pad is outside the address window\n",
++			&mhi_pdev->bb_dma);
++		return -ERANGE;
++	}
++
++	mhi_pdev->bb_pool = devm_gen_pool_create(&pdev->dev, PAGE_SHIFT, -1, NULL);
++	if (IS_ERR(mhi_pdev->bb_pool))
++		return PTR_ERR(mhi_pdev->bb_pool);
++
++	err = gen_pool_add(mhi_pdev->bb_pool, (unsigned long)mhi_pdev->bb_virt, size, -1);
++	if (err)
++		return err;
++
++	dev_info(&pdev->dev, "%zu MB buffer pool at %pad\n", size >> 20, &mhi_pdev->bb_dma);
++	return 0;
++}
++
+ static int mhi_pci_read_reg(struct mhi_controller *mhi_cntrl,
+ 			    void __iomem *addr, u32 *out)
+ {
+@@ -1415,6 +1566,19 @@
+ 	mhi_cntrl->cntrl_dev = &pdev->dev;
+ 	mhi_cntrl->iova_start = 0;
+ 	mhi_cntrl->iova_stop = (dma_addr_t)DMA_BIT_MASK(dma_data_width);
++	if (info->iova_stop && addr_win) {
++		/*
++		 * Tell the device where its window is, through the MHI base
++		 * and limit registers, and keep DMA addresses from starting
++		 * above it.
++		 */
++		mhi_cntrl->iova_start = info->iova_start;
++		mhi_cntrl->iova_stop = info->iova_stop;
++		pdev->dev.bus_dma_limit = info->iova_stop;
++		mhi_pdev->addr_win = true;
++		dev_info(&pdev->dev, "bus address window %pad to %pad\n",
++			 &mhi_cntrl->iova_start, &mhi_cntrl->iova_stop);
++	}
+ 	mhi_cntrl->fw_image = info->fw;
+ 	mhi_cntrl->edl_image = info->edl;
+ 	mhi_cntrl->no_m3 = info->no_m3;
+@@ -1451,6 +1615,13 @@
+ 
+ 	pci_set_drvdata(pdev, mhi_pdev);
+ 
++	/* Before anything else is mapped, so that it gets the top of the window */
++	if (mhi_pdev->addr_win && info->bb_pool_size) {
++		err = mhi_pci_bb_pool_init(pdev, info->bb_pool_size);
++		if (err)
++			return err;
++	}
++
+ 	/* Have stored pci confspace at hand for restore in sudden PCI error.
+ 	 * cache the state locally and discard the PCI core one.
+ 	 */
+@@ -1461,6 +1632,11 @@
+ 	err = mhi_register_controller(mhi_cntrl, mhi_cntrl_config);
+ 	if (err)
+ 		return err;
++
++	if (mhi_pdev->bb_pool) {
++		mhi_cntrl->map_single = mhi_pci_map_bb;
++		mhi_cntrl->unmap_single = mhi_pci_unmap_bb;
++	}
+ 
+ 	/* MHI bus does not power up the controller by default */
+ 	err = mhi_prepare_for_power_up(mhi_cntrl);
+@@ -1524,6 +1700,9 @@
+ 		mhi_soc_reset(mhi_cntrl);
+ 
+ 	mhi_unregister_controller(mhi_cntrl);
++
++	if (mhi_pdev->addr_win)
++		pdev->dev.bus_dma_limit = 0;
+ }
+ 
+ static void mhi_pci_shutdown(struct pci_dev *pdev)

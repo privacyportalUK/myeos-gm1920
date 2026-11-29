@@ -18,6 +18,18 @@ at every boot from mdm_oem_stanvbk and mdm_oem_dycnvbk. The copy Android left
 there on its last boot is sent as it is. All of these are only read here,
 never written.
 
+A modem that has crashed says hello in "memory debug" mode instead: it wants
+to hand over its memory. With --memory-debug that is collected: the modem
+sends a table of regions and each is read out and saved under --out, written
+through to disk as it arrives. The modem is left waiting afterwards, to be
+powered off; --reset-after-dump tells it to restart instead.
+
+The running modem uses the same exchange on its EFS channel to hand its
+storage back to the phone for safekeeping, every time it has changed. With
+--efs-sync the server stays on that channel and saves what it is given, one
+directory per sync. It saves to files; it does not write the phone's
+partitions.
+
 Run as root on the phone. Everything is logged with the time since start.
 """
 import argparse
@@ -125,6 +137,10 @@ class Server:
         self.raw_command = None
         self.raw_data = b""
         self.current = None
+        self.dumped = False
+        self.syncs = 0
+        self.poller = select.poll()
+        self.poller.register(fd, select.POLLIN)
         for image, (kind, name) in IMAGES.items():
             base = args.firmware if kind == "file" else args.partitions
             path = os.path.join(base, name)
@@ -251,16 +267,118 @@ class Server:
             self.send_cmd(EXECUTE_DATA, command)
             if not resp_len:
                 self.command_reply_done()
-        elif cmd in (MEM_DEBUG, MEM_DEBUG64):
-            if cmd == MEM_DEBUG64 and len(body) >= 16:
-                log("   memory table at %#x, %d bytes" % struct.unpack_from("<2Q", body))
-            elif len(body) >= 8:
-                log("   memory table at %#x, %d bytes" % struct.unpack_from("<2I", body))
-            self.failed = "the modem offered a memory dump; not collected"
+        elif cmd == MEM_DEBUG64 and len(body) >= 16:
+            self.memory_dump(*struct.unpack_from("<2Q", body), wide=True)
+        elif cmd == MEM_DEBUG and len(body) >= 8:
+            self.memory_dump(*struct.unpack_from("<2I", body), wide=False)
         elif cmd == RESET_RESP:
             log("   the modem acknowledged the reset")
+            if self.dumped and self.args.efs_sync:
+                self.syncs += 1
+                self.dumped = False
+                log("   storage sync %d complete" % self.syncs)
+            elif self.dumped:
+                self.complete = True
         else:
             log("   not handled")
+
+    def recv_raw(self, length, what):
+        """Collect exactly `length` bytes of raw data from the modem."""
+        data = bytearray()
+        while len(data) < length:
+            if not self.poller.poll(self.args.idle * 1000):
+                self.failed = "%s: the modem stopped after %d of %d bytes" % (what, len(data), length)
+                return None
+            pkt = os.read(self.fd, 0x10000)
+            if not pkt:
+                self.failed = "%s: the channel went away after %d of %d bytes" % (what, len(data), length)
+                return None
+            # Instead of data the modem may answer with an end-of-image
+            # packet carrying an error
+            if not data and len(pkt) == 16 and length != 16:
+                cmd, plen, _, status = struct.unpack("<4I", pkt)
+                if cmd == END_IMAGE and plen == 16:
+                    self.failed = "%s: refused, %s" % (what, STATUS.get(status, hex(status)))
+                    return None
+            data += pkt
+        return bytes(data[:length])
+
+    def mem_read(self, addr, length, wide, what):
+        if wide:
+            pkt = struct.pack("<IIQQ", MEM_READ64, 24, addr, length)
+        else:
+            pkt = struct.pack("<IIII", MEM_READ, 16, addr, length)
+        if not self.send(pkt, "a memory read"):
+            return None
+        return self.recv_raw(length, what)
+
+    def memory_dump(self, table_addr, table_len, wide):
+        """The modem has crashed and offers its memory: read the table of
+        regions, then each region, into files."""
+        out = os.path.join(self.args.out, "sync-%02d" % (self.syncs + 1) if self.args.efs_sync else "dump")
+        os.makedirs(out, exist_ok=True)
+        log("   memory table at %#x, %d bytes (%d-bit entries)" % (table_addr, table_len, 64 if wide else 32))
+        table = self.mem_read(table_addr, table_len, wide, "memory table")
+        if table is None:
+            log(self.failed)
+            return
+        with open(os.path.join(out, "table.bin"), "wb") as f:
+            f.write(table)
+        size = 64 if wide else 52
+        regions = []
+        for off in range(0, len(table) - size + 1, size):
+            if wide:
+                pref, base, length = struct.unpack_from("<3Q", table, off)
+                names = table[off + 24:off + 64]
+            else:
+                pref, base, length = struct.unpack_from("<3I", table, off)
+                names = table[off + 12:off + 52]
+            desc = names[:20].split(b"\0")[0].decode("latin1")
+            fname = names[20:].split(b"\0")[0].decode("latin1")
+            regions.append((pref, base, length, desc, fname))
+            log("   region %-20s %-20s at %#010x, %10d bytes%s" % (
+                fname, desc, base, length, "" if pref else "  (marked not to be saved)"))
+        total = sum(r[2] for r in regions)
+        log("   %d regions, %.1f MB in all" % (len(regions), total / 1e6))
+        started = time.monotonic()
+        got = 0
+        for pref, base, length, desc, fname in regions:
+            safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in fname) or "region-%x" % base
+            if length > self.args.dump_max:
+                log("   skipping %s: larger than --dump-max" % fname)
+                continue
+            with open(os.path.join(out, safe), "wb") as f:
+                done = 0
+                while done < length:
+                    n = min(length - done, self.args.dump_chunk)
+                    data = self.mem_read(base + done, n, wide, "region %s at %#x" % (fname, base + done))
+                    if data is None:
+                        log("   " + self.failed)
+                        # a region the modem will not give is not the end
+                        # of the dump: note it and go on to the next
+                        self.failed = None
+                        break
+                    f.write(data)
+                    done += n
+                    got += n
+                # on disk before going on: the first dump taken this way was
+                # lost when the phone restarted seconds after it finished
+                f.flush()
+                os.fsync(f.fileno())
+            if done == length:
+                log("   saved %-20s %10d bytes" % (safe, length))
+            else:
+                log("   %s incomplete: %d of %d bytes" % (safe, done, length))
+        took = time.monotonic() - started
+        dfd = os.open(out, os.O_RDONLY)
+        os.fsync(dfd)
+        os.close(dfd)
+        log("   memory dump: %.1f MB in %.1f s, in %s" % (got / 1e6, took, out))
+        self.dumped = True
+        if self.args.reset_after_dump:
+            self.send_cmd(RESET)
+        else:
+            self.complete = True
 
     def command_reply_done(self):
         name = os.path.join(self.args.out, "sahara-command-%d-%s.bin" % (
@@ -278,13 +396,16 @@ class Server:
             log("have image %2d: %-12s %9d bytes  %s" % (image, s.name, s.size, s.kind))
         for image in sorted(self.missing):
             log("no image   %2d: %s" % (image, self.missing[image]))
-        poller = select.poll()
-        poller.register(self.fd, select.POLLIN)
+        poller = self.poller
         last = time.monotonic()
         while not self.failed:
             wait = self.args.after_done if self.complete else self.args.idle
+            if self.complete and self.dumped:
+                break
             events = poller.poll(1000)
             if not events:
+                if self.args.efs_sync:
+                    continue    # the modem syncs when it has something to save
                 if time.monotonic() - last > wait:
                     if self.complete:
                         log("quiet for %d s after the last image" % wait)
@@ -300,6 +421,9 @@ class Server:
                 log(self.failed)
                 break
             if not pkt:
+                if self.args.efs_sync:
+                    log("the channel has gone away after %d storage syncs" % self.syncs)
+                    return 0
                 log("the channel has gone away%s" % (
                     ": the loader has moved on" if self.complete else " before the transfer finished"))
                 if not self.complete:
@@ -313,6 +437,9 @@ class Server:
         if self.failed:
             log("RESULT: failed: %s" % self.failed)
             return 1
+        if self.dumped:
+            log("RESULT: memory dump collected")
+            return 0
         log("RESULT: all images transferred")
         return 0
 
@@ -335,10 +462,18 @@ def main():
     ap.add_argument("--max-read", type=int, default=512 << 20, help="largest single request to honour")
     ap.add_argument("--slice", type=int, default=4 << 20, help="largest piece written to the channel at once")
     ap.add_argument("--memory-debug", action="store_true",
-                    help="answer a memory-debug hello instead of stopping")
+                    help="collect the memory dump of a modem that has crashed, instead of stopping")
+    ap.add_argument("--dump-chunk", type=int, default=1 << 20, help="bytes asked for per memory read")
+    ap.add_argument("--dump-max", type=int, default=2 << 30, help="skip regions larger than this")
+    ap.add_argument("--reset-after-dump", action="store_true",
+                    help="tell the modem to restart once its memory has been read")
     ap.add_argument("--fd", type=int, help="use this open descriptor instead of opening the device (tests)")
     ap.add_argument("-v", "--verbose", action="store_true", help="log every request")
+    ap.add_argument("--efs-sync", action="store_true",
+                    help="stay on the running modem's EFS channel and save each storage sync it sends")
     args = ap.parse_args()
+    if args.efs_sync:
+        args.memory_debug = args.reset_after_dump = True
     if args.log:
         LOGFILE = open(args.log, "a")
     if args.fd is not None:
