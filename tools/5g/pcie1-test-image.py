@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Make a test boot image with the second PCIe controller switched on.
 
-usage: pcie1-test-image.py [--ipa-test] [--uc-stream] /boot/boot.img out.img
+usage: pcie1-test-image.py [--ipa-test] [--uc-stream] [--mhi-region] [--modem-sid]
+                           [--no-pcie-iommu] /boot/boot.img out.img
 
 Takes the phone's own boot image (kernel, initramfs and device tree as built
 by mkinitfs) and changes only the device tree: pcie1 and its PHY get
@@ -26,6 +27,20 @@ then loads the rebuilt driver and starts the modem.
 
 --uc-stream gives the IPA's microcontroller its IOMMU stream (0x522), which
 the device tree leaves out.
+
+--mhi-region gives the 5G modem's MHI driver the 16 MB at 0xa3c00000 that
+the device tree sets aside, as Android does ("mhi_region"): the region
+becomes a pool for one device, and the modem gets a node of its own below
+the PCIe root port that points at it. Everything the driver allocates for
+the modem then has its real address, inside the window the modem can reach.
+
+--modem-sid gives the 5G modem the IOMMU stream Android's device tree for
+this phone gives it, 0x1e7f. The device tree this kernel runs has 0x1e01.
+
+--no-pcie-iommu takes the second PCIe controller out of the IOMMU's care
+altogether, as Android has it for the 5G modem: the controller loses its
+"iommu-map", and a kernel option lets traffic the IOMMU has no entry for
+pass, which this kernel otherwise refuses. Use with --mhi-region.
 """
 import struct
 import sys
@@ -35,6 +50,9 @@ import fdt
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 ipa_test = "--ipa-test" in sys.argv
 uc_stream = "--uc-stream" in sys.argv
+mhi_region = "--mhi-region" in sys.argv
+no_pcie_iommu = "--no-pcie-iommu" in sys.argv
+modem_sid = "--modem-sid" in sys.argv
 src, dst = args[0], args[1]
 img = bytearray(open(src, "rb").read())
 assert img[:8] == b"ANDROID!", "not an Android boot image"
@@ -61,6 +79,34 @@ if uc_stream:
     assert ipa.props["iommus"] == smmu + struct.pack(">2I", 0x520, 0) + smmu + struct.pack(">2I", 0x521, 0), \
         "the IPA's IOMMU streams are not what this expects"
     ipa.props["iommus"] += smmu + struct.pack(">2I", 0x522, 0)
+if mhi_region:
+    region = root.get("reserved-memory").get("memory@a3c00000")
+    assert region is not None and "no-map" in region.props and "compatible" not in region.props, \
+        "the 16 MB at 0xa3c00000 are not as this expects"
+    assert region.props["reg"] == struct.pack(">4I", 0, 0xa3c00000, 0, 0x1000000)
+    phandle = 1 + max(struct.unpack(">I", n.props["phandle"])[0] for n in root.walk() if "phandle" in n.props)
+    region.props["compatible"] = b"shared-dma-pool\0"
+    region.props["phandle"] = struct.pack(">I", phandle)
+    port = pcie.get("pcie@0")
+    assert port is not None and not port.children, "the PCIe root port node is not as this expects"
+    modem = fdt.Node("modem@0", port)
+    # bus 1, device 0, function 0
+    modem.props["reg"] = struct.pack(">5I", 0x10000, 0, 0, 0, 0)
+    modem.props["memory-region"] = struct.pack(">I", phandle)
+    port.children.append(modem)
+if modem_sid:
+    # two entries of: first bus/device/function, IOMMU, stream, mask, count
+    assert len(pcie.props["iommu-map"]) == 40, "the PCIe controller's iommu-map is not what this expects"
+    cells = list(struct.unpack(">10I", pcie.props["iommu-map"]))
+    assert cells[0] == 0 and cells[2] == 0x1e00 and cells[5] == 0x100 and cells[7] == 0x1e01, \
+        "the PCIe controller's iommu-map is not what this expects"
+    cells[7] = 0x1e7f
+    pcie.props["iommu-map"] = struct.pack(">10I", *cells)
+if no_pcie_iommu:
+    assert "iommu-map" in pcie.props, "the PCIe controller has no iommu-map to take away"
+    del pcie.props["iommu-map"]
+    pcie.props.pop("iommu-map-mask", None)
+    options += b" arm-smmu.disable_bypass=0"
 if ipa_test:
     options += b" modprobe.blacklist=ipa systemd.mask=rmtfs.service"
 cmdline = bytes(img[64:576]).rstrip(b"\0") + options
@@ -74,4 +120,7 @@ out[1648:1652] = struct.pack("<I", len(new))
 open(dst, "wb").write(out)
 print("wrote %s: device tree %d -> %d bytes, kernel and initramfs untouched%s" % (
     dst, dtb_size, len(new), ("; IPA driver and main modem held back at boot" if ipa_test else "") +
-    ("; IPA microcontroller IOMMU stream added" if uc_stream else "")))
+    ("; IPA microcontroller IOMMU stream added" if uc_stream else "") +
+    ("; 16 MB pool for the 5G modem's MHI driver" if mhi_region else "") +
+    ("; 5G modem on IOMMU stream 0x1e7f" if modem_sid else "") +
+    ("; second PCIe controller not behind the IOMMU" if no_pcie_iommu else "")))

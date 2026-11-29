@@ -43,22 +43,36 @@ of the window. The IPA driver's proxy for the link fills in their
 contexts and starts them. With them in the table the modem starts,
 loops back and joins QRTR as before.
 
+If the device tree gives the modem a region of memory of its own inside
+the window ("memory-region" on a node for it below the root port, as
+downstream has it), everything for the modem is taken from there, under
+the addresses the memory really has. That is what makes it possible to
+run the modem with its bus addresses untranslated, which the link to the
+main modem needs: with the region mapped one to one behind a translation
+the modem itself runs just as well, but it cannot reach the main modem's
+memory. A peek_addr parameter sends the next outgoing buffer from a bus
+address of the user's choosing: on the loopback channel that shows what
+the modem can read of the host's memory, and was how that was found.
+
 Built as a module on the phone against 7.4-rc1 and tested there. The
 device tree side (pcie1 and its PHY enabled, PERST active low) is not
 part of this patch.
 ---
-  drivers/bus/mhi/host/pci_generic.c |  199 +++++++++++++++++++++++++++++++++++++
-  1 file changed, 199 insertions(+)
+  drivers/bus/mhi/host/pci_generic.c |  310 +++++++++++++++++++++++++++++++++++++
+  1 file changed, 310 insertions(+)
 
 --- a/drivers/bus/mhi/host/pci_generic.c
 +++ b/drivers/bus/mhi/host/pci_generic.c
-@@ -10,13 +10,17 @@
+@@ -10,13 +10,20 @@
  
  #include <linux/delay.h>
  #include <linux/device.h>
 +#include <linux/genalloc.h>
++#include <linux/iommu.h>
  #include <linux/mhi.h>
  #include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_reserved_mem.h>
  #include <linux/pci.h>
  #include <linux/pm_runtime.h>
 +#include <linux/sizes.h>
@@ -70,7 +84,7 @@ part of this patch.
  #define MHI_PCI_DEFAULT_BAR_NUM 0
  
  #define MHI_POST_RESET_DELAY_MS 2000
-@@ -47,6 +51,13 @@
+@@ -47,6 +54,13 @@
   *		   of inband wake support (such as sdx24)
   * @no_m3: M3 not supported
   * @reset_on_remove: Set true for devices that require SoC during driver removal
@@ -84,7 +98,7 @@ part of this patch.
   */
  struct mhi_pci_dev_info {
  	const struct mhi_controller_config *config;
-@@ -62,6 +73,10 @@
+@@ -62,6 +76,10 @@
  	bool sideband_wake;
  	bool no_m3;
  	bool reset_on_remove;
@@ -95,10 +109,11 @@ part of this patch.
  };
  
  #define MHI_CHANNEL_CONFIG_UL(ch_num, ch_name, el_count, ev_ring) \
-@@ -436,6 +451,80 @@
+@@ -435,7 +453,81 @@
+ 	.dma_data_width = 32,
  	.sideband_wake = true,
  };
- 
++
 +/*
 + * SDX50M (X50): the 5G-only modem beside the SM8150 in "fusion" phones such
 + * as the OnePlus 7 Pro 5G. It has no flash of its own. The boot ROM takes
@@ -116,7 +131,7 @@ part of this patch.
 + * TF (22/23), DCI (26/27), DUN (32/33).
 + */
 +#define MHI_CHANNEL_CONFIG_OFFLOAD(ch_num, ch_name, direction, ev_ring, lpm) 	{								.num = ch_num,						.name = ch_name,					.num_elements = 1,	/* not used, must not be 0 */ 		.event_ring = ev_ring,					.dir = direction,					.ee_mask = BIT(MHI_EE_AMSS),				.pollcfg = 0,						.doorbell = MHI_DB_BRST_DISABLE,			.lpm_notify = lpm,					.offload_channel = true,				.doorbell_mode_switch = false,			}
-+
+ 
 +#define MHI_EVENT_CONFIG_OFFLOAD(ev_ring, ch_num) 	{							.num_elements = 0,				.irq_moderation_ms = 0,				.irq = (ev_ring) + 1,				.priority = 1,					.mode = MHI_DB_BRST_ENABLE,			.data_type = MHI_ER_DATA,			.hardware_event = true,				.client_managed = true,				.offload_channel = true,			.channel = ch_num,			}
 +
 +static const struct mhi_channel_config mhi_qcom_sdx50m_channels[] = {
@@ -176,7 +191,7 @@ part of this patch.
  static const struct mhi_channel_config mhi_quectel_em1xx_channels[] = {
  	MHI_CHANNEL_CONFIG_UL(0, "NMEA", 32, 0),
  	MHI_CHANNEL_CONFIG_DL(1, "NMEA", 32, 0),
-@@ -979,6 +1068,8 @@
+@@ -979,6 +1071,8 @@
  		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx35_info },
  	{ PCI_DEVICE(PCI_VENDOR_ID_QCOM, 0x0304),
  		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx24_info },
@@ -185,20 +200,34 @@ part of this patch.
  	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0306, PCI_VENDOR_ID_QCOM, 0x010c),
  		.driver_data = (kernel_ulong_t) &mhi_foxconn_sdx55_info },
  	/* EM919x (sdx55), use the same vid:pid as qcom-sdx55m */
-@@ -1116,8 +1207,88 @@
+@@ -1116,7 +1210,189 @@
  	unsigned long status;
  	bool no_m3;
  	bool reset_on_remove;
 +	bool addr_win;
++	bool own_memory;
++	struct iommu_domain *own_domain;
++	phys_addr_t own_base;
++	size_t own_size;
 +	struct gen_pool *bb_pool;
 +	void *bb_virt;
 +	dma_addr_t bb_dma;
  };
- 
++
 +/* For bring-up: lets a device with an address window be tried without it */
 +static bool addr_win = true;
 +module_param(addr_win, bool, 0444);
 +MODULE_PARM_DESC(addr_win, "Honour a device's bus address window (default on)");
++
++/*
++ * For experiments: the next buffer sent to a device with an address window
++ * is taken from this bus address, whatever the buffer handed in holds. On a
++ * loopback channel that makes the device read host memory and send it back,
++ * which shows what the device can reach and what is there.
++ */
++static unsigned long peek_addr;
++module_param(peek_addr, ulong, 0644);
++MODULE_PARM_DESC(peek_addr, "Bus address to send the next outgoing buffer from (experiments)");
 +
 +/*
 + * A device with an address window maps that one stretch of host memory and
@@ -225,6 +254,14 @@ part of this patch.
 +	if (buf_info->dir == DMA_TO_DEVICE)
 +		memcpy(buf_info->bb_addr, buf_info->v_addr, buf_info->len);
 +
++	if (buf_info->dir == DMA_TO_DEVICE && peek_addr) {
++		dev_info(mhi_cntrl->cntrl_dev,
++			 "sending the device %zu bytes from bus address %#lx, not the buffer given\n",
++			 buf_info->len, peek_addr);
++		buf_info->p_addr = peek_addr;
++		peek_addr = 0;
++	}
++
 +	return 0;
 +}
 +
@@ -239,6 +276,86 @@ part of this patch.
 +
 +	gen_pool_free(mhi_pdev->bb_pool, (unsigned long)buf_info->bb_addr,
 +		      buf_info->len);
++}
++
++static void mhi_pci_own_memory_exit(void *data)
++{
++	struct pci_dev *pdev = data;
++	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
++
++	if (!mhi_pdev->own_memory)
++		return;
++
++	if (mhi_pdev->own_domain)
++		iommu_unmap(mhi_pdev->own_domain, mhi_pdev->own_base, mhi_pdev->own_size);
++	of_reserved_mem_device_release(&pdev->dev);
++	mhi_pdev->own_domain = NULL;
++	mhi_pdev->own_memory = false;
++}
++
++/*
++ * If the device tree gives a device with an address window a region of
++ * memory of its own, inside that window, take everything for the device
++ * from there, under the addresses the memory really has. Those addresses
++ * have to reach the device's bus as they are: either nothing translates for
++ * the device, or the region is mapped one to one here.
++ *
++ * Downstream does this for the SDX50M ("memory-region" on its MHI node).
++ * There the modem's traffic is not translated at all, which matters: part
++ * of the window is another modem's memory, and that is out of reach behind
++ * a translation of the host's.
++ */
++static int mhi_pci_own_memory_init(struct pci_dev *pdev)
++{
++	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
++	struct mhi_controller *mhi_cntrl = &mhi_pdev->mhi_cntrl;
++	struct iommu_domain *domain;
++	struct reserved_mem *rmem;
++	struct device_node *np;
++	int err;
++
++	if (!pdev->dev.of_node)
++		return 0;
++
++	np = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
++	if (!np)
++		return 0;
++	rmem = of_reserved_mem_lookup(np);
++	of_node_put(np);
++	if (!rmem)
++		return -ENODEV;
++
++	if (rmem->base < mhi_cntrl->iova_start ||
++	    rmem->base + rmem->size - 1 > mhi_cntrl->iova_stop) {
++		dev_err(&pdev->dev, "the memory region at %pa is outside the address window\n",
++			&rmem->base);
++		return -ERANGE;
++	}
++
++	err = of_reserved_mem_device_init(&pdev->dev);
++	if (err)
++		return err;
++
++	domain = iommu_get_domain_for_dev(&pdev->dev);
++	if (domain && domain->type != IOMMU_DOMAIN_IDENTITY) {
++		err = iommu_map(domain, rmem->base, rmem->base, rmem->size,
++				IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
++		if (err) {
++			of_reserved_mem_device_release(&pdev->dev);
++			return err;
++		}
++		mhi_pdev->own_domain = domain;
++	}
++	mhi_pdev->own_base = rmem->base;
++	mhi_pdev->own_size = rmem->size;
++	mhi_pdev->own_memory = true;
++
++	dev_info(&pdev->dev, "memory for the device: %zu MB at %pa, %s\n",
++		 (size_t)rmem->size >> 20, &rmem->base,
++		 mhi_pdev->own_domain ? "mapped one to one" : "bus addresses not translated");
++
++	/* Undone when the driver lets go, after the pool that is taken from it */
++	return devm_add_action_or_reset(&pdev->dev, mhi_pci_own_memory_exit, pdev);
 +}
 +
 +static int mhi_pci_bb_pool_init(struct pci_dev *pdev, size_t size, size_t shared)
@@ -270,11 +387,10 @@ part of this patch.
 +	dev_info(&pdev->dev, "%zu MB buffer pool at %pad\n", size >> 20, &mhi_pdev->bb_dma);
 +	return 0;
 +}
-+
+ 
  static int mhi_pci_read_reg(struct mhi_controller *mhi_cntrl,
  			    void __iomem *addr, u32 *out)
- {
-@@ -1415,6 +1586,19 @@
+@@ -1415,6 +1691,19 @@
  	mhi_cntrl->cntrl_dev = &pdev->dev;
  	mhi_cntrl->iova_start = 0;
  	mhi_cntrl->iova_stop = (dma_addr_t)DMA_BIT_MASK(dma_data_width);
@@ -294,10 +410,15 @@ part of this patch.
  	mhi_cntrl->fw_image = info->fw;
  	mhi_cntrl->edl_image = info->edl;
  	mhi_cntrl->no_m3 = info->no_m3;
-@@ -1450,6 +1634,13 @@
- 		return err;
+@@ -1451,6 +1740,19 @@
  
  	pci_set_drvdata(pdev, mhi_pdev);
+ 
++	if (mhi_pdev->addr_win) {
++		err = mhi_pci_own_memory_init(pdev);
++		if (err)
++			return err;
++	}
 +
 +	/* Before anything else is mapped, so that it gets the top of the window */
 +	if (mhi_pdev->addr_win && info->bb_pool_size) {
@@ -305,22 +426,23 @@ part of this patch.
 +		if (err)
 +			return err;
 +	}
- 
++
  	/* Have stored pci confspace at hand for restore in sudden PCI error.
  	 * cache the state locally and discard the PCI core one.
-@@ -1462,6 +1653,11 @@
+ 	 */
+@@ -1461,6 +1763,11 @@
+ 	err = mhi_register_controller(mhi_cntrl, mhi_cntrl_config);
  	if (err)
  		return err;
- 
++
 +	if (mhi_pdev->bb_pool) {
 +		mhi_cntrl->map_single = mhi_pci_map_bb;
 +		mhi_cntrl->unmap_single = mhi_pci_unmap_bb;
 +	}
-+
+ 
  	/* MHI bus does not power up the controller by default */
  	err = mhi_prepare_for_power_up(mhi_cntrl);
- 	if (err) {
-@@ -1524,6 +1720,9 @@
+@@ -1524,6 +1831,9 @@
  		mhi_soc_reset(mhi_cntrl);
  
  	mhi_unregister_controller(mhi_cntrl);

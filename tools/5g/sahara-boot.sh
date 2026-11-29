@@ -24,6 +24,12 @@
 #     send and the Sahara channel pair. Do not open the loopback channel with
 #     those (docs/5G.md, stage 3).
 #
+# UNTRANSLATED=1 has the kernel stop translating bus addresses for the modem
+# before it is put onto the bus (the IOMMU group of its root port is switched
+# to "identity"). Android runs it that way. It only makes sense together with
+# a test image made with --mhi-region: without a region of its own inside the
+# modem's address window the driver has no memory the modem can reach.
+#
 # While this runs, the kernel is told not to give the modem's channels to
 # drivers by itself. Each is handed over here, so that nothing talks to the
 # modem unasked: Sahara and the loader's log while it loads, loopback and EFS
@@ -143,6 +149,26 @@ fi
 echo 0 > "$MHI/drivers_autoprobe"
 lsmod | grep -q '^myeos_mhi_bridge ' || insmod "$KO" debug="${DEBUG:-0}" || { restore; exit 1; }
 dmesg -C
+
+if [ "${UNTRANSLATED:-0}" = 1 ]; then
+	step "no translation of bus addresses for the modem"
+	PORT=0001:00:00.0
+	if [ ! -e "/sys/bus/pci/devices/$PORT/iommu_group" ]; then
+		echo "the modem's PCIe port is not behind an IOMMU (test image made with --no-pcie-iommu)"
+	else
+		GROUP=$(basename "$(readlink "/sys/bus/pci/devices/$PORT/iommu_group")")
+		TYPE=/sys/kernel/iommu_groups/$GROUP/type
+		if [ "$(cat "$TYPE")" != identity ]; then
+			# the type can only be changed while no driver has a
+			# device of the group
+			echo "$PORT" > /sys/bus/pci/drivers/pcieport/unbind
+			echo identity > "$TYPE" || echo "the kernel refused"
+			echo "$PORT" > /sys/bus/pci/drivers/pcieport/bind
+		fi
+		echo "IOMMU group $GROUP: $(cat "$TYPE")"
+		[ "$(cat "$TYPE")" = identity ] || { restore; exit 1; }
+	fi
+fi
 
 if [ "$1" = on ]; then
 	step "modem onto the bus"

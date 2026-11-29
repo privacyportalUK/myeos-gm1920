@@ -23,21 +23,26 @@ writes the MHI contexts through the MHI core's internal header, for want
 of a call for it, and assumes the second modem is a PCI device with its
 registers in BAR 0.
 
-On a OnePlus 7 Pro 5G everything up to the main modem's use of the link
-works. The phone resets when the second modem then reads the rings: it
-reaches them through the AP's IOMMU, and the main modem's memory is not
-the AP's to reach. See docs/5G.md.
+If bus addresses are translated for the second modem, the memory the main
+modem names is mapped for it one to one. If they are not, there is nothing
+to map.
+
+On a OnePlus 7 Pro 5G the link comes up with this: both channels start,
+the main modem takes its yes, votes and rings, and the two modems stay up.
+That needs the second modem's bus addresses untranslated and its IOMMU
+stream to be the one the phone's firmware lets reach the main modem's
+memory, 0x1e7f. See docs/5G.md.
 
 ---
  drivers/net/ipa/Makefile      | 5 ++++-
- drivers/net/ipa/ipa_imp.c     | 848 +++++++++++++++++++++++++++++++++++++++
+ drivers/net/ipa/ipa_imp.c     | 859 ++++++++++++++++++++++++++++++++++++++++
  drivers/net/ipa/ipa_imp.h     | 45 +++++++++++++++++++++++
  drivers/net/ipa/ipa_main.c    | 9 +++++++++
  drivers/net/ipa/ipa_qmi.c     | 101 ++++++++++++++++++++++++++++++++++
  drivers/net/ipa/ipa_qmi.h     | 15 +++++++++++++++
  drivers/net/ipa/ipa_qmi_msg.c | 142 ++++++++++++++++++++++++++++++++++++
  drivers/net/ipa/ipa_qmi_msg.h | 125 +++++++++++++++++++++++++++++++-
- 8 files changed, 1287 insertions(+), 3 deletions(-)
+ 8 files changed, 1298 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/ipa/Makefile b/drivers/net/ipa/Makefile
 --- a/drivers/net/ipa/Makefile
@@ -59,7 +64,7 @@ diff --git a/drivers/net/ipa/ipa_imp.c b/drivers/net/ipa/ipa_imp.c
 new file mode 100644
 --- /dev/null
 +++ b/drivers/net/ipa/ipa_imp.c
-@@ -0,0 +1,848 @@
+@@ -0,0 +1,859 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
 +/* The proxy for a second modem's MHI link
@@ -748,18 +753,28 @@ new file mode 100644
 +	}
 +	mhi_cntrl = mhi_dev->mhi_cntrl;
 +
++	/* If bus addresses are translated for the second modem, the memory
++	 * the main modem names has to be mapped for it.  If they are not,
++	 * the second modem reaches it as it is.  The second is how it has
++	 * to be on SM8150: see docs/5G.md.
++	 */
 +	domain = iommu_get_domain_for_dev(mhi_cntrl->cntrl_dev);
-+	if (!domain)
-+		goto err_refuse;
++	if (domain && domain->type == IOMMU_DOMAIN_IDENTITY)
++		domain = NULL;
 +
-+	ret = ipa_imp_alloc_map(imp, domain, req->data_addr_map_info,
-+				req->data_addr_map_info_len);
-+	if (!ret)
-+		ret = ipa_imp_alloc_map(imp, domain, req->ctrl_addr_map_info,
-+					req->ctrl_addr_map_info_len);
-+	if (ret)
-+		goto err_unmap;
-+	ipa_imp_step(ipa, "the second modem can reach the main modem's memory");
++	if (domain) {
++		ret = ipa_imp_alloc_map(imp, domain, req->data_addr_map_info,
++					req->data_addr_map_info_len);
++		if (!ret)
++			ret = ipa_imp_alloc_map(imp, domain,
++						req->ctrl_addr_map_info,
++						req->ctrl_addr_map_info_len);
++		if (ret)
++			goto err_unmap;
++		ipa_imp_step(ipa, "the main modem's memory is mapped for the second modem");
++	} else {
++		ipa_imp_step(ipa, "nothing translates for the second modem: nothing to map");
++	}
 +
 +	for (i = 0; i < req->tr_info_arr_len; i++) {
 +		const struct ipa_mhi_tr_info *tr = &req->tr_info_arr[i];
@@ -823,7 +838,8 @@ new file mode 100644
 +	return;
 +
 +err_unmap:
-+	ipa_imp_unmap(imp, domain);
++	if (domain)
++		ipa_imp_unmap(imp, domain);
 +err_refuse:
 +	mutex_unlock(&imp->mutex);
 +	ipa_imp_refuse(req, rsp);
