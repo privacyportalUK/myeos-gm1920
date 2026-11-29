@@ -1,0 +1,39 @@
+#!/bin/sh
+# Give the phone's USB network link the same address on every start.
+#
+# The start-up scripts set the link up with a new random address each time.
+# A Mac whose screen is locked does not set up a network interface with an
+# address it has not seen before, so a phone that restarts while the Mac is
+# locked is on USB with no network link, and ssh to it does not work until
+# someone unlocks the Mac and re-plugs the cable.
+#
+# This takes the phone off the USB bus for a moment, sets the address the
+# computer sees to one worked out from this installation's machine id, and
+# puts the phone back. Run once per start, early, by its unit.
+G=/sys/kernel/config/usb_gadget/g1
+for F in "$G"/functions/ncm.usb0 "$G"/functions/rndis.usb0; do
+	[ -d "$F" ] && break
+done
+[ -d "$F" ] || exit 0
+[ -s /etc/machine-id ] || exit 0
+
+# 02: a locally administered, single-station address
+want=02:$(sha256sum /etc/machine-id | cut -c1-10 | sed 's/../&:/g;s/:$//')
+[ "$(cat "$F/host_addr")" = "$want" ] && exit 0
+
+# The address can only be changed while the link is neither on the bus nor
+# part of a configuration, so take it out of both and put it back.
+udc=$(cat "$G/UDC")
+links=$(find "$G/configs" -maxdepth 2 -type l -name "$(basename "$F")")
+[ -n "$udc" ] && echo "" > "$G/UDC"
+for l in $links; do
+	rm "$l"
+done
+echo "$want" > "$F/host_addr"
+rc=$?
+for l in $links; do
+	ln -s "$F" "$l"
+done
+[ -n "$udc" ] && echo "$udc" > "$G/UDC"
+[ $rc = 0 ] && logger -t usb-fixed-mac "USB network link now shows $want to the computer"
+exit $rc

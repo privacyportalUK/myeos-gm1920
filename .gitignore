@@ -19,3 +19,4 @@ out/
 
 # The boot animation frames are a package source, not a build output
 !pmaports/main/myeos-branding/myeos-plymouth-frames.tar.gz
+tools/usb-link/usb-replug

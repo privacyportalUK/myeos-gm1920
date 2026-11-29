@@ -93,5 +93,5 @@ depend on them say so.
 2. Camera: low light, telephoto focus and full-resolution photos; then the ultra-wide and front cameras, the pop-up motor and video.
 3. Android: a GrapheneOS-based guest image, so Google Play can be installed as ordinary apps; then audio, sensors and a Settings switch.
 4. Reinstall with disk encryption, then arm and test the security features for real.
-5. 5G: the rest of stage 5 of `docs/5G.md`: the microcontroller relay, the 5G modem's two channels, and granting the allocation. The IPA driver can now be rebuilt and run for one boot. Also the decision on writing the 5G modem's storage sync to its partitions, a fixed address for the phone's USB network link (a locked Mac ignores it otherwise), and why mobile data carries no internet traffic at present.
+5. 5G: the rest of stage 5 of `docs/5G.md`: the microcontroller relay, the 5G modem's two channels, and granting the allocation. The IPA driver can now be rebuilt and run for one boot. Also the decision on writing the 5G modem's storage sync to its partitions, and why mobile data carries no internet traffic at present.
 6. Re-enable and retest suspend.

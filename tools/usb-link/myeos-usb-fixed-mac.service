@@ -1,0 +1,13 @@
+[Unit]
+Description=Give the USB network link a fixed address
+After=sys-kernel-config.mount
+Before=usb-signaller.service unudhcpd@usb0.service myeos-testboot-guard.service
+ConditionPathIsDirectory=/sys/kernel/config/usb_gadget/g1
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/myeos-usb-fixed-mac
+
+[Install]
+WantedBy=multi-user.target
