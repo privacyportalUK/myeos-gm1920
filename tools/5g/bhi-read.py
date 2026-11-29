@@ -7,7 +7,11 @@ import struct
 
 dev = "/sys/bus/pci/devices/0001:01:00.0"
 try:
-    open(dev + "/enable", "w").write("1")
+    efd = os.open(dev + "/enable", os.O_WRONLY)
+    try:
+        os.write(efd, b"1")
+    finally:
+        os.close(efd)
 except OSError:
     pass  # already enabled by a driver
 fd = os.open(dev + "/resource0", os.O_RDONLY | os.O_SYNC)
@@ -18,6 +22,8 @@ def r(off):
     return struct.unpack("<I", m[off:off + 4])[0]
 
 
+if r(0x0) == 0xFFFFFFFF:
+    raise SystemExit("the modem's registers read as all ones: it is not answering (no power, or the link is down)")
 print("MHI: register length %#x, config %#x, channel doorbells at %#x, event doorbells at %#x, BHI at %#x"
       % (r(0x0), r(0x10), r(0x18), r(0x20), r(0x28)))
 status = r(0x48)

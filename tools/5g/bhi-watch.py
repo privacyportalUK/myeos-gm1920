@@ -5,7 +5,11 @@ the modem: bhi-watch.py 25"""
 import mmap, os, struct, sys, time
 dev = "/sys/bus/pci/devices/0001:01:00.0"
 try:
-    open(dev + "/enable", "w").write("1")
+    efd = os.open(dev + "/enable", os.O_WRONLY)
+    try:
+        os.write(efd, b"1")
+    finally:
+        os.close(efd)
 except OSError:
     pass  # already enabled by a driver
 fd = os.open(dev + "/resource0", os.O_RDONLY | os.O_SYNC)
@@ -15,6 +19,13 @@ EE = {0: "PBL", 1: "SBL", 2: "AMSS", 3: "RDDM", 4: "WFW", 5: "PTHRU", 6: "EDL", 
 ST = {0: "RESET", 1: "READY", 2: "M0", 3: "M1", 4: "M2", 5: "M3", 0xFF: "SYS_ERR"}
 t0 = time.monotonic(); last = None
 while time.monotonic() - t0 < float(sys.argv[1]):
+    if r(0x0) == 0xFFFFFFFF:
+        cur = ("registers read as all ones: the modem is not answering",)
+        if cur != last:
+            print("%7.3fs  %s" % (time.monotonic() - t0, cur[0]), flush=True)
+            last = cur
+        time.sleep(0.02)
+        continue
     b = r(0x28) or 0x100
     status = r(0x48)
     cur = (EE.get(r(b + 0x28), hex(r(b + 0x28))), "bhi status %#x" % r(b + 0x2C), "bhi error %#x" % r(b + 0x30),
