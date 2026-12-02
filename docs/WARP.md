@@ -179,9 +179,13 @@ rebuilt for each kernel.
 ## Not known yet
 
 - Why the current stays near 2.7 A rather than the 6 A Warp can give. The
-  MCU sets it; the adapter's id (0x14), the battery's age (3.38 of 4.0 Ah)
-  or its temperature may be why. Android was not seen on this phone with
-  this adapter to compare.
+  MCU sets it: Android's own driver for this phone answers every gauge
+  window "allow" (or "limit" for a hot skin or a call) and sets no current,
+  as this module does. What is left is the MCU's firmware, the adapter
+  (its id 0x14 is listed as a 65 W SuperVOOC id in OPPO's later table, for
+  a different charger family), the cable and the battery's age (3.38 of
+  4.0 Ah: its voltage rises to 4.15 V at 2.7 A, where a CC-CV charger
+  holds back). The owner chose on 2 December to leave it at 2.7 A.
 - A session to the end: the MCU's "full" message has not been seen yet.
 - What the MCU does if the phone stops answering. Both of OnePlus's kernels
   treat taking the data lines away as the way to stop it, as this module
