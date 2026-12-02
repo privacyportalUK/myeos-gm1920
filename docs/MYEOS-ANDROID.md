@@ -155,11 +155,20 @@ scp -r tools/android root@SERVER:/root/myeos-android-tools
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh setup   # packages, user myeos, ccache 120 GB
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh init    # lineage-24.0, shallow, local manifest
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh sync    # background unit myeos-lineage-sync
+ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh swap    # zram + swap file, until a restart
+ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh build   # waits for the sync, then build.sh
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh status
 ```
 
 The tree is `/home/myeos/lineage`, built as the `myeos` user. Nothing else on
 the server is touched.
+
+Memory is the limit, not the processor. LineageOS 24's analysis step
+(`soong_build`) took 54 GB of the server's 62 GB and filled its 8 GB swap
+partition. The machine then spent over half its time waiting on memory, near
+being killed for lack of it. `build-server-setup.sh swap` adds compressed swap
+in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
+(`/swap-myeos-build`). Neither survives a restart, so run it again after one.
 
 ## Order of work
 

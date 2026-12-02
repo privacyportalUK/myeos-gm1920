@@ -5,6 +5,7 @@
 #   build-server-setup.sh setup    packages, the build user, ccache
 #   build-server-setup.sh init     repo init (shallow) and the local manifest
 #   build-server-setup.sh sync     repo sync in the background (systemd unit myeos-lineage-sync)
+#   build-server-setup.sh swap     more swap (zram 16 GB + a 32 GB file) until the next restart: run before building
 #   build-server-setup.sh build    after the sync, the first build (build.sh; systemd unit myeos-lineage-build)
 #   build-server-setup.sh status   what the sync and the build are doing, and the disk
 #
@@ -84,6 +85,22 @@ sync() {
     echo "sync started: systemctl status $UNIT; log $BUILD_HOME/sync.log"
 }
 
+swap() {
+    # LineageOS 24's analysis step (soong_build) took 54 GB of this server's 62 GB and filled its 8 GB of swap.
+    # Adds compressed swap in RAM (zram, used first) and a swap file on disk, until the next restart only.
+    local f=/swap-myeos-build
+    if ! swapon --show=NAME --noheadings | grep -q zram; then
+        modprobe zram num_devices=1
+        local d; d=$(zramctl --find --size 16G --algorithm zstd)
+        mkswap -q "$d"; swapon -p 100 "$d"
+    fi
+    if ! swapon --show=NAME --noheadings | grep -qx "$f"; then
+        [ -f "$f" ] || { fallocate -l 32G "$f"; chmod 600 "$f"; mkswap -q "$f"; }
+        swapon -p -5 "$f"
+    fi
+    swapon --show
+}
+
 build() {
     # Waits for the sync (and runs it once more if it did not finish), then tools/android/build.sh as the build
     # user, from its own copy of these tools. Log: ~/build.log; unit myeos-lineage-build.
@@ -113,6 +130,6 @@ status() {
 }
 
 case "${1:-}" in
-    setup|init|sync|build|status) "$1" ;;
-    *) sed -n '2,11p' "$0"; exit 1 ;;
+    setup|init|sync|swap|build|status) "$1" ;;
+    *) sed -n '2,12p' "$0"; exit 1 ;;
 esac
