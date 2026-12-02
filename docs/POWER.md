@@ -70,7 +70,7 @@ that setting yourself meanwhile)
 | GPU | up to 585 MHz | up to 427 MHz |
 | CPU floor for the session (see PERFORMANCE.md) | 30 % | none |
 | Screen brightness | as set | 70 % of that |
-| Blank and lock | as set (5 minutes by default) | 30 seconds |
+| Blank and lock | as set (5 minutes by default) | 30 seconds, unless you chose a time with the Auto-lock tile (below) |
 | Interface animations | on | off |
 
 The numbers are in `/etc/myeos/low-power.conf`.
@@ -99,9 +99,33 @@ measured.
   would fight the 80 % rule.
 
 **Not yet seen happening**: the automatic switch at 20 % and at 80 % on a real
-discharge and charge. The decision logic has 21 tests, a service of the
+discharge and charge. The decision logic has 22 tests, a service of the
 session was confirmed able to switch the profile, and the notification was
 sent once as a test.
+
+## Auto-lock (screen timeout)
+
+The **Auto-lock** tile in quick settings sets how long the screen stays on
+before it turns off and locks: 30 seconds, 1, 2, 5, 10 or 30 minutes, or never
+(the screen stays on until the power button is pressed; the tile is lit then,
+as it costs battery). Tapping the tile opens the list. It is a GNOME Shell
+extension, `screen-timeout@myeos`, in myeos-power, switched on by its gschema
+override.
+
+It sets the same thing as *Blank Screen Delay* in Settings (`idle-delay`), so
+each shows the other's choice; Settings stops at 15 minutes. Locking follows
+the screen going off, as before.
+
+A time chosen with the tile is yours, also in Low Power Mode: the tile writes
+`~/.config/myeos/screen-timeout`, and while that file exists Low Power Mode
+leaves the timeout alone instead of shortening it to 30 seconds. Delete the
+file to let Low Power Mode shorten it again.
+
+Added on 2 December, after the owner found no way to change the timeout: the
+battery was at 6 %, Low Power Mode was on, and the screen locked after 30
+seconds. Checked off-screen (choosing a time sets it, Settings' changes show
+on the tile, the file is written) and installed on the phone; not yet used by
+the owner.
 
 ## Installing by hand
 

@@ -130,7 +130,8 @@ try:
             time.sleep(0.6)
             shot(arg)
         elif what == "js":
-            js(arg)
+            # what the code gives is not wanted, and may not be printable
+            js(arg + "\n;null")
         elif what == "print":
             print(" ", arg[:60], "->", js(arg))
         elif what == "sleep":

@@ -1,0 +1,17 @@
+#!/bin/sh
+# GNOME Classic comes with gnome-shell-extensions, which
+# postmarketos-ui-gnome-mobile pulls in. On the phone it forces the light
+# theme (a white top bar, dark text on the dark overview) and a desktop top
+# bar whose status icons run off the screen, and one stray tap on the login
+# screen's session menu is enough to choose it. Hide it from the login
+# screen: GDM skips a session whose first copy along its search path, which
+# starts at /usr/local/share, says Hidden=true.
+mkdir -p /usr/local/share/wayland-sessions
+cat > /usr/local/share/wayland-sessions/gnome-classic.desktop <<'END'
+# Written by myeos-branding: hides GNOME Classic from the login screen
+[Desktop Entry]
+Name=GNOME Classic
+Type=Application
+Hidden=true
+END
+exit 0

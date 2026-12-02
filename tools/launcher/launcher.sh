@@ -50,7 +50,7 @@ shot)
 	scp -q "$HERE/shot.py" "$HERE/sheet.py" "$out/textLauncher.js" "$PHONE:$DIR/"
 	[ -z "$steps" ] || scp -q "$steps" "$PHONE:$DIR/steps"
 	ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=4 "$PHONE" \
-		"cd $DIR && SHELL_MODE=${SHELL_MODE:-user} FAKE_APPS=${FAKE_APPS:-0} timeout 300 dbus-run-session -- \
+		"cd $DIR && SHELL_MODE=${SHELL_MODE:-user} FAKE_APPS=${FAKE_APPS:-0} ${SHELL_ENV:-} timeout 300 dbus-run-session -- \
 		 python3 shot.py textLauncher.js shots ${steps:+steps} 2>&1 |
 		 grep -E '^(screen|launcher|saved|  |Traceback|RuntimeError|.*Error)' | grep -v libedbus;
 		 grep -E 'JS ERROR' shots/shell.log | head -5"

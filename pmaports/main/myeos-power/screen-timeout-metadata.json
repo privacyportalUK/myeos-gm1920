@@ -1,0 +1,7 @@
+{
+  "uuid": "screen-timeout@myeos",
+  "name": "Auto-lock",
+  "description": "Choose in quick settings how long the screen stays on before it turns off and locks.",
+  "shell-version": ["48"],
+  "url": "https://github.com/privacyportalUK/myeos-gm1920"
+}

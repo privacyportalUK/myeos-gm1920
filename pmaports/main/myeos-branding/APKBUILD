@@ -5,7 +5,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-branding
 pkgver=1
-pkgrel=4
+pkgrel=5
 pkgdesc="MyeOS name, logo and boot animation (built by PrivacyPortal)"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -16,6 +16,8 @@ depends="postmarketos-bootsplash"
 replaces="postmarketos-release postmarketos-bootsplash"
 replaces_priority=200
 options="!check"
+# Hides GNOME Classic from the login screen (see the post-install script)
+install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
 source="
 	myeos-plymouth-frames.tar.gz
 	myeos.plymouth

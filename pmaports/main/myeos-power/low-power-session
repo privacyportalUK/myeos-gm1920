@@ -12,7 +12,9 @@ an iPhone handles it:
     20 %, and once more at 10 % if it was switched off in between;
   * turns it off by itself when the battery charges past 80 %;
   * while it is on: dimmer screen, blank and lock after 30 seconds,
-    no interface animations;
+    no interface animations. The blanking is left alone once the owner has
+    chosen a screen timeout in quick settings (the Screen timeout tile writes
+    ~/.config/myeos/screen-timeout): that choice is theirs;
   * puts each of those back when the mode ends, unless the owner changed that
     setting in the meantime.
 
@@ -42,6 +44,11 @@ DEFAULTS = {
 STATE = os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
     "myeos-low-power.json",
+)
+# Written by the Screen timeout tile when the owner picks a timeout
+CHOSEN_TIMEOUT = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+    "myeos", "screen-timeout",
 )
 
 PPD_NAME = "org.freedesktop.UPower.PowerProfiles"
@@ -128,12 +135,16 @@ def decide(mem, percent, state, lpm_on, cfg):
     return action, mem
 
 
-def plan_apply(current, cfg):
-    """Session settings to change on entering the mode: {setting: new value}."""
+def plan_apply(current, cfg, timeout_chosen=False):
+    """Session settings to change on entering the mode: {setting: new value}.
+
+    timeout_chosen: the owner picked a screen timeout in quick settings, so
+    the mode does not shorten it.
+    """
     want = {}
     lock = cfg["auto_lock_seconds"]
     idle = current.get("idle-delay")
-    if lock and idle is not None and (idle == 0 or idle > lock):
+    if lock and idle is not None and (idle == 0 or idle > lock) and not timeout_chosen:
         want["idle-delay"] = lock
     if not cfg["animations"] and current.get("enable-animations"):
         want["enable-animations"] = False
@@ -223,6 +234,9 @@ def selftest():
     check("apply: 'never lock' becomes 30 s", plan_apply({"idle-delay": 0, "enable-animations": False}, cfg),
           {"idle-delay": 30})
     check("apply: shorter auto-lock kept", plan_apply({"idle-delay": 15, "enable-animations": False}, cfg), {})
+    check("apply: a timeout the owner chose is kept",
+          plan_apply({"idle-delay": 1800, "enable-animations": True}, cfg, timeout_chosen=True),
+          {"enable-animations": False})
     check("dim: 60 % becomes 42 %", dimmed(60, cfg), 42)
     check("dim: never below 5 %", dimmed(6, cfg), 5)
     check("dim: already at the minimum is left alone", dimmed(5, cfg), None)
@@ -371,7 +385,7 @@ class Helper:
             state = state or {"saved": {}, "set": {}}
             state.pop("restoring", None)
             current = {key: self.get_setting(key) for key in self.settings}
-            want = plan_apply(current, self.cfg)
+            want = plan_apply(current, self.cfg, os.path.exists(CHOSEN_TIMEOUT))
             state["saved"].update({key: current[key] for key in want})
             state["set"].update(want)
             self.save_state(state)

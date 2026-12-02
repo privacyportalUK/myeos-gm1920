@@ -1,0 +1,33 @@
+# The Auto-lock tile (myeos-power, screen-timeout@myeos) in quick
+# settings: run with XDG_CONFIG_HOME pointing somewhere disposable, as
+# choosing a timeout writes ~/.config/myeos/screen-timeout.
+js global.settings.set_strv('enabled-extensions', ['screen-timeout@myeos'])
+# no notifications in the pictures: they would show the owner's messages
+js Main.messageTray.getSources().forEach(s => s.destroy())
+sleep 1.5
+print [Main.extensionManager.lookup('screen-timeout@myeos')?.state, String(Main.extensionManager.lookup('screen-timeout@myeos')?.error ?? '')]
+js globalThis.Q = Main.panel.statusArea.quickSettings
+js globalThis.S = new Gio.Settings({schema_id: 'org.gnome.desktop.session'})
+js S.set_uint('idle-delay', 300)
+js Q.menu.open()
+sleep 1
+shot panel-qs
+js globalThis.TT = Q.menu._grid.get_children().find(c => c.title === 'Auto-lock')
+print [TT?.title, TT?.subtitle, TT?.checked]
+js TT.menu.open()
+sleep 1
+shot timeout-menu
+js TT._items.get(1800).activate(null)
+sleep 0.5
+print ['chose 30 minutes', S.get_uint('idle-delay'), TT.subtitle, new TextDecoder().decode(GLib.file_get_contents(GLib.get_user_config_dir() + '/myeos/screen-timeout')[1]).trim()]
+js TT.menu.open()
+sleep 0.6
+js TT._items.get(0).activate(null)
+sleep 0.5
+print ['chose always on', S.get_uint('idle-delay'), TT.subtitle, TT.checked]
+js Q.menu.open()
+sleep 1
+shot always-on
+js S.set_uint('idle-delay', 900)
+sleep 0.3
+print ['set to 15 minutes in Settings', TT.subtitle, [...TT._items.values()].filter(i => i._ornament === 1).length]

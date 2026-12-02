@@ -3,3 +3,7 @@
 # (on at 20 %, off at 80 %), and two deciders would fight.
 [org.gnome.settings-daemon.plugins.power]
 power-saver-profile-on-low-battery=false
+
+# The Screen timeout tile in quick settings (screen-timeout@myeos)
+[org.gnome.shell]
+enabled-extensions=['screen-timeout@myeos']

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Undo the post-install script: offer GNOME Classic again
+rm -f /usr/local/share/wayland-sessions/gnome-classic.desktop
+rmdir /usr/local/share/wayland-sessions 2>/dev/null
+exit 0
