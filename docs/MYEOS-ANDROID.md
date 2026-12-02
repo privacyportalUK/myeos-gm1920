@@ -48,10 +48,11 @@ What follows from that:
 2. **LineageOS's updater writes the other slot**, which here is MyeOS. It
    comes out of the build. Android updates are written to slot B's partitions
    only, by our own updater.
-3. **The modem's settings (modemst, fsg, persist) are shared.** Slot B gets
-   OxygenOS 10.0.15's modem firmware from the LineageOS zip. Before the first
-   boot of B, check that slot A's modem firmware is the same version, or that
-   the two agree about those partitions.
+3. **The modem's settings (modemst, fsg, persist) are shared.** The two slots
+   already run different builds of the same modem firmware (MPSS
+   1.5.3.c1-00017; slot A build .251110, slot B the newer .299167), as on any
+   A/B phone across an update, so sharing them is normal. What to avoid is
+   giving slot B an older modem build than it has now.
 4. **Switching slots.** `qbootctl` cannot write this phone's partition table
    (`gpt_disk_commit: Invalid args`). The MyeOS side needs its own tool. It
    sets the A/B attribute bits (active, priority, tries, successful,
@@ -94,10 +95,13 @@ the server is touched.
 ## Order of work
 
 1. ~~Build server set up~~; source sync running (2 December 2026).
-2. Build the guacamoleg tree unchanged once (`patches/apply.sh`, then
-   `extract-radio.sh` with OxygenOS 10.0.15's full OTA, then
-   `breakfast guacamoleg && m bacon`). That shows the base builds before
-   anything of ours goes in.
+2. Build the guacamoleg tree unchanged once: `patches/apply.sh`, then the
+   firmware, then `breakfast guacamoleg && m bacon`. That shows the base
+   builds before anything of ours goes in. The firmware comes from the
+   phone's own slot B backup (`tools/android/radio-from-backup.sh`, the same
+   output as the tree's `extract-radio.sh`), not from OxygenOS 10.0.15's
+   OTA. Slot B then keeps the modem build it has. The images are kept in
+   `~myeos/stock-b` on the build server.
 3. The slot tool on the MyeOS side, then mark slot B unbootable.
 4. Back up the MyeOS image, then split userdata. The sizes are still to be
    decided.
