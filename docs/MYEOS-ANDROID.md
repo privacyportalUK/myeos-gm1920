@@ -102,6 +102,20 @@ the server is touched.
    output as the tree's `extract-radio.sh`), not from OxygenOS 10.0.15's
    OTA. Slot B then keeps the modem build it has. The images are kept in
    `~myeos/stock-b` on the build server.
+
+   **The SDX50M's loader is not settled.** Neither slot has a stock vendor
+   partition. Both hold a custom ROM's (YAAP 13, built for `guacamoles`, EROFS).
+   Its loader (`ks`, `mdm_helper`, `libmdmimgload`, 64-bit `libmdmdetect`) is
+   a 5G-model one, but nothing shows it knows this model's project (18827).
+   The tree's author found the OnePlus 7 Pro's loader leaves out an image and
+   crashes the phone. It also has no 32-bit `libmdmdetect`, so that one comes
+   from sm8150-common (it only detects the modem). `LOADER-SOURCE` in the
+   output records each file's origin. The tested loader is OxygenOS 10.0.15's,
+   from its full OTA, but OnePlus no longer serves that file and only
+   unofficial mirrors have it. So the first build is a compile test. Before
+   flashing, put the 5G model's own loader in with `LOADER_VENDOR=<stock
+   vendor image>`, or show that YAAP's sends every image the SDX50M asks for
+   (MyeOS's `x50-up` sees those requests on the Linux side).
 3. The slot tool on the MyeOS side, then mark slot B unbootable.
 4. Back up the MyeOS image, then split userdata. The sizes are still to be
    decided.

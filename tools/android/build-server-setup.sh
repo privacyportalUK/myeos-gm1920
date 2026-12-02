@@ -5,7 +5,8 @@
 #   build-server-setup.sh setup    packages, the build user, ccache
 #   build-server-setup.sh init     repo init (shallow) and the local manifest
 #   build-server-setup.sh sync     repo sync in the background (systemd unit myeos-lineage-sync)
-#   build-server-setup.sh status   what the sync is doing, and the disk
+#   build-server-setup.sh build    after the sync, the first build (build.sh; systemd unit myeos-lineage-build)
+#   build-server-setup.sh status   what the sync and the build are doing, and the disk
 #
 # Everything goes in the build user's home; nothing else on the server is touched. Each step can be run again.
 set -euo pipefail
@@ -21,6 +22,7 @@ GIT_NAME=${GIT_NAME:-A Root Guy}
 GIT_EMAIL=${GIT_EMAIL:-privacyportal@mail.com}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 UNIT=myeos-lineage-sync
+BUILD_UNIT=myeos-lineage-build
 
 as_user() { runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" "$@"; }
 
@@ -34,7 +36,7 @@ setup() {
         bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick \
         lib32ncurses-dev lib32readline-dev lib32z1-dev libdw-dev libelf-dev libgnutls28-dev libncurses-dev \
         libsdl1.2-dev libssl-dev libxml2 libxml2-utils lz4 lzop pngcrush protobuf-compiler python3-protobuf \
-        python-is-python3 rsync schedtool squashfs-tools xsltproc zip unzip zlib1g-dev e2fsprogs
+        python-is-python3 rsync schedtool squashfs-tools xsltproc zip unzip zlib1g-dev e2fsprogs erofs-utils
 
     id "$BUILD_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$BUILD_USER"
     install -d -m 700 -o "$BUILD_USER" -g "$BUILD_USER" "$BUILD_HOME/.ssh"
@@ -82,13 +84,35 @@ sync() {
     echo "sync started: systemctl status $UNIT; log $BUILD_HOME/sync.log"
 }
 
+build() {
+    # Waits for the sync (and runs it once more if it did not finish), then tools/android/build.sh as the build
+    # user, from its own copy of these tools. Log: ~/build.log; unit myeos-lineage-build.
+    if systemctl is-active -q "$BUILD_UNIT"; then echo "already building"; return; fi
+    systemctl reset-failed "$BUILD_UNIT" 2>/dev/null || true
+    as_user rm -rf "$BUILD_HOME/myeos-android-tools"
+    cp -r "$HERE" "$BUILD_HOME/myeos-android-tools"; chown -R "$BUILD_USER:$BUILD_USER" "$BUILD_HOME/myeos-android-tools"
+    systemd-run --unit="$BUILD_UNIT" --uid="$BUILD_USER" --gid="$BUILD_USER" -p WorkingDirectory="$TOP" \
+        -p Nice=5 --setenv=HOME="$BUILD_HOME" --setenv=JOBS="$JOBS" \
+        --setenv=USE_CCACHE=1 --setenv=CCACHE_EXEC=/usr/bin/ccache --setenv=CCACHE_DIR="$BUILD_HOME/.ccache" \
+        /bin/bash -c "while systemctl is-active -q $UNIT; do sleep 60; done
+            if ! grep -q SYNC-DONE $BUILD_HOME/sync.log; then
+                repo sync -c -j4 --no-tags --no-clone-bundle --optimized-fetch --retry-fetches=3 \
+                    >> $BUILD_HOME/sync.log 2>&1 || { echo 'sync failed twice' > $BUILD_HOME/build.log; exit 1; }
+            fi
+            exec $BUILD_HOME/myeos-android-tools/build.sh $TOP $BUILD_HOME/stock-b > $BUILD_HOME/build.log 2>&1"
+    echo "build queued: systemctl status $BUILD_UNIT; log $BUILD_HOME/build.log"
+}
+
 status() {
+    printf 'build: '; systemctl show -p ActiveState -p SubState -p ExecMainStatus "$BUILD_UNIT" 2>/dev/null | tr '\n' ' '; echo
+    tail -n 3 "$BUILD_HOME/build.log" 2>/dev/null || true
+    printf 'sync: '
     systemctl show -p ActiveState -p SubState -p ExecMainStatus "$UNIT" 2>/dev/null | tr '\n' ' '; echo
     tail -c 600 "$BUILD_HOME/sync.log" 2>/dev/null | tr '\r' '\n' | tail -3; echo
     du -sh "$TOP" 2>/dev/null; df -h "$BUILD_HOME" | tail -1
 }
 
 case "${1:-}" in
-    setup|init|sync|status) "$1" ;;
-    *) sed -n '2,10p' "$0"; exit 1 ;;
+    setup|init|sync|build|status) "$1" ;;
+    *) sed -n '2,11p' "$0"; exit 1 ;;
 esac
