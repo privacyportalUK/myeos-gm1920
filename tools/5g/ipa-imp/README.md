@@ -11,6 +11,8 @@ result is built on the phone and run for one boot.
 | 0002 | A `uc_test` attribute to try that by hand, and to print memory that is not the kernel's | For experiments only |
 | 0003 | The proxy for the 5G modem's link: tells the microcontroller and the main modem of the 5G modem, writes the main modem's rings into the two channels' contexts, starts them, answers the clock votes | Tried on the phone: the link comes up and stays up; nothing has been sent over it yet (`docs/5G.md`, stage 5, fourth step) |
 
+| 0004 | Answers the main modem's filter rules (0x23) and link settings (0x27), as Android does, and takes requests of up to 33705 bytes | Tried on the phone: both answered at start-up; 5G did not come of it. Not installed (`docs/5G.md`, thirteenth step) |
+
 They are not in `kernel/patches` because they are not finished: nothing
 has crossed the link yet, 0003 reaches into the MHI core's internals and
 does not handle the 5G modem going away, and all of it needs device tree

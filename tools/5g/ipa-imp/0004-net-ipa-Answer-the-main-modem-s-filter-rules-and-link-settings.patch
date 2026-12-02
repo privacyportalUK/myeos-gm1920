@@ -1,0 +1,141 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] net: ipa: Answer the main modem's filter rules and link settings
+
+On a phone with a second modem the main modem sends the AP two more
+requests: INSTALL_FILTER_RULE (0x23, its uplink filter rules, up to 33705
+bytes) and CONFIG (0x27, link settings for the second modem). Android
+keeps the rules for tethering and data quotas and the settings for its MHI
+proxy, and answers both with success. Answer them the same way, without
+keeping anything, and take requests of up to 33705 bytes: the 808-byte
+buffer dropped the filter rules before any handler saw them.
+
+Tried on the phone (docs/5G.md, thirteenth step): both are answered at
+start-up. It did not bring 5G up by itself.
+---
+diff --git a/drivers/net/ipa/ipa_qmi.c b/drivers/net/ipa/ipa_qmi.c
+--- a/drivers/net/ipa/ipa_qmi.c
++++ b/drivers/net/ipa/ipa_qmi.c
+@@ -303,6 +303,53 @@
+ 			"error %d sending MHI clock vote response\n", ret);
+ }
+ 
++/* The main modem hands the AP its uplink filter rules and, for the second
++ * modem's link, a few link settings. Android keeps the rules for tethering
++ * and data quotas and the settings for its MHI proxy. Nothing here uses
++ * them, so the answer is "done" (docs/5G.md, stage 5). */
++static void ipa_server_acknowledge(struct qmi_handle *qmi,
++				   struct sockaddr_qrtr *sq,
++				   struct qmi_txn *txn, u16 msg_id,
++				   const char *what)
++{
++	struct ipa_driver_init_complete_rsp rsp = { };
++	struct ipa_qmi *ipa_qmi;
++	struct ipa *ipa;
++	int ret;
++
++	ipa_qmi = container_of(qmi, struct ipa_qmi, server_handle);
++	ipa = container_of(ipa_qmi, struct ipa, qmi);
++
++	rsp.rsp.result = QMI_RESULT_SUCCESS_V01;
++	rsp.rsp.error = QMI_ERR_NONE_V01;
++
++	ret = qmi_send_response(qmi, sq, txn, msg_id,
++				IPA_QMI_DRIVER_INIT_COMPLETE_RSP_SZ,
++				ipa_driver_init_complete_rsp_ei, &rsp);
++	if (ret)
++		dev_err(ipa->dev, "error %d answering the main modem's %s\n",
++			ret, what);
++	else
++		dev_info(ipa->dev, "imp: answered the main modem's %s\n", what);
++}
++
++static void ipa_server_install_filter_rule(struct qmi_handle *qmi,
++					   struct sockaddr_qrtr *sq,
++					   struct qmi_txn *txn,
++					   const void *decoded)
++{
++	ipa_server_acknowledge(qmi, sq, txn, IPA_QMI_INSTALL_FILTER_RULE,
++			       "filter rules");
++}
++
++static void ipa_server_config(struct qmi_handle *qmi,
++			      struct sockaddr_qrtr *sq,
++			      struct qmi_txn *txn,
++			      const void *decoded)
++{
++	ipa_server_acknowledge(qmi, sq, txn, IPA_QMI_CONFIG, "link settings");
++}
++
+ static const struct qmi_msg_handler ipa_server_msg_handlers[] = {
+ 	{
+ 		.type		= QMI_REQUEST,
+@@ -332,6 +379,20 @@
+ 		.decoded_size	= sizeof(struct ipa_mhi_clk_vote_req),
+ 		.fn		= ipa_server_mhi_clk_vote,
+ 	},
++	{
++		.type		= QMI_REQUEST,
++		.msg_id		= IPA_QMI_INSTALL_FILTER_RULE,
++		.ei		= ipa_ignored_req_ei,
++		.decoded_size	= sizeof(struct ipa_ignored_req),
++		.fn		= ipa_server_install_filter_rule,
++	},
++	{
++		.type		= QMI_REQUEST,
++		.msg_id		= IPA_QMI_CONFIG,
++		.ei		= ipa_ignored_req_ei,
++		.decoded_size	= sizeof(struct ipa_ignored_req),
++		.fn		= ipa_server_config,
++	},
+ 	{ },
+ };
+ 
+diff --git a/drivers/net/ipa/ipa_qmi_msg.c b/drivers/net/ipa/ipa_qmi_msg.c
+--- a/drivers/net/ipa/ipa_qmi_msg.c
++++ b/drivers/net/ipa/ipa_qmi_msg.c
+@@ -864,3 +864,10 @@
+ 		   qmi_response_type_v01_ei),
+ 	IPA_MHI_EI_END
+ };
++
++/* A request of which nothing is decoded: optional fields are skipped */
++const struct qmi_elem_info ipa_ignored_req_ei[] = {
++	{
++		.data_type	= QMI_EOTI,
++	},
++};
+diff --git a/drivers/net/ipa/ipa_qmi_msg.h b/drivers/net/ipa/ipa_qmi_msg.h
+--- a/drivers/net/ipa/ipa_qmi_msg.h
++++ b/drivers/net/ipa/ipa_qmi_msg.h
+@@ -22,6 +22,8 @@
+ #define IPA_QMI_MHI_CLK_VOTE		0x3b	/* modem -> AP request */
+ #define IPA_QMI_MHI_READY		0x3c	/* AP -> modem indication */
+ #define IPA_QMI_MHI_ALLOC_CHANNEL	0x3d	/* modem -> AP request */
++#define IPA_QMI_INSTALL_FILTER_RULE	0x23	/* main modem -> AP request, second modem */
++#define IPA_QMI_CONFIG			0x27	/* main modem -> AP request, second modem */
+ 
+ /* The maximum size required for message types.  These sizes include
+  * the message data, along with type (1 byte) and length (2 byte)
+@@ -42,7 +44,8 @@
+ #define IPA_QMI_MHI_ALLOC_CHANNEL_RSP_SZ	23	/* <- server handle */
+ 
+ /* Maximum size of messages we expect the AP to receive (max of above) */
+-#define IPA_QMI_SERVER_MAX_RCV_SZ		808
++/* The main modem's filter rules come to 33705 bytes at most */
++#define IPA_QMI_SERVER_MAX_RCV_SZ		33705
+ #define IPA_QMI_CLIENT_MAX_RCV_SZ		25
+ 
+ /* Request message for the IPA_QMI_INDICATION_REGISTER request */
+@@ -380,4 +383,12 @@
+ extern const struct qmi_elem_info ipa_mhi_clk_vote_req_ei[];
+ extern const struct qmi_elem_info ipa_mhi_clk_vote_rsp_ei[];
+ 
++/* Requests from the main modem of which nothing is kept (filter rules, link
++ * settings): every field in them is optional, and none is decoded. */
++struct ipa_ignored_req {
++	u8 unused;
++};
++
++extern const struct qmi_elem_info ipa_ignored_req_ei[];
++
+ #endif /* !_IPA_QMI_MSG_H_ */
