@@ -1,12 +1,14 @@
-# MyeOS modem settings: a carrier settings file that allows 5G. See docs/5G.md.
+# MyeOS modem settings: a carrier settings file that allows 5G, the network
+# modes (5G first), and the mobile signal in the top bar. See docs/5G.md and
+# docs/CELLULAR.md.
 #
 # Not yet built as a package: installed on the phone by hand at the paths
 # below (2 December 2026).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-modem
 pkgver=1
-pkgrel=0
-pkgdesc="MyeOS: run the main modem on a carrier file that allows 5G"
+pkgrel=1
+pkgdesc="MyeOS: main modem on a carrier file that allows 5G, 5G-first modes, signal in the top bar"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
@@ -16,6 +18,8 @@ source="
 	carrier-config
 	carrier.conf
 	myeos-carrier-config.service
+	cellular-extension.js
+	cellular-metadata.json
 "
 
 package() {
@@ -26,9 +30,17 @@ package() {
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-carrier-config.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-carrier-config.service
+
+	# Mobile signal in the top bar; switched on by myeos-power's
+	# gschema override, which lists the MyeOS shell extensions
+	local ext="$pkgdir"/usr/share/gnome-shell/extensions/cellular@myeos
+	install -Dm644 "$srcdir"/cellular-extension.js "$ext"/extension.js
+	install -Dm644 "$srcdir"/cellular-metadata.json "$ext"/metadata.json
 }
 sha512sums="
-23e6dda3e7f9b4bdf1e84ce174fa1d5cfaa1051947bbadc6076c7c295cb046096d460dcdecfce0b28d9f276f4859b5f087091b74deea95ab1f911c48a0a8083c  carrier-config
-b2d12ea5567b48f86d6874e1ff6643a28afe07d6204e318cd732ac0fc5b52b91bf731a4d92ba4a19e77dd442939c7d08a3ffc3db9c62c63a3fda6a5be2d51889  carrier.conf
+8b7137774bf82f23e2c010cc812a0007a7fafb8018277153385dfcf656dbebc4784932376ac2a82072294215b83f4bf704dad70ba84dd069ee19d05a18e2ef11  carrier-config
+885bcf0e231a9a7b3ef4897e23c6183c0c0ced4e5edb8b5a02d513c786dac5270708907be7743b752a90fa97e1931c7a2a4ccbff4e9153e9fead3130b7a73b24  carrier.conf
 3c9bb3b5259ffd9c11dd907df4044d76eab03ea9ceb773f76ba8396af641fcd24e6aa5491707c4699b4c7e20ff0eb5752bd7edd1eead60a375e20fc344a115dd  myeos-carrier-config.service
+480d39c4353926006d42b34e98f3d845b03b5f9111df11424239e74106b5c9b15b1c636780a5abfcaa4b386e4bcd03179bb1bdf7eefb71299babaed9313b1202  cellular-extension.js
+d54a6bf43ba42bd3b9950879cd15ca437ae72af3a9562e6ac70228ed1529e4e1629d91580bc3fb32504772b322bb5b973f732224a6dc1932722313954dae2bd9  cellular-metadata.json
 "

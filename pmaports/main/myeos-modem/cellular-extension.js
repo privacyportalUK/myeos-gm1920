@@ -1,0 +1,429 @@
+// Mobile signal in the top bar: the network type the phone is on (5G, 4G,
+// 3G, 2G) and up to five bars for its signal, live, or what is wrong
+// instead (No signal, No SIM, SIM locked, SOS, Off). It takes the place of
+// GNOME's own cellular icon, which says 5G whenever the cell merely offers
+// it; Wi-Fi keeps its icon.
+//
+// Everything comes from ModemManager on the system bus, as it changes:
+// the modem's state and access technologies, its 3GPP registration, and
+// the signal levels of its Signal interface (which this asks to refresh
+// every 2 seconds). 5G is shown only while a 5G signal is measured, that
+// is while the network has the phone on a 5G leg; the phone's 5G modem
+// only does 5G on top of 4G (non-standalone), so between uses it is on 4G.
+//
+// Bars come from the signal of the type shown: 5G SS-RSRP, LTE RSRP, 3G
+// RSCP, 2G RSSI, or ModemManager's overall quality when those are missing.
+// A level must pass a threshold by 2 dB to change the bars, and 5G is held
+// for 4 seconds after its signal goes, so the display does not flicker.
+
+import Cairo from 'cairo';
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+const MM_NAME = 'org.freedesktop.ModemManager1';
+const MM_PATH = '/org/freedesktop/ModemManager1';
+const IFACE_MODEM = 'org.freedesktop.ModemManager1.Modem';
+const IFACE_3GPP = 'org.freedesktop.ModemManager1.Modem.Modem3gpp';
+const IFACE_SIGNAL = 'org.freedesktop.ModemManager1.Modem.Signal';
+
+// MMModemAccessTechnology bits
+const AT_2G = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);            // GSM, compact, GPRS, EDGE
+const AT_3G = (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9); // UMTS, HSDPA, HSUPA, HSPA, HSPA+
+const AT_4G = (1 << 14) | (1 << 16) | (1 << 17);                     // LTE, LTE Cat-M, NB-IoT
+const AT_5G = 1 << 15;
+
+// MMModemState
+const STATE_FAILED = -1;
+const STATE_LOCKED = 2;
+const STATE_DISABLED = 3;
+const STATE_DISABLING = 4;
+const STATE_REGISTERED = 8;
+// MMModemStateFailedReason
+const FAILED_SIM_MISSING = 2;
+const FAILED_SIM_ERROR = 3;
+// MMModem3gppRegistrationState
+const REG_HOME = 1;
+const REG_ROAMING = 5;
+const REG_EMERGENCY = 8;
+const REGISTERED = new Set([REG_HOME, REG_ROAMING, 6, 7, 9, 10]); // and SMS-only, CSFB not preferred
+
+// Levels (dBm) for 1 to 5 bars
+const THRESHOLDS = {
+    '5G': [-120, -110, -100, -90, -80],   // SS-RSRP
+    '4G': [-125, -115, -105, -95, -85],   // RSRP
+    '3G': [-115, -105, -95, -85, -75],    // RSCP
+    '2G': [-105, -97, -89, -81, -73],     // RSSI
+};
+const HYSTERESIS_DB = 2;
+const NR_HOLD_MS = 4000;
+const SIGNAL_RATE_S = 2;
+const SAFETY_POLL_S = 5;
+
+/** a level from ModemManager's Signal dictionaries, or null */
+function level(dict, key) {
+    const v = dict?.[key];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= -200 || v === -32768)
+        return null;
+    return v;
+}
+
+/** bars for a level, keeping the previous count unless clearly past a threshold */
+function barsFor(value, thresholds, previous) {
+    let bars = 0;
+    for (const t of thresholds) {
+        if (value >= t)
+            bars++;
+    }
+    if (previous !== null && bars !== previous) {
+        const edge = bars > previous ? thresholds[bars - 1] : thresholds[bars];
+        if (Math.abs(value - edge) < HYSTERESIS_DB)
+            return previous;
+    }
+    return bars;
+}
+
+const SignalBars = GObject.registerClass(
+class SignalBars extends St.DrawingArea {
+    _init() {
+        super._init({
+            style: 'width: 19px; height: 14px;',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._bars = 0;
+        this._cross = false;
+    }
+
+    setBars(bars, cross) {
+        if (bars === this._bars && cross === this._cross)
+            return;
+        this._bars = bars;
+        this._cross = cross;
+        this.queue_repaint();
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const [w, h] = this.get_surface_size();
+        const c = this.get_theme_node().get_foreground_color();
+        const gap = Math.max(1, Math.round(w * 0.08));
+        const bw = (w - 4 * gap) / 5;
+        for (let i = 0; i < 5; i++) {
+            const bh = h * (0.32 + 0.17 * i);
+            const x = i * (bw + gap);
+            const y = h - bh;
+            const r = Math.min(bw / 2, h * 0.08);
+            cr.newSubPath();
+            cr.arc(x + bw - r, y + r, r, -Math.PI / 2, 0);
+            cr.arc(x + bw - r, h - r, r, 0, Math.PI / 2);
+            cr.arc(x + r, h - r, r, Math.PI / 2, Math.PI);
+            cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+            cr.closePath();
+            const on = i < this._bars;
+            cr.setSourceRGBA(c.red / 255, c.green / 255, c.blue / 255,
+                (on ? 1 : 0.3) * c.alpha / 255);
+            cr.fill();
+        }
+        if (this._cross) {
+            // a small cross in the top left corner, over the empty bars
+            const s = h * 0.42;
+            cr.setLineWidth(Math.max(1.5, h * 0.11));
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            cr.setSourceRGBA(c.red / 255, c.green / 255, c.blue / 255, c.alpha / 255);
+            cr.moveTo(gap, gap);
+            cr.lineTo(gap + s, gap + s);
+            cr.moveTo(gap + s, gap);
+            cr.lineTo(gap, gap + s);
+            cr.stroke();
+        }
+        cr.$dispose();
+    }
+});
+
+const CellularIndicator = GObject.registerClass(
+class CellularIndicator extends SystemIndicator {
+    _init() {
+        super._init();
+        this._box = new St.BoxLayout({
+            style_class: 'myeos-cellular',
+            style: 'spacing: 3px; padding: 0 2px;',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._label = new St.Label({
+            style: 'font-weight: 700; font-size: 0.86em;',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        // "No signal" in full: St labels cut themselves short by default
+        this._label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        this._bars = new SignalBars();
+        this._box.add_child(this._label);
+        this._box.add_child(this._bars);
+        this.add_child(this._box);
+        this.visible = true;           // SystemIndicator starts hidden
+
+        this._shown = null;          // what is on screen: {label, bars, cross}
+        this._lastBars = null;       // for the hysteresis
+        this._lastTech = null;
+        this._nrSeenAt = 0;
+        this._nrLevel = null;
+        this._override = null;       // for pictures: a state put on by hand
+        this._modemPath = null;
+        this._setupAsked = new Set();
+
+        this._show({label: '', bars: 0, cross: true});
+        this._connect();
+        this._poll = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, SAFETY_POLL_S, () => {
+            this._update();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _connect() {
+        Gio.DBusObjectManagerClient.new_for_bus(Gio.BusType.SYSTEM,
+            Gio.DBusObjectManagerClientFlags.NONE, MM_NAME, MM_PATH,
+            null, null, (o, res) => {
+                try {
+                    this._manager = Gio.DBusObjectManagerClient.new_for_bus_finish(res);
+                } catch (e) {
+                    logError(e, 'cellular@myeos: no ModemManager');
+                    this._update();
+                    return;
+                }
+                if (this._destroyed)
+                    return;
+                for (const sig of ['object-added', 'object-removed', 'interface-added',
+                    'interface-removed', 'interface-proxy-properties-changed', 'notify::name-owner'])
+                    this._manager.connectObject(sig, () => this._queueUpdate(), this);
+                this._update();
+            });
+    }
+
+    _queueUpdate() {
+        if (this._idle)
+            return;
+        this._idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._idle = 0;
+            this._update();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _modem() {
+        if (!this._manager || !this._manager.name_owner)
+            return null;
+        const objects = this._manager.get_objects().filter(o => o.get_interface(IFACE_MODEM));
+        if (objects.length === 0)
+            return null;
+        // the modem in use: prefer one that is registered
+        objects.sort((a, b) => this._prop(b, IFACE_MODEM, 'State', 0) - this._prop(a, IFACE_MODEM, 'State', 0));
+        return objects[0];
+    }
+
+    _prop(object, iface, name, fallback = null) {
+        const proxy = object?.get_interface(iface);
+        const v = proxy?.get_cached_property(name);
+        return v ? v.deepUnpack() : fallback;
+    }
+
+    _signal(object, tech) {
+        const v = object?.get_interface(IFACE_SIGNAL)?.get_cached_property(tech);
+        return v ? v.recursiveUnpack() : null;
+    }
+
+    /** ask ModemManager to refresh signal levels, once per modem */
+    _ensureSignalRate(object) {
+        const path = object.get_object_path();
+        const sig = object.get_interface(IFACE_SIGNAL);
+        if (!sig || this._setupAsked.has(path))
+            return;
+        const rate = this._prop(object, IFACE_SIGNAL, 'Rate', 0);
+        this._setupAsked.add(path);
+        if (rate > 0 && rate <= SIGNAL_RATE_S)
+            return;
+        sig.call('Setup', new GLib.Variant('(u)', [SIGNAL_RATE_S]), Gio.DBusCallFlags.NONE,
+            5000, null, (p, res) => {
+                try {
+                    p.call_finish(res);
+                } catch (e) {
+                    log(`cellular@myeos: signal refresh not set: ${e.message}`);
+                }
+            });
+    }
+
+    _compute() {
+        const modem = this._modem();
+        if (!modem)
+            return {label: _noSignal(), bars: 0, cross: true, why: 'no modem'};
+        if (modem.get_object_path() !== this._modemPath) {
+            this._modemPath = modem.get_object_path();
+            this._lastBars = null;
+            this._lastTech = null;
+        }
+        this._ensureSignalRate(modem);
+
+        const state = this._prop(modem, IFACE_MODEM, 'State', 0);
+        const reason = this._prop(modem, IFACE_MODEM, 'StateFailedReason', 0);
+        if (state === STATE_FAILED && (reason === FAILED_SIM_MISSING || reason === FAILED_SIM_ERROR))
+            return {label: 'No SIM', bars: 0, cross: false, hideBars: true};
+        if (state === STATE_LOCKED)
+            return {label: 'SIM locked', bars: 0, cross: false, hideBars: true};
+        if (state === STATE_DISABLED || state === STATE_DISABLING)
+            return {label: 'Off', bars: 0, cross: false, hideBars: true};
+
+        const reg = this._prop(modem, IFACE_3GPP, 'RegistrationState', 0);
+        const access = this._prop(modem, IFACE_MODEM, 'AccessTechnologies', 0);
+        const [quality] = this._prop(modem, IFACE_MODEM, 'SignalQuality', [0, false]);
+        if (reg === REG_EMERGENCY)
+            return {label: 'SOS', bars: 0, cross: false};
+        if (!REGISTERED.has(reg) && state < STATE_REGISTERED)
+            return {label: _noSignal(), bars: 0, cross: true};
+
+        // 5G only while a 5G signal is measured (held briefly over gaps)
+        const nr = level(this._signal(modem, 'Nr5g'), 'rsrp');
+        const now = GLib.get_monotonic_time() / 1000;
+        if (nr !== null) {
+            this._nrSeenAt = now;
+            this._nrLevel = nr;
+        }
+        let tech, value;
+        if (nr !== null || (this._lastTech === '5G' && now - this._nrSeenAt < NR_HOLD_MS && (access & AT_4G))) {
+            tech = '5G';
+            value = nr ?? this._nrLevel;
+        } else if (access & AT_4G) {
+            tech = '4G';
+            value = level(this._signal(modem, 'Lte'), 'rsrp');
+        } else if (access & AT_3G) {
+            tech = '3G';
+            value = level(this._signal(modem, 'Umts'), 'rscp');
+        } else if (access & AT_2G) {
+            tech = '2G';
+            value = level(this._signal(modem, 'Gsm'), 'rssi');
+        } else if (access & AT_5G) {
+            tech = '5G';
+            value = nr;
+        } else {
+            return {label: _noSignal(), bars: 0, cross: true};
+        }
+
+        if (tech !== this._lastTech)
+            this._lastBars = null;
+        let bars;
+        if (value !== null)
+            bars = barsFor(value, THRESHOLDS[tech], this._lastBars);
+        else
+            bars = Math.min(5, Math.ceil(quality / 20));
+        this._lastTech = tech;
+        this._lastBars = bars;
+        return {label: tech, bars, cross: false, level: value, roaming: reg === REG_ROAMING};
+    }
+
+    _update() {
+        if (this._destroyed)
+            return;
+        let s;
+        try {
+            s = this._override ?? this._compute();
+        } catch (e) {
+            logError(e, 'cellular@myeos');
+            s = {label: _noSignal(), bars: 0, cross: true};
+        }
+        this._show(s);
+    }
+
+    _show(s) {
+        const key = `${s.label}|${s.bars}|${s.cross}|${!!s.hideBars}`;
+        if (key === this._shownKey)
+            return;
+        this._shownKey = key;
+        this._shown = s;
+        this._label.text = s.label;
+        this._label.visible = s.label !== '';
+        this._bars.visible = !s.hideBars;
+        this._bars.setBars(s.bars, s.cross);
+        this.accessible_name = s.hideBars ? s.label
+            : `${s.label || 'Mobile'}, ${s.bars} of 5 bars`;
+    }
+
+    /** for pictures: show a state as given, or null to go back to live */
+    setOverride(s) {
+        this._override = s;
+        this._shownKey = null;
+        this._update();
+    }
+
+    destroy() {
+        this._destroyed = true;
+        if (this._poll)
+            GLib.source_remove(this._poll);
+        if (this._idle)
+            GLib.source_remove(this._idle);
+        this._manager?.disconnectObject(this);
+        this._manager = null;
+        super.destroy();
+    }
+});
+
+function _noSignal() {
+    return 'No signal';
+}
+
+export default class CellularExtension extends Extension {
+    enable() {
+        this._indicator = new CellularIndicator();
+        this._place();
+    }
+
+    /** next to GNOME's network indicator, whose cellular icons it hides */
+    _place() {
+        const qs = Main.panel.statusArea.quickSettings;
+        const net = qs?._network;
+        if (!qs?._indicators || !net) {
+            // the quick settings are set up asynchronously at start-up
+            this._placeTries = (this._placeTries ?? 0) + 1;
+            if (this._placeTries < 60) {
+                this._placeTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+                    this._placeTimer = 0;
+                    if (this._indicator)
+                        this._place();
+                    return GLib.SOURCE_REMOVE;
+                });
+            } else if (qs?._indicators) {
+                qs._indicators.add_child(this._indicator);
+            }
+            return;
+        }
+        qs._indicators.insert_child_above(this._indicator, net);
+
+        this._net = net;
+        const proto = Object.getPrototypeOf(net);
+        net._updateIcon = function () {
+            proto._updateIcon.call(this);
+            if (this._primaryIndicatorBinding?.source === this._modemToggle)
+                this._primaryIndicator.visible = false;
+            if (this._secondaryIndicator)
+                this._secondaryIndicator.visible = false;
+        };
+        net._updateIcon();
+    }
+
+    disable() {
+        if (this._placeTimer)
+            GLib.source_remove(this._placeTimer);
+        this._placeTimer = 0;
+        this._placeTries = 0;
+        if (this._net) {
+            delete this._net._updateIcon;
+            this._net._updateIcon();
+            this._net = null;
+        }
+        this._indicator?.destroy();
+        this._indicator = null;
+    }
+}

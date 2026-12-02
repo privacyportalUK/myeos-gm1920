@@ -4,7 +4,9 @@
 [org.gnome.settings-daemon.plugins.power]
 power-saver-profile-on-low-battery=false
 
-# The Auto-lock tile in quick settings (screen-timeout@myeos) and the
-# charging view on the lock screen (charging@myeos)
+# The MyeOS shell extensions: the Auto-lock tile in quick settings
+# (screen-timeout@myeos), the charging view on the lock screen
+# (charging@myeos), both here, and the mobile signal in the top bar
+# (cellular@myeos, in myeos-modem; ignored if that is not installed)
 [org.gnome.shell]
-enabled-extensions=['screen-timeout@myeos', 'charging@myeos']
+enabled-extensions=['screen-timeout@myeos', 'charging@myeos', 'cellular@myeos']

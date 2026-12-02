@@ -1,0 +1,32 @@
+# The mobile signal in the top bar (myeos-modem, cellular@myeos): live from
+# the phone's ModemManager, then each state put on by hand.
+js global.settings.set_strv('enabled-extensions', ['cellular@myeos'])
+sleep 4
+print [Main.extensionManager.lookup('cellular@myeos')?.state, String(Main.extensionManager.lookup('cellular@myeos')?.error ?? '')]
+print (() => { const i = Main.extensionManager.lookup('cellular@myeos')?.stateObj?._indicator; return i ? [i.visible, i._label.text, i._bars._bars, i._bars._cross, i._shown?.level ?? null, i.get_parent() === Main.panel.statusArea.quickSettings._indicators, Main.panel.statusArea.quickSettings._network._secondaryIndicator.visible] : 'none'; })()
+js Main.messageTray.getSources().forEach(s => s.destroy())
+shot live
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride({label: '5G', bars: 5, cross: false})
+sleep 0.4
+shot 5g-5
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride({label: '5G', bars: 2, cross: false})
+sleep 0.4
+shot 5g-2
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride({label: '4G', bars: 3, cross: false})
+sleep 0.4
+shot 4g-3
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride({label: '3G', bars: 1, cross: false})
+sleep 0.4
+shot 3g-1
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride({label: 'No signal', bars: 0, cross: true})
+sleep 0.4
+shot nosignal
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride({label: 'No SIM', bars: 0, cross: false, hideBars: true})
+sleep 0.4
+shot nosim
+js Main.extensionManager.lookup('cellular@myeos').stateObj._indicator.setOverride(null)
+sleep 0.4
+print (() => { const i = Main.extensionManager.lookup('cellular@myeos').stateObj._indicator; return [i._label.text, i._bars._bars, i.accessible_name]; })()
+js Main.screenShield.lock(false)
+sleep 3
+shot lock

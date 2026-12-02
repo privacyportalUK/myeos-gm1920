@@ -1,0 +1,8 @@
+{
+  "uuid": "cellular@myeos",
+  "name": "Mobile signal in the top bar",
+  "description": "Shows the mobile network type the phone is on (5G, 4G, 3G, 2G) with up to five signal bars, live, or No signal, No SIM, SIM locked, SOS or Off. 5G only while the phone is really on 5G.",
+  "shell-version": ["48"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/privacyportalUK/myeos-gm1920"
+}

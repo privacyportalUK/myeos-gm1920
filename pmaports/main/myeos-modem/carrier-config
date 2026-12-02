@@ -10,10 +10,24 @@
 #
 # Settings in /etc/myeos/carrier.conf: WANT (the file to use) and REPLACE
 # (the files to use it in place of), by the names the modem gives them.
+#
+# It also keeps the network modes at MODES with PREFERRED first (default:
+# 2G, 3G, 4G and 5G, 4G preferred). This phone's 5G modem only does 5G on
+# top of 4G (non-standalone), so "4G preferred, 5G allowed" is 5G first: the
+# network adds 5G to the 4G connection where it can, and the modem falls
+# back to 3G, then 2G, by itself. "5G preferred" means standalone 5G and the
+# modem refuses it (docs/5G.md, sixth step).
 set -u
 WANT="ROW_Commercial"
 REPLACE="UK-VoLTE-Vodafone Telefonica_UK_Commercial H3G_UK_Commercial"
+MODES="2g|3g|4g|5g"
+PREFERRED="4g"
 [ -r /etc/myeos/carrier.conf ] && . /etc/myeos/carrier.conf
+WANT_MODES="allowed: $(echo "$MODES" | sed 's/|/, /g'); preferred: $PREFERRED"
+
+modes_now() {
+	mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.current-modes *: *//p'
+}
 
 list() {
 	qmicli -p -d qrtr://0 --pdc-list-configs=software 2>/dev/null | awk '
@@ -28,8 +42,16 @@ list() {
 # the radio).
 end=$(($(date +%s) + 600))
 switched=0
+moded=0
 said=
 while [ "$(date +%s)" -lt "$end" ]; do
+	cur=$(modes_now)
+	if [ -n "$cur" ] && [ "$cur" != "$WANT_MODES" ] && [ "$moded" -lt 3 ]; then
+		echo "carrier-config: modes were \"$cur\"; setting \"$WANT_MODES\""
+		mmcli -m any --set-allowed-modes="$MODES" --set-preferred-mode="$PREFERRED" > /dev/null 2>&1 ||
+			echo "carrier-config: the modem did not take those modes"
+		moded=$((moded + 1))
+	fi
 	configs=$(list)
 	active=$(echo "$configs" | awk -F'|' '$1 == "Active" { print $2 }')
 	case " $REPLACE " in

@@ -82,6 +82,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Low Power Mode | - | Y (the Power Saver switch slows the big cores and the GPU, dims the screen and locks after 30 s; on by itself at 20 % battery and off at 80 %; see `docs/POWER.md`. Switching by itself has not been seen on a real discharge yet) |
 | Warp charging | - | P (works with a Warp adapter: about 2.7 A into the battery against 1.95 A without, a kernel module in `tools/warp/` loaded at start-up; the lock screen shows the level to 0.1 % and "Warp charging"; see `docs/WARP.md`) |
 | Auto-lock | - | Y (quick settings tile: screen off and locked after 30 s to 30 min, or never; Low Power Mode keeps a time you chose; see `docs/POWER.md`. Not yet used by the owner) |
+| Mobile signal in the top bar | - | P (5G, 4G, 3G or 2G with up to five bars, live, or No signal, No SIM, SIM locked, SOS, Off; 5G only while really on 5G; replaces GNOME's cellular icon; modes kept at 2G-5G, 4G preferred, which is 5G first on this phone; see `docs/CELLULAR.md`. Checked on an off-screen shell against the live modem; shows in the real top bar from the next login) |
 
 ### Modem
 
