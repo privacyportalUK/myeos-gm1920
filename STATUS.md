@@ -83,7 +83,8 @@ depend on them say so.
 - Text launcher in place of the icon grid.
 - None of these has been confirmed by the owner yet, except that the launcher was seen (and its scrolling, reported broken, has since been fixed).
 - The launcher redesigned to the ui-skills rules (29 November): full-width rows of 48px, white text in any theme, "Opening…" and "Pinned" next to the name, faded edges, keyboard focus. Checked off-screen by screenshot and by injected touches in both shell modes; the phone's session has run it as a trial since its login at 21:00 that day (loaded from a file, no errors in the shell's log), not yet confirmed by the owner. The shell package (pkgrel 19) has not been rebuilt. See `docs/LAUNCHER.md`.
-- Found while doing that: the phone is logged in to the "GNOME Classic" session (saved choice `gnome-classic`, set on 29 November), which forces the light theme, made the old launcher's names unreadable and, in the off-screen captures, pushes the battery icon off the top bar. Not changed yet.
+- Found while doing that: the phone is logged in to the "GNOME Classic" session (saved choice `gnome-classic`, set on 29 November), which forces the light theme, made the old launcher's names unreadable and, in the off-screen captures, pushes the battery icon off the top bar. Fixed on 2 December: back to the normal session, and Classic hidden from the login screen (myeos-branding).
+- Auto-lock tile in quick settings (2 December): the screen timeout from 30 seconds to never, kept by Low Power Mode once chosen. Installed on the phone by hand; myeos-power not rebuilt.
 - Earpiece and second microphone (27 November).
 - The two back cameras and the main camera's focus motor (27 November); MyeOS Camera (27 to 29 November).
 - The charge hold for a flat battery and Low Power Mode (28 November), after the phone ran flat on a computer's USB port and restarted in a loop.

@@ -106,6 +106,12 @@ owner has not yet said how it looks and feels on the screen.
   on the login screen's session menu). Classic forces the shell's light theme,
   which is what made the old launcher's names unreadable; it also moves the
   clock to the right (in the off-screen captures the battery icon is then
-  pushed off the screen) and turns on desktop extensions. Open: set the saved
-  session back to `gnome`, and keep the Classic session out of the image.
+  pushed off the screen) and turns on desktop extensions. Fixed on 2
+  December, after the owner reported the white top bar and the icons running
+  off it: the saved session is `gnome` again, and GNOME Classic is hidden
+  from the login screen by a copy of its session file with `Hidden=true` in
+  `/usr/local/share/wayland-sessions`, which GDM reads first (myeos-branding
+  writes it on install). Checked with libgdm in the login screen's own search
+  path: it offers only `gnome` now. The phone has run the normal session
+  since then.
 - **A light wallpaper makes the overview unreadable**, as above.

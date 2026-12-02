@@ -80,6 +80,7 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; each name is a full-width row, hold one to pin or unpin (`app-launcher-style`). Redesigned on 29 November, checked off-screen and running on the phone as a trial, not yet confirmed by the owner: see `docs/LAUNCHER.md` |
 | GPU stability | - | Y (kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks, so GPU addresses are now 64K-aligned; before it, translation faults and GPU resets lost textures) |
 | Low Power Mode | - | Y (the Power Saver switch slows the big cores and the GPU, dims the screen and locks after 30 s; on by itself at 20 % battery and off at 80 %; see `docs/POWER.md`. Switching by itself has not been seen on a real discharge yet) |
+| Auto-lock | - | Y (quick settings tile: screen off and locked after 30 s to 30 min, or never; Low Power Mode keeps a time you chose; see `docs/POWER.md`. Not yet used by the owner) |
 
 ### Modem
 
