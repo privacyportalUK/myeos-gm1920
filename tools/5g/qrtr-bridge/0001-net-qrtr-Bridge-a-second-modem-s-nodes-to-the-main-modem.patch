@@ -1,0 +1,306 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] net: qrtr: Bridge a second modem's nodes to the main modem
+
+On a phone with a second modem behind the AP (Qualcomm's "fusion"
+designs: an SM8150 with an SDX50M 5G modem on PCIe) the main modem and
+the second one reach each other only through the AP. Qualcomm's IPC
+router passes their service announcements and messages between them.
+Mainline's QRTR does neither: the name service announces only the AP's
+own servers, and a packet that arrives for another node is handed to the
+AP's port of the same number.
+
+Add two module parameters, bridge_a (the main modem's nodes) and bridge_b
+(the second modem's). With both set:
+- a server registered by a node of one side is announced to the nodes of
+  the other side, and its removal too; a node that says hello is told the
+  other side's servers;
+- a packet from a node of one side for a node of the other is sent on to
+  that node as it is, with its own source, destination and flow control
+  flag, from process context.
+Nothing changes when either is empty.
+
+Also make qrtr_node_enqueue() wait for the HELLO (up to 20 flushes of the
+hello work) instead of dropping what is sent before it has gone. The
+kernel the phone runs does this; the 7.4-rc1 source this was built from
+drops at once, and a module built from it lost the name service's first
+messages to the main modem, which then failed every 40 seconds (docs/5G.md,
+fourteenth step).
+
+On the phone: bridge_a=0 bridge_b=2,3.
+---
+--- a/net/qrtr/af_qrtr.c
++++ b/net/qrtr/af_qrtr.c
+@@ -102,6 +102,12 @@
+ 
+ static unsigned int qrtr_local_nid = 1;
+ 
++/* Messages from one side of a bridge to the other (see ns.c), sent on from
++ * process context: the endpoint's lock is a mutex */
++static struct sk_buff_head qrtr_fwd_queue;
++static void qrtr_fwd_work_fn(struct work_struct *work);
++static DECLARE_WORK(qrtr_fwd_work, qrtr_fwd_work_fn);
++
+ /* for node ids */
+ static RADIX_TREE(qrtr_nodes, GFP_ATOMIC);
+ static DEFINE_SPINLOCK(qrtr_nodes_lock);
+@@ -349,13 +355,26 @@
+ 	size_t len = skb->len;
+ 	int rc, confirm_rx;
+ 
+-	mutex_lock(&node->ep_lock);
+-	if (!node->hello_sent && type != QRTR_TYPE_HELLO) {
++	if (type != QRTR_TYPE_HELLO) {
++		int tries = 20;
++		bool sent;
++
++		mutex_lock(&node->ep_lock);
++		sent = node->hello_sent;
+ 		mutex_unlock(&node->ep_lock);
+-		kfree_skb(skb);
+-		return -EAGAIN;
++		/* The hello goes from a work item: wait for it rather than
++		 * lose what is sent right after the endpoint comes up */
++		while (!sent && tries--) {
++			flush_delayed_work(&node->say_hello);
++			mutex_lock(&node->ep_lock);
++			sent = node->hello_sent;
++			mutex_unlock(&node->ep_lock);
++		}
++		if (!sent) {
++			kfree_skb(skb);
++			return -EAGAIN;
++		}
+ 	}
+-	mutex_unlock(&node->ep_lock);
+ 
+ 	confirm_rx = qrtr_tx_wait(node, to->sq_node, to->sq_port, type);
+ 	if (confirm_rx < 0) {
+@@ -403,6 +422,56 @@
+ 	return rc;
+ }
+ 
++static struct qrtr_node *qrtr_node_lookup(unsigned int nid);
++
++/* Send on messages for a node across a bridge, with their own source,
++ * destination and flow control flag */
++static void qrtr_fwd_work_fn(struct work_struct *work)
++{
++	struct qrtr_hdr_v1 *hdr;
++	struct qrtr_node *node;
++	struct sk_buff *skb;
++	struct qrtr_cb cb;
++	size_t len;
++	int rc;
++
++	while ((skb = skb_dequeue(&qrtr_fwd_queue))) {
++		cb = *(struct qrtr_cb *)skb->cb;
++		node = qrtr_node_lookup(cb.dst_node);
++		if (!node) {
++			kfree_skb(skb);
++			continue;
++		}
++		len = skb->len;
++		if (skb_cow_head(skb, sizeof(*hdr))) {
++			kfree_skb(skb);
++			qrtr_node_release(node);
++			continue;
++		}
++		hdr = skb_push(skb, sizeof(*hdr));
++		hdr->version = cpu_to_le32(QRTR_PROTO_VER_1);
++		hdr->type = cpu_to_le32(cb.type);
++		hdr->src_node_id = cpu_to_le32(cb.src_node);
++		hdr->src_port_id = cpu_to_le32(cb.src_port);
++		hdr->dst_node_id = cpu_to_le32(cb.dst_node);
++		hdr->dst_port_id = cpu_to_le32(cb.dst_port);
++		hdr->size = cpu_to_le32(len);
++		hdr->confirm_rx = cpu_to_le32(!!cb.confirm_rx);
++
++		/* skb_put_padto() frees the buffer if it fails */
++		if (!skb_put_padto(skb, ALIGN(len, 4) + sizeof(*hdr))) {
++			mutex_lock(&node->ep_lock);
++			rc = -ENODEV;
++			if (node->ep && node->hello_sent)
++				rc = node->ep->xmit(node->ep, skb);
++			else
++				kfree_skb(skb);
++			mutex_unlock(&node->ep_lock);
++		}
++		qrtr_node_release(node);
++	}
++}
++
+ /* Lookup node by id.
+  *
+  * callers must release with qrtr_node_release()
+@@ -541,6 +610,14 @@
+ 		qrtr_node_assign(node, le32_to_cpu(pkt->server.node));
+ 	}
+ 
++	/* For a node on the other side of a bridge: pass it on as it is */
++	if (cb->dst_node != qrtr_local_nid && cb->dst_node != QRTR_NODE_BCAST &&
++	    qrtr_bridged(cb->src_node, cb->dst_node)) {
++		skb_queue_tail(&qrtr_fwd_queue, skb);
++		schedule_work(&qrtr_fwd_work);
++		return 0;
++	}
++
+ 	if (cb->type == QRTR_TYPE_RESUME_TX) {
+ 		qrtr_tx_resume(node, skb);
+ 	} else {
+@@ -1371,6 +1448,7 @@
+ 
+ static int __init qrtr_proto_init(void)
+ {
++	skb_queue_head_init(&qrtr_fwd_queue);
+ 	int rc;
+ 
+ 	rc = proto_register(&qrtr_proto, 1);
+@@ -1397,6 +1475,8 @@
+ 
+ static void __exit qrtr_proto_fini(void)
+ {
++	cancel_work_sync(&qrtr_fwd_work);
++	skb_queue_purge(&qrtr_fwd_queue);
+ 	qrtr_ns_remove();
+ 	sock_unregister(qrtr_family.family);
+ 	proto_unregister(&qrtr_proto);
+--- a/net/qrtr/ns.c
++++ b/net/qrtr/ns.c
+@@ -126,6 +126,96 @@
+ 	return (srv->instance & ifilter) == f->instance;
+ }
+ 
++/*
++ * Bridging. On a phone with a second modem (Qualcomm's "fusion" designs) the
++ * main modem and the second one reach each other only through the AP, and
++ * Qualcomm's IPC router passes their service announcements and messages
++ * between them. With bridge_a set to the main modem's nodes and bridge_b to
++ * the second modem's, the servers of one group are announced to the other
++ * and af_qrtr.c forwards their messages. Off when either is empty.
++ */
++static unsigned int bridge_a[8], bridge_b[8];
++static int n_bridge_a, n_bridge_b;
++module_param_array(bridge_a, uint, &n_bridge_a, 0444);
++MODULE_PARM_DESC(bridge_a, "Nodes on one side of a bridge (the main modem)");
++module_param_array(bridge_b, uint, &n_bridge_b, 0444);
++MODULE_PARM_DESC(bridge_b, "Nodes on the other side (a second modem)");
++
++static int bridge_side(unsigned int node)
++{
++	int i;
++
++	for (i = 0; i < n_bridge_a; i++)
++		if (bridge_a[i] == node)
++			return 1;
++	for (i = 0; i < n_bridge_b; i++)
++		if (bridge_b[i] == node)
++			return 2;
++	return 0;
++}
++
++/* Whether a message from one node to another is to be passed on */
++bool qrtr_bridged(unsigned int from, unsigned int to)
++{
++	int a = bridge_side(from), b = bridge_side(to);
++
++	return a && b && a != b;
++}
++
++static int service_announce_new(struct sockaddr_qrtr *dest,
++				struct qrtr_server *srv);
++static void service_announce_del(struct sockaddr_qrtr *dest,
++				 struct qrtr_server *srv);
++
++/* Announce a server of one side of the bridge to the nodes of the other */
++static void bridge_announce(struct qrtr_server *srv, bool new)
++{
++	struct sockaddr_qrtr sq = {
++		.sq_family = AF_QIPCRTR,
++		.sq_port = QRTR_PORT_CTRL,
++	};
++	int side = bridge_side(srv->node);
++	unsigned int *other;
++	int i, n;
++
++	if (!side || srv->node == qrtr_ns.local_node)
++		return;
++	other = side == 1 ? bridge_b : bridge_a;
++	n = side == 1 ? n_bridge_b : n_bridge_a;
++	for (i = 0; i < n; i++) {
++		if (!xa_load(&nodes, other[i]))
++			continue;
++		sq.sq_node = other[i];
++		if (new)
++			service_announce_new(&sq, srv);
++		else
++			service_announce_del(&sq, srv);
++	}
++}
++
++/* A node of one side said hello: tell it the servers of the other side */
++static void bridge_hello(struct sockaddr_qrtr *sq)
++{
++	int side = bridge_side(sq->sq_node);
++	struct qrtr_server *srv;
++	struct qrtr_node *node;
++	unsigned long index;
++	unsigned int *other;
++	int i, n;
++
++	if (!side)
++		return;
++	other = side == 1 ? bridge_b : bridge_a;
++	n = side == 1 ? n_bridge_b : n_bridge_a;
++	for (i = 0; i < n; i++) {
++		node = xa_load(&nodes, other[i]);
++		if (!node)
++			continue;
++		xa_for_each(&node->servers, index, srv)
++			service_announce_new(sq, srv);
++	}
++}
++
+ static int service_announce_new(struct sockaddr_qrtr *dest,
+ 				struct qrtr_server *srv)
+ {
+@@ -309,6 +399,8 @@
+ 	/* Broadcast the removal of local servers */
+ 	if (srv->node == qrtr_ns.local_node && bcast)
+ 		service_announce_del(&qrtr_ns.bcast_sq, srv);
++	else
++		bridge_announce(srv, false);
+ 
+ 	/* Announce the service's disappearance to observers */
+ 	list_for_each(li, &qrtr_ns.lookups) {
+@@ -329,7 +421,10 @@
+ 
+ static int ctrl_cmd_hello(struct sockaddr_qrtr *sq)
+ {
+-	return announce_servers(sq);
++	int ret = announce_servers(sq);
++
++	bridge_hello(sq);
++	return ret;
+ }
+ 
+ static int ctrl_cmd_bye(struct sockaddr_qrtr *from)
+@@ -492,6 +587,8 @@
+ 			pr_err("failed to announce new service\n");
+ 			return ret;
+ 		}
++	} else {
++		bridge_announce(srv, true);
+ 	}
+ 
+ 	/* Notify any potential lookups about the new server */
+--- a/net/qrtr/qrtr.h
++++ b/net/qrtr/qrtr.h
+@@ -33,6 +33,8 @@
+ 
+ int qrtr_ns_init(void);
+ 
++bool qrtr_bridged(unsigned int from, unsigned int to);
++
+ void qrtr_ns_remove(void);
+ 
+ #endif

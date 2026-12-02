@@ -6,15 +6,16 @@
 # needs, not in this package:
 #   - the boot image made with tools/5g/pcie1-test-image.py --uc-stream
 #     --mhi-region --modem-sid --release (flashed to boot_a);
-#   - three modules built on the phone against the running kernel and put in
+#   - four modules built on the phone against the running kernel and put in
 #     /lib/modules/$(uname -r)/updates: the IPA driver with the proxy
 #     (tools/5g/ipa-imp), mhi_pci_generic with the SDX50M entry
-#     (tools/5g/mhi-sdx50m) and the bridge (tools/5g, mhi-bridge in
-#     docs/5G.md); they belong in the kernel tree, built on the build machine.
+#     (tools/5g/mhi-sdx50m), the MHI bridge (tools/5g/mhi-bridge) and qrtr
+#     with the bridge between the two modems (tools/5g/qrtr-bridge); they
+#     belong in the kernel tree, built on the build machine.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-5g
 pkgver=1
-pkgrel=0
+pkgrel=1
 pkgdesc="MyeOS: the SDX50M 5G modem up at start-up and linked to the main modem"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -53,7 +54,7 @@ ce050e4d3264af61456900f78a8c48d3ec3902b384399b78672544b2cdb18d03b150e1f2b182b288
 33072f2f670910bb9c3f277399b12f2a55339e42974188836f4bee9938bd1b73ca5f20906c9a014bbd9320bef2e851cd2182c8e9b3e7301752a55e7729abdfac  x50-efs
 25ad4541f9456ae7b8df6f873e6dd1d20eb3c9f38814fe29b16ccac4a917999c0bbd3693e262a0af96d347e82698ad2e02a5c37812349d731492e0ebe54ebb5d  myeos-5g.service
 efc4c23550de0211764ffa7ba471bb9f519f55651d137306f1327ea7b7c9f56e6481b64a158c72696c43b1b1513aba8dca75a1025dcab2d7e16577f493552971  myeos-5g-efs.service
-d5e5a63fc8e7e2779d8ad71640e9b68723eeb8f4d1cf78f20a7ecdf670a1a07380576a96260b6cf60aa293628097d28d6a683f6aae49e6056a8e9a12b46cd82d  myeos-5g.conf
+a8cc0b54699e5af30e82f198b2d1d49fa8fac42fb1284427024a19b3e358837d27f987b8502a8eb93b891051b5369106d83337ba89da46c519a7a3d5d379d560  myeos-5g.conf
 ef0aac520ad00efc6ad3abaabde0bd54bcc5a82b86414e41ebf56a29e480f4442a81f43ccc8a5c930acb053bad754d14e53c95ee067437b5226ba2a4094afdd0  sahara-server.py
 2a99400d290728e0067b387d8584808207978967af5458ee176c2021c15b2966e5eba7744799861217bb06de5f9b43f86af695ef8c3eb7c249e5551bcae425e1  sdx50m-power.py
 143036df784774fdb5fb1c13b51a598b1206790127406bdd0f404fc70039dc8d064905e61d8d98d479dfe94499ad1018f150ca792700a844d2126a78e54f05d3  tlmm.py
