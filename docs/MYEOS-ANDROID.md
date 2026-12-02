@@ -132,6 +132,11 @@ read-back shows one changed byte (`boot_b` 0x7a → 0xfa) and every table
 valid. The GPTs from before it are kept with the stock backup
 (`gpt-before-slot-tool/`), off the repository.
 
+A restart afterwards started slot A as before. `androidboot.slot_suffix=_a`.
+`boot_a` kept 0x7f, with no try used, since it is marked successful.
+`boot_b` stayed 0xfa and the boot LUN 1. The system reached running in 52 s
+with no failed services, and every table was still valid.
+
 ## Ghost mode
 
 Android already has the mechanism: an ephemeral user. It is removed when
@@ -220,9 +225,8 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    needs the owner's agreement before slot B's first boot. The alternative is
    to keep Android's sync in files too.
 3. ~~The slot tool on the MyeOS side, then mark slot B unbootable~~
-   (2 December 2026). Still to do: the first restart since (the bootloader
-   should choose A as before), and enabling `myeos-slot-success.service`
-   with the switch tile.
+   (2 December 2026). A restart afterwards started slot A as before. Still
+   to do: enabling `myeos-slot-success.service` with the switch tile.
 4. Back up the MyeOS image, then split userdata. The sizes are still to be
    decided.
 5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the switch
