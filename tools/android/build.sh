@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$TOP"
 echo "== $(date -u +%FT%TZ) build in $TOP"
 
-for dir in device/oneplus/guacamoleg/patches/*/; do
+for dir in "$TOP"/device/oneplus/guacamoleg/patches/*/; do   # absolute: git -C changes directory
     proj=$(basename "$dir"); p="$TOP/${proj//_//}"
     authors=$(git -C "$p" log --format=%an -30)
     if grep -qx guacamoleg <<<"$authors"; then
