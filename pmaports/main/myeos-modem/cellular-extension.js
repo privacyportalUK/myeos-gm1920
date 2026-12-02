@@ -404,6 +404,10 @@ export default class CellularExtension extends Extension {
         this._net = net;
         const proto = Object.getPrototypeOf(net);
         net._updateIcon = function () {
+            // early in the session NetworkManager's client is not there yet;
+            // the indicator calls this again once it is
+            if (!this._client)
+                return;
             proto._updateIcon.call(this);
             if (this._primaryIndicatorBinding?.source === this._modemToggle)
                 this._primaryIndicator.visible = false;
@@ -420,7 +424,8 @@ export default class CellularExtension extends Extension {
         this._placeTries = 0;
         if (this._net) {
             delete this._net._updateIcon;
-            this._net._updateIcon();
+            if (this._net._client)
+                this._net._updateIcon();
             this._net = null;
         }
         this._indicator?.destroy();

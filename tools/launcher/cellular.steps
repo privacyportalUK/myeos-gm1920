@@ -30,3 +30,13 @@ print (() => { const i = Main.extensionManager.lookup('cellular@myeos').stateObj
 js Main.screenShield.lock(false)
 sleep 3
 shot lock
+# Start-up order: switched on before GNOME's network indicator has its
+# NetworkManager client (the first real login failed on this)
+js global.settings.set_strv('enabled-extensions', [])
+js globalThis._savedClient = Main.panel.statusArea.quickSettings._network._client; Main.panel.statusArea.quickSettings._network._client = undefined
+js global.settings.set_strv('enabled-extensions', ['cellular@myeos'])
+sleep 3
+print [Main.extensionManager.lookup('cellular@myeos')?.state, String(Main.extensionManager.lookup('cellular@myeos')?.error ?? '')]
+js Main.panel.statusArea.quickSettings._network._client = globalThis._savedClient; Main.panel.statusArea.quickSettings._network._syncMainConnection()
+sleep 1
+print (() => { const n = Main.panel.statusArea.quickSettings._network; return [n._secondaryIndicator.visible, n._primaryIndicator.visible]; })()

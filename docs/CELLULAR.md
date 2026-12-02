@@ -66,6 +66,14 @@ of the shell, live and in each state:
 GNOME Shell finds new extensions when the session starts, so after
 installing it shows from the next login.
 
-Checked on 2 December 2026 on the off-screen shell against the phone's live
-modem: 4G, three bars at −101 dBm, GNOME's cellular icon gone, and the
-pictures of 5G, 4G, 3G, No signal and No SIM as above.
+Checked on 2 December 2026:
+- on the off-screen shell against the phone's live modem: 4G, three bars
+  at −101 dBm, GNOME's cellular icon gone, and pictures of 5G, 4G, 3G, No
+  signal, No SIM and the lock screen;
+- in the phone's real top bar after a login: 4G and three bars where
+  GNOME's icon had said 5G.
+
+The first login found GNOME's network indicator still without its
+NetworkManager client and the extension failed. It now waits for the
+client; that start-up order was tried on the off-screen shell. Switching
+the extension off gives GNOME's cellular icon back.
