@@ -156,7 +156,8 @@ the two its own percentage is worked out from. The module reads them every
 shell during a session would stall it. The view keeps to the percent the
 top bar shows and does not step back while charging. It is a GNOME Shell
 extension, `charging@myeos`, in myeos-power; it was checked on an
-off-screen copy of the shell, locked, and is running on the phone.
+off-screen copy of the shell, locked, and the owner saw it on the phone's
+lock screen during a Warp session on 2 December.
 
 ## Trying it
 
