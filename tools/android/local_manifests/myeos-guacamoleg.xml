@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Local manifest (.repo/local_manifests) for a lineage-24.0 tree: MyeOS Android for the OnePlus 7 Pro 5G
+     (guacamoleg). The OnePlus 7 Pro (guacamole) and its common trees and blobs are LineageOS's own; guacamoleg is
+     the unofficial tree by Kyriakos (memphisx), pinned to the commit that was read before it was used.
+     The 5G model's firmware (vendor/oneplus/guacamoleg) is made locally with its extract-radio.sh and is never
+     committed anywhere. -->
+<manifest>
+  <remote name="muppets" fetch="https://github.com/TheMuppets" />
+
+  <project name="LineageOS/android_device_oneplus_guacamole" path="device/oneplus/guacamole" remote="github" revision="lineage-24.0" />
+  <project name="LineageOS/android_device_oneplus_sm8150-common" path="device/oneplus/sm8150-common" remote="github" revision="lineage-24.0" />
+  <project name="LineageOS/android_hardware_oneplus" path="hardware/oneplus" remote="github" revision="lineage-24.0" />
+  <project name="LineageOS/android_hardware_oplus" path="hardware/oplus" remote="github" revision="lineage-24.0" />
+  <project name="LineageOS/android_kernel_oneplus_sm8150" path="kernel/oneplus/sm8150" remote="github" revision="lineage-24.0" />
+  <project name="proprietary_vendor_oneplus_guacamole" path="vendor/oneplus/guacamole" remote="muppets" revision="lineage-24.0" />
+  <project name="proprietary_vendor_oneplus_sm8150-common" path="vendor/oneplus/sm8150-common" remote="muppets" revision="lineage-24.0" />
+
+  <!-- 2026-11-19, "docs: wi-fi, audio, camera and sensors work; bluetooth and fingerprint untested" -->
+  <project name="memphisx/android_device_oneplus_guacamoleg" path="device/oneplus/guacamoleg" remote="github"
+           revision="0dd0e58155f40475d8150ed21924ee18bbe35c65" upstream="lineage-24.0" />
+</manifest>

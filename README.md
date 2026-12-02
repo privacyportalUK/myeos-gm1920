@@ -129,6 +129,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `pmaports/main/myeos-modem/`: runs the main modem on a carrier file that allows 5G (`docs/5G.md`).
 - `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.
+- `docs/MYEOS-ANDROID.md` and `tools/android/`: MyeOS Android, a full LineageOS 24 (Android 17) on slot B beside MyeOS Linux on slot A: the plan, what the two slots share, and the build server's setup.
 - `docs/WARP.md`: Warp charging: the hardware, the protocol, and the module in `tools/warp/`.
 - `docs/LAUNCHER.md`: the text launcher's design, the rules it follows, and how to capture it off-screen; `tools/launcher/` is the capture tool.
 - `docs/5G.md`: how the 5G modem is wired, what mainline lacks for it, and the order of work.
