@@ -1,0 +1,14 @@
+# One boot of the main modem's diag log from start-up (docs/5G.md, fifteenth step).
+# Copy to /etc/systemd/system, link it into multi-user.target.wants for the
+# boot wanted (diag-router must not start on that boot), remove the link after.
+[Unit]
+Description=MyeOS test, one boot: the main modem's diag log from start-up (docs/5G.md)
+Before=rmtfs.service
+RequiresMountsFor=/home/user/kbuild/5g
+[Service]
+Type=simple
+Environment=ALL=1 WORDS=12
+ExecStartPre=/bin/sh /home/user/kbuild/5g/qrtr-trace.sh start
+ExecStart=/usr/bin/python3 -u /home/user/kbuild/5g/diag-direct.py 3600 /home/user/kbuild/5g/diag-boot.bin
+StandardOutput=truncate:/var/lib/myeos-5g/diag-boot.txt
+StandardError=file:/var/lib/myeos-5g/diag-boot.txt

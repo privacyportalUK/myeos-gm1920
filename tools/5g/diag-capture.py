@@ -22,8 +22,10 @@ identities and the cells' as the network sent them: keep it on the phone.
 Reads only: it sets which logs the modem sends and turns them off at the
 end. diag-router must be running. Run as root on the phone.
 
-State, 2 December 2026: diag-router accepts the settings, but no log has
-come through yet (docs/5G.md, fourteenth step).
+State, 2 December 2026: with this modem diag-router never gets past the
+hello, so no log comes through it. diag-direct.py does the phone's side
+itself and gets the logs; its captures use the same decoders (describe()
+here, rrc-decode.py, f3-decode.py). docs/5G.md, fifteenth step.
 """
 import socket
 import struct
@@ -265,6 +267,20 @@ def lte_nas(payload, outgoing):
     return "LTE NAS %s: %s" % ("to network" if outgoing else "from network", nas_ies(msg, outgoing))
 
 
+def describe(code, payload):
+    """One line for a log packet"""
+    try:
+        if code == 0xB0C0:
+            return lte_rrc(payload)
+        if code in (0xB0EC, 0xB0ED):
+            return lte_nas(payload, code == 0xB0ED)
+        if code == 0xB821:
+            return "NR RRC message, %d bytes" % len(payload)
+        return "log 0x%04x, %d bytes" % (code, len(payload))
+    except (IndexError, struct.error) as e:
+        return "log 0x%04x, %d bytes (not decoded: %s)" % (code, len(payload), e)
+
+
 def main():
     secs = float(sys.argv[1]) if len(sys.argv) > 1 else 60
     out = open(sys.argv[2], "wb") if len(sys.argv) > 2 else None
@@ -302,19 +318,7 @@ def main():
             payload = pkt[16:4 + ln]
             if out:
                 out.write(struct.pack("<HH", code, len(payload)) + payload)
-            t = time.time() - t0
-            try:
-                if code == 0xB0C0:
-                    line = lte_rrc(payload)
-                elif code in (0xB0EC, 0xB0ED):
-                    line = lte_nas(payload, code == 0xB0ED)
-                elif code == 0xB821:
-                    line = "NR RRC message, %d bytes" % len(payload)
-                else:
-                    line = "log 0x%04x, %d bytes" % (code, len(payload))
-            except (IndexError, struct.error) as e:
-                line = "log 0x%04x, %d bytes (not decoded: %s)" % (code, len(payload), e)
-            print("%7.2fs  %s" % (t, line), flush=True)
+            print("%7.2fs  %s" % (time.time() - t0, describe(code, payload)), flush=True)
     finally:
         set_mask(s, rx, 0xB, ranges[0xB], [])
         s.send((struct.pack("<B3xI", LOG_CONFIG, OP_DISABLE)))

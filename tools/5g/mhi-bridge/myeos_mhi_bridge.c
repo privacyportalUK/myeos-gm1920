@@ -596,13 +596,16 @@ static void bridge_remove(struct mhi_device *mhi_dev)
  * Binding a channel does nothing to the modem; opening its device node
  * starts it. With the SDX50M bound under the QDU100's settings, starting
  * LOOPBACK makes the modem restart (docs/5G.md, stage 3). BL is the loader's
- * log, from the modem only.
+ * log, from the modem only. DIAG is the 5G modem's diagnostic port (its log
+ * and debug messages, HDLC framed as on a serial port); x50-up does not
+ * bind it.
  */
 static const struct mhi_device_id bridge_ids[] = {
 	{ .chan = "SAHARA" },
 	{ .chan = "EFS" },
 	{ .chan = "LOOPBACK" },
 	{ .chan = "BL" },
+	{ .chan = "DIAG" },
 	{}
 };
 MODULE_DEVICE_TABLE(mhi, bridge_ids);
