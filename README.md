@@ -124,6 +124,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.
 - `pmaports/main/myeos-security/`: auto-reboot and the duress credential; design and limits in `docs/SECURITY.md`.
 - `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
+- `pmaports/main/myeos-modem/`: runs the main modem on a carrier file that allows 5G (`docs/5G.md`).
 - `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.
 - `docs/WARP.md`: Warp charging: the hardware, the protocol, and the module in `tools/warp/`.
@@ -134,6 +135,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `tools/5g/`: what the stages of `docs/5G.md` were done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, a patch that gives the MHI PCI driver an entry for it, a module that hands an MHI channel to a script, the Sahara server that sends the modem its firmware, answers its storage sync and collects its crash dump (with a self-test), a QRTR service lister and packet tracers (live, and from the first moment of a boot), a helper that asks the main modem what it wants for the link to the 5G modem, a way to run a rebuilt IPA driver for one boot, a way to have the 5G modem read memory the phone's processor may not (`x50-peek.py`), a way to tell a modem that another processor has started (`ssctl-event.py`), the patches to that driver for the 5G modem's link (`ipa-imp`: the microcontroller's commands and a first proxy) and scripts that try them, a mobile data test that compares the modem's counters with the phone's, a viewer for the raw frames on the modem data link, a script that starts a test image and gets back from it, a guard that brings an unreachable test boot back, a check for modules built on the phone, and readers for its pins and boot registers.
 - `tools/usb-link/`: a fixed address for the phone's USB network link, so that a Mac whose screen is locked does not ignore the phone after a restart, and a tool for the Mac that attaches the phone afresh without touching the cable. See `docs/5G.md`, stage 5, second step.
+- `tools/screen/`: a picture of the phone's screen as it is, through GNOME's own screenshot shortcut (`look.sh`, run on the Mac).
 - `tools/camera/`: camera checks that run on the phone (what each camera offers, frame rates, a frame grab) and a touch simulator for testing apps without a finger.
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
 

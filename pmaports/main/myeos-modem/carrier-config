@@ -1,0 +1,44 @@
+#!/bin/sh
+# MyeOS: run the main modem on a carrier settings file that allows 5G.
+#
+# The modem picks a carrier settings file (MBN) by the SIM at every start.
+# For a Vodafone UK SIM that is UK-VoLTE-Vodafone, whose radio policy has no
+# 5G at all. ROW_Commercial, also loaded in the modem, carries no policy of
+# its own, so 5G is allowed, and VoLTE, calls and texts work with it on
+# Vodafone UK (docs/5G.md, tenth step). Only the files listed in REPLACE are
+# replaced; any other SIM keeps the file the modem chose.
+#
+# Settings in /etc/myeos/carrier.conf: WANT (the file to use) and REPLACE
+# (the files to use it in place of), by the names the modem gives them.
+set -u
+WANT="ROW_Commercial"
+REPLACE="UK-VoLTE-Vodafone"
+[ -r /etc/myeos/carrier.conf ] && . /etc/myeos/carrier.conf
+
+list() {
+	qmicli -p -d qrtr://0 --pdc-list-configs=software 2>/dev/null | awk '
+		/Description:/ { d = $0; sub(/.*Description: */, "", d) }
+		/Status:/ { s = $2 }
+		/ID:/ { print s "|" d "|" $2 }'
+}
+
+# The modem takes a while to come up after start-up
+i=0
+while [ $i -lt 60 ]; do
+	configs=$(list)
+	[ -n "$configs" ] && break
+	sleep 5
+	i=$((i + 1))
+done
+[ -n "$configs" ] || { echo "carrier-config: modem not answering"; exit 0; }
+
+active=$(echo "$configs" | awk -F'|' '$1 == "Active" { print $2 }')
+case " $REPLACE " in
+*" $active "*) ;;
+*) echo "carrier-config: modem uses ${active:-nothing}, left as it is"; exit 0 ;;
+esac
+
+id=$(echo "$configs" | awk -F'|' -v w="$WANT" '$2 == w { print $3 }')
+[ -n "$id" ] || { echo "carrier-config: $WANT is not loaded in the modem"; exit 0; }
+echo "carrier-config: modem chose $active; using $WANT instead"
+qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" || exit 0

@@ -1,0 +1,34 @@
+# MyeOS modem settings: a carrier settings file that allows 5G. See docs/5G.md.
+#
+# Not yet built as a package: installed on the phone by hand at the paths
+# below (2 December 2026).
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-modem
+pkgver=1
+pkgrel=0
+pkgdesc="MyeOS: run the main modem on a carrier file that allows 5G"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="noarch"
+license="MIT"
+depends="libqmi-utils modemmanager"
+options="!check"
+source="
+	carrier-config
+	carrier.conf
+	myeos-carrier-config.service
+"
+
+package() {
+	install -Dm755 "$srcdir"/carrier-config -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/carrier.conf -t "$pkgdir"/etc/myeos
+	install -Dm644 "$srcdir"/myeos-carrier-config.service \
+		-t "$pkgdir"/usr/lib/systemd/system
+	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
+	ln -s ../myeos-carrier-config.service \
+		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-carrier-config.service
+}
+sha512sums="
+e95b65da0a48d419a6c1cd7b94d5fd07311d3ae5065d30baa9e3ea4983e88497cbdad6b4e7df1fe5fed2dd718ad383e60a0c5ee950b25aa8db9a17599d198f03  carrier-config
+1065a7b0a62d1bc6cd8c9d124daa603de2385b221e959681930e9406b42115640f080e99c93d105d29a525e42839536fa351b1a0c063e67ba0fbed2ef8f994e8  carrier.conf
+c27514696953ffc4ce454e46adaad39e566391f1b34337b800dc79cf61d93f080760f06031e4ce94040de6ac656e454c17164f0e78db43ba5875aa8c588137b3  myeos-carrier-config.service
+"
