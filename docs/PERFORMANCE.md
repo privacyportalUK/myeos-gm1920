@@ -74,3 +74,94 @@ Where Rust is the right tool here:
 7. **Power cost of these changes** has not been measured: 90 Hz, the UFS link
    at full speed, the CX vote and the CPU floor all cost battery, and suspend
    is still disabled.
+
+## Second look, 2 December 2026
+
+The owner found apps slow to open again, and the phone laggy after
+unlocking, and suspected the GPU drivers and the launcher.
+
+### What is not slow
+
+| | Measured |
+|---|---|
+| GPU | GNOME Shell renders on it (GBM renderer, high-priority EGL context); firmware loads (`a630_sqe.fw`, `a640_gmu.bin`); its clock runs from 257 to 585 MHz. GTK's renderer makes no difference (Vulkan, new GL, old GL within noise) |
+| Display | 90 Hz (frames 11–13 ms apart); no frame-done or vblank timeouts |
+| CPU | all eight cores; schedutil reaches each cluster's top; 1.7 % busy at rest |
+| Storage | 611 MB/s reading from a cold cache, up from the 180 MB/s above |
+| Caches | icon theme caches current, fontconfig cache present |
+
+Apps reach their first frame in 0.6–1.1 s warm and 0.9–1.7 s cold.
+D-Bus activation, as the shell starts many apps, takes 0.3–0.65 s. In the
+real session (`tools/launcher/perf-probe.sh`), from the launcher's request:
+
+| App | Window | Launcher gone | First frame |
+|---|---|---|---|
+| Console | 0.40 s | 0.59 s | 0.60 s |
+| Text Editor | 0.51 s | 0.68 s | 0.71 s |
+| Calculator | 0.71 s | 0.89 s | 1.03 s |
+| Files | 0.81 s | 1.00 s | 1.01 s |
+| Settings | 1.19 s | 1.36 s | 1.40 s |
+
+The launcher starts hiding (0.18 s) as soon as the window exists. The
+app's first frame mostly lands as that ends, so waiting for it first would
+make every launch longer; the launcher is unchanged.
+
+The GPU drivers are the kernel's msm driver and Mesa's freedreno, both open
+source, and the time does not go there. The section above on Rust still
+holds.
+
+### What was slow, and what changed
+
+**1. The session's CPU floor had gone from GNOME Shell.** The 30 % floor
+(uclamp.min 307) is still set on the session's systemd and inherited by
+nearly everything. But mutter resets its own main thread to 0 as it starts.
+So the shell's UI thread, and every app it starts from the launcher, ran
+without the floor. Measured, three runs each:
+
+| App | No floor (as it was) | 30 % floor | Touch boost |
+|---|---|---|---|
+| Calculator | 0.67 s | 0.58 s | 0.53 s |
+| Console | 0.49 s | 0.46 s | 0.44 s |
+| Text Editor | 0.64 s | 0.61 s | 0.55 s |
+
+**2. A touch boost, new: `myeos-boost`.** On Android this phone lifts its
+clocks the moment the screen is touched; mainline has nothing like it. A
+small Rust daemon (standard library only, about 1 MB of memory):
+- it reads the touchscreen and the power key;
+- on the first event it raises each cluster's clock floor to its maximum
+  and the GPU's to 427 MHz, never above the current maximum, so Low Power
+  Mode's caps hold;
+- 1.5 s after the last touch it puts them back;
+- it also puts the 30 % floor back on GNOME Shell's main thread (checked
+  every 10 s, not while Low Power Mode is on).
+
+Against no boost, the same launches started 11–19 % sooner (table above).
+With the floors at 1.2/1.6/1.6 GHz instead of the maximum, only 1–3 %.
+Settings are in `/etc/myeos/boost.conf`. `/run/myeos-boost.sock` boosts as
+a touch would; `/run/myeos-boost.state` counts boosts.
+
+**3. Package work at every login, at full priority.** At each login GNOME
+Software asks `apk-polkit-server` for the details of hundreds of packages
+and wakes fwupd. Both ran at normal priority: 32 s and 11 s of CPU just as
+the phone is being used. A drop-in (myeos-power, `background-idle.conf`)
+now runs them, and GNOME Software, at nice 19 with idle CPU and disk
+scheduling. The file indexer already ran that way. In the 150 s after the
+next login all eight cores were 5.8 % busy.
+
+### Seen, not changed
+
+- `iio-sensor-proxy` streams the accelerometer at 26 Hz all the time, for
+  rotation: about 2 % of a core.
+- The login screen's shell is still resident (item 3 above).
+- The 5G modem's start-up (16 s to 51 s after power-on) is not a CPU load:
+  its firmware loader used 0.5 s of CPU, and it waits on the modem.
+- Whether the shell draws more smoothly during a launch with the boost is
+  not settled. Apps that stay alive after their window closes made those
+  runs uneven.
+
+New tools: `tools/launcher/app-launch-time.py` (start to first frame, from
+the Wayland protocol log); `tools/launcher/perf-probe.sh` and
+`perf-probe.js` (in the real session: launches the launcher's way, the
+shell's frames for three minutes after a login). The probe loads at a
+login, because GNOME Shell keeps an extension's first code until the
+session ends.

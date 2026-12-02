@@ -1,0 +1,17 @@
+[package]
+name = "myeos-boost"
+version = "1.0.0"
+edition = "2021"
+description = "Lift the CPU and GPU clock floors while the phone is touched (MyeOS)"
+license = "MIT"
+
+[[bin]]
+name = "myeos-boost"
+path = "main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

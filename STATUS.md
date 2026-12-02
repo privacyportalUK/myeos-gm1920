@@ -79,6 +79,7 @@ depend on them say so.
 ## Since milestone 1
 
 - 90 Hz display mode, a 30 % CPU floor for the user session, UFS link at full speed: see `docs/PERFORMANCE.md`.
+- Speed, second look (2 December): GPU, CPU, storage and app start-up measured healthy (apps 0.6–1.1 s to first frame). Found the session's 30 % CPU floor gone from GNOME Shell's main thread (mutter resets it), so launcher-started apps ran without it. New `myeos-boost` (Rust): clocks to their maximum while the screen is touched and 1.5 s after, and keeps the shell's floor; launches 11–19 % sooner. Package and update work at login now at idle priority. See `docs/PERFORMANCE.md`.
 - MyeOS branding: name, boot animation, wallpaper, icon.
 - Text launcher in place of the icon grid.
 - None of these has been confirmed by the owner yet, except that the launcher was seen (and its scrolling, reported broken, has since been fixed).

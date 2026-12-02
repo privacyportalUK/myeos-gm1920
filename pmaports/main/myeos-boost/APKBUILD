@@ -1,0 +1,47 @@
+# MyeOS touch boost: the CPU and GPU clocks' floor goes up while the screen is
+# touched, so what a touch starts runs at speed from its first moment. A small
+# Rust daemon, standard library only. See docs/PERFORMANCE.md.
+#
+# Not yet built as a package: built on the phone with cargo and installed by
+# hand at the paths below (2 December 2026).
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-boost
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="aarch64"
+license="MIT"
+makedepends="cargo"
+options="!check"
+source="
+	Cargo.toml
+	Cargo.lock
+	main.rs
+	boost.conf
+	boost-reset
+	myeos-boost.service
+"
+
+build() {
+	cargo build --release --frozen --manifest-path "$srcdir"/Cargo.toml
+}
+
+package() {
+	install -Dm755 "$srcdir"/target/release/myeos-boost -t "$pkgdir"/usr/libexec/myeos
+	install -Dm755 "$srcdir"/boost-reset -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/boost.conf -t "$pkgdir"/etc/myeos
+	install -Dm644 "$srcdir"/myeos-boost.service -t "$pkgdir"/usr/lib/systemd/system
+	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
+	ln -s ../myeos-boost.service \
+		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
+}
+
+sha512sums="
+d55cde8fea18ae7b98382b387dffd964cc65d04cec5fe9c4ac0417e4f97e0e198e2841af3d0317ac5aaf2e38bf04bef1da7d88841aad0f3a894e742f227c84a7  Cargo.toml
+4aa23faa6c8dd6af6d162d254cd724b0f416f0cdd50905a99af6d175a6bc402f69649bc6bb0dfd1c53f137d5b632cffafdf1a16b3aac2cd21bf6328a6dfb4033  Cargo.lock
+beca056259f9396eaad5139fd93a6f85059b9c0cd08414606941ed8d093976c68da8ce303c5764f497bdf30ef8969fe0e64787c3427eabca9352c288003f48eb  main.rs
+60ab70bd3409612a1a52c0b9057889e2005f4a0206b8fc781fa878230d594e896a70d728abf1242c5fff3c9524690cc6486543084bef5b51ed8ab4ef76e856bb  boost.conf
+81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
+ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
+"

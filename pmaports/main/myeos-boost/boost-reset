@@ -1,0 +1,12 @@
+#!/bin/sh
+# myeos-boost stopped: put every clock floor back to its lowest, in case it
+# was stopped in the middle of a boost
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+	cat "$p/cpuinfo_min_freq" > "$p/scaling_min_freq" 2>/dev/null
+done
+gpu=$(sed -n 's/^GPU=//p' /etc/myeos/boost.conf 2>/dev/null)
+if [ -n "$gpu" ] && [ -e "$gpu/available_frequencies" ]; then
+	low=$(tr ' ' '\n' < "$gpu/available_frequencies" | grep . | sort -n | head -1)
+	[ -n "$low" ] && echo "$low" > "$gpu/min_freq" 2>/dev/null
+fi
+exit 0

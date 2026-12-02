@@ -8,8 +8,8 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-power
 pkgver=1
-pkgrel=3
-pkgdesc="MyeOS flat-battery charge hold, Low Power Mode, screen timeout and charging view"
+pkgrel=4
+pkgdesc="MyeOS flat-battery charge hold, Low Power Mode, screen timeout, charging view, idle-priority background work"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
@@ -42,6 +42,7 @@ source="
 	screen-timeout-metadata.json
 	charging-extension.js
 	charging-metadata.json
+	background-idle.conf
 "
 
 package() {
@@ -79,6 +80,14 @@ package() {
 	ext="$pkgdir"/usr/share/gnome-shell/extensions/charging@myeos
 	install -Dm644 "$srcdir"/charging-extension.js "$ext"/extension.js
 	install -Dm644 "$srcdir"/charging-metadata.json "$ext"/metadata.json
+
+	# Package and update work at idle priority
+	install -Dm644 "$srcdir"/background-idle.conf \
+		"$pkgdir"/usr/lib/systemd/system/apk-polkit-server.service.d/50-myeos-idle.conf
+	install -Dm644 "$srcdir"/background-idle.conf \
+		"$pkgdir"/usr/lib/systemd/system/fwupd.service.d/50-myeos-idle.conf
+	install -Dm644 "$srcdir"/background-idle.conf \
+		"$pkgdir"/usr/lib/systemd/user/gnome-software.service.d/50-myeos-idle.conf
 }
 
 sha512sums="
@@ -95,4 +104,5 @@ b95bc272935f25c881a3a5b48c3f01717410ce191997d4718fcdd6a432086e7575d7a25a9ce2f88a
 9e9ff48117aa6c0d25ce46eb1e443b71b28d3ff704ae603a889a909e267bc82c8d0c43e51e6072531c77aba1488228f56192f96395b4b160c01608e04b42f0e4  screen-timeout-metadata.json
 03a21deb1339807665f478a97e7709cb409811292499c6a4727e871b5dfdd2107b2e144e8a3152c99a230def3c27ef5d94bdee1a0f5828b4680791dbb24717bd  charging-extension.js
 179aabf23062bb9d6d0e36786eda2969377fffb6415b5a85e5ab5d9294a9e9b1b52d1e52a275b191e38286c016c241b32336c0cc50110feb2c68235120e7f4a6  charging-metadata.json
+9a31dd9ac002be2e1b40911cb71bbcd11f223a94d73bbd07551677cfa410a03f1e4523c374fdd85ebae6463302947e9d0695bf5f4539530b9eb37c3881b6bbcd  background-idle.conf
 "

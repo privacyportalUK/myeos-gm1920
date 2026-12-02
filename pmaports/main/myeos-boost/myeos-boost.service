@@ -1,0 +1,17 @@
+[Unit]
+Description=MyeOS: CPU and GPU clocks up while the screen is touched
+After=systemd-udev-settle.service
+
+[Service]
+ExecStart=/usr/libexec/myeos/myeos-boost
+# the kick socket is for the phone's user too
+Group=plugdev
+ExecStopPost=/usr/libexec/myeos/boost-reset
+Restart=on-failure
+RestartSec=5
+# reacting to a touch must not wait behind anything else
+Nice=-10
+MemoryMax=8M
+
+[Install]
+WantedBy=multi-user.target
