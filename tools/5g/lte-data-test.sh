@@ -31,7 +31,12 @@ until nmcli -t -f DEVICE,STATE dev 2>/dev/null | grep -q "^qrtr0:connected"; do
 	sleep 2
 done
 DEV=$(ip -4 route show default | awk '$5 ~ /qmapmux/ {print $5; exit}')
-[ -n "$DEV" ] || { echo "no default route over mobile data"; exit 1; }
+# With Wi-Fi up, Wi-Fi holds the default route and the mobile one is in a
+# table of its own. Every test below is tied to the mobile interface, so
+# they run the same either way.
+[ -n "$DEV" ] || DEV=$(nmcli -g GENERAL.IP-IFACE device show qrtr0 2>/dev/null)
+[ -n "$DEV" ] || { echo "no mobile data interface"; exit 1; }
+ip -4 route show default | grep -q "dev $DEV" || echo "(Wi-Fi is the default route; the tests are tied to $DEV)"
 BEARER=
 for b in $(mmcli -m any 2>/dev/null | grep -oE "Bearer/[0-9]+" | grep -oE "[0-9]+"); do
 	mmcli -b "$b" 2>/dev/null | grep -q "interface: $DEV" && BEARER=$b
@@ -108,7 +113,19 @@ PYEOF
 fi
 got=$(ping -c "$N" -i 0.3 -W 2 -I "$DEV" 1.1.1.1 2>&1 | sed -n 's/.* \([0-9]*\) packets received.*/\1/p')
 echo "pings to 1.1.1.1 answered: ${got:-0} of $N"
-if wget -q -T 8 -O /dev/null http://1.1.1.1/ 2>/dev/null; then echo "web page fetched:         yes"; else echo "web page fetched:         no"; fi
+python3 - "$DEV" <<'PYEOF'
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, sys.argv[1].encode())
+s.settimeout(8)
+try:
+    s.connect(("1.1.1.1", 80))
+    s.sendall(b"GET / HTTP/1.0\r\nHost: 1.1.1.1\r\n\r\n")
+    ok = s.recv(64).startswith(b"HTTP/")
+except OSError:
+    ok = False
+print("web page fetched:         %s" % ("yes" if ok else "no"))
+PYEOF
 
 sleep 40
 mr1=$(modem_rx); mt1=$(modem_tx); pr1=$(phone rx); pt1=$(phone tx)
