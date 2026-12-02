@@ -1,6 +1,7 @@
 #!/bin/sh
 # myeos-slot's tests, on sparse copies of the phone's GPTs in /tmp (RAM); /dev is never opened for writing.
-# Needs on the phone: /tmp/gpt-save from `sudo gpt-read.py /tmp/gpt-save`, /tmp/gpt-check.py, and
+# Needs on the phone: /tmp/gpt-save, the GPTs saved before myeos-slot first wrote (the backup's
+# gpt-before-slot-tool/; slot B still bootable there), /tmp/gpt-check.py, and
 # myeos-slot built in ~/myeos-slot-src (cargo build --release). Run: sh slot-tests.sh
 #
 # Expected:
@@ -9,6 +10,7 @@
 #  3  only boot_b: 0x7a -> 0xfa            7  type GUIDs exactly as at the start
 #  3b nothing to change                    8  only boot_a back to successful; boot_b 0x7a -> 0x3a remains
 #  4  no change from the start             9  refused, GPT regions unchanged
+# 10  can_switch=no (unbootable)  10b both refused, unchanged  10c refused  10d can_switch=yes, switch ok
 cd /tmp
 S="$HOME/myeos-slot-src/target/release/myeos-slot"; C="--config $HOME/myeos-slot-src/slot.conf"
 T() { echo; echo "######## $*"; }
@@ -44,8 +46,7 @@ T "3. unbootable b";                                      $S --images t1 $C unbo
 T "3b. running it again changes nothing";                 $S --images t1 $C unbootable b | tail -1
 T "4. bootable b: back to the original";                  $S --images t1 $C bootable b | tail -1; python3 gpt-check.py diff t0 t1
 T "5. set-active b with no boot image in boot_b: must be refused"; $S --images t1 $C set-active b; echo "exit $?"
-T "6. unbootable b again, then set-active b with a boot image and vbmeta in slot B"
-$S --images t1 $C unbootable b | tail -1
+T "6. set-active b with a boot image and vbmeta in slot B"
 stamp t1/sde.img boot_b 'ANDROID!'; stamp t1/sde.img vbmeta_b AVB0
 $S --images t1 $C set-active b | grep -E "boot_|written|LUN|type: slot a"; echo "exit $?"; python3 gpt-check.py diff t0 t1 | grep -vE " ab 0x7b -> 0x7f| ab 0x7f -> 0x7b"
 $S --images t1 $C --current b status | sed -n '2,8p'
@@ -59,4 +60,16 @@ f = open('/tmp/t1/sde.img', 'r+b'); f.seek(1048571 * 4096 + 200); b = f.read(1);
 PY
 before=$(gpthash); $S --images t1 $C unbootable b; echo "exit $?"; after=$(gpthash)
 [ "$before" = "$after" ] && echo "GPT regions unchanged" || echo "GPT REGIONS CHANGED"
+T "10. the switch gate and the state file (as on the phone: slot B unbootable, an old boot image in boot_b)"
+fresh; $S --images t1 $C unbootable b >/dev/null; stamp t1/sde.img boot_b 'ANDROID!'; stamp t1/sde.img vbmeta_b AVB0
+cat t1/slot.state
+T "10b. set-active b and switch b: both refused, nothing written"
+before=$(gpthash); $S --images t1 $C set-active b; echo "exit $?"; $S --images t1 $C switch b; echo "exit $?"
+after=$(gpthash); [ "$before" = "$after" ] && echo "GPT regions unchanged" || echo "GPT REGIONS CHANGED"
+grep -E "^(can_switch|reason|error)=" t1/slot.state
+T "10c. switch a (the running slot): refused"; $S --images t1 $C switch a; echo "exit $?"
+T "10d. bootable b (what the installer does), then switch b"
+$S --images t1 $C bootable b | tail -1; grep -E "^(can_switch|reason)=" t1/slot.state
+$S --images t1 $C switch b | grep -E "boot_|LUN|restart"; echo "exit $?"; grep -E "^(running|active|slot_b|can_switch)=" t1/slot.state
+T "10e. --dry-run state writes nothing"; rm -f t1/slot.state; $S --images t1 $C --dry-run unbootable a >/dev/null 2>&1; ls t1/slot.state 2>&1 | tail -1
 rm -rf t1

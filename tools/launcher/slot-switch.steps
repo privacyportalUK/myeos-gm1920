@@ -1,0 +1,32 @@
+# The MyeOS Android tile (myeos-slot, slot-switch@myeos) in quick settings. It reads the phone's real
+# /run/myeos/slot.state. Restart is never pressed: the confirmation is opened and closed again. The
+# "installed" pictures change only this off-screen shell's tile, not the state file.
+js global.settings.set_strv('enabled-extensions', ['slot-switch@myeos'])
+# no notifications in the pictures: they would show the owner's messages
+js Main.messageTray.getSources().forEach(s => s.destroy())
+sleep 1.5
+print [Main.extensionManager.lookup('slot-switch@myeos')?.state, String(Main.extensionManager.lookup('slot-switch@myeos')?.error ?? '')]
+js globalThis.Q = Main.panel.statusArea.quickSettings
+js Q.menu.open()
+sleep 1
+shot slot-qs
+js globalThis.TT = Q.menu._grid.get_children().find(c => c.title === 'Android')
+print ['as on the phone now', TT?.subtitle, TT?._restartItem?.reactive, TT?._reasonItem?.visible, TT?._reasonItem?.label?.text]
+js TT.menu.open()
+sleep 1
+shot slot-menu
+# How it looks once slot B has MyeOS Android: only this shell's tile is changed
+js TT._sync = () => {}; TT.subtitle = 'Restart into it'; TT._restartItem.setSensitive(true); TT._reasonItem.visible = false
+js Q.menu.open()
+sleep 1
+shot slot-qs-installed
+js TT.menu.open()
+sleep 1
+shot slot-menu-installed
+js TT._state = {other: 'b'}; TT._restart = () => log('slot-switch test: restart NOT started'); TT._confirm()
+sleep 1
+shot slot-confirm
+print ['dialogs open', Main.layoutManager.modalDialogGroup.get_children().length]
+js Main.layoutManager.modalDialogGroup.get_children().forEach(d => d.close?.())
+sleep 1
+print ['dialogs open after closing', Main.layoutManager.modalDialogGroup.get_children().filter(d => d.visible).length]

@@ -54,7 +54,7 @@ shot)
 		 python3 shot.py textLauncher.js shots ${steps:+steps} 2>&1 |
 		 grep -E '^(screen|launcher|saved|  |Traceback|RuntimeError|.*Error)' | grep -v libedbus;
 		 grep -E 'JS ERROR' shots/shell.log | head -5"
-	scp -q "$PHONE:$DIR/shots/*.png" "$out/"
+	scp -q "$PHONE:$DIR/shots/*.png" "$out/" || scp -q "$PHONE:$DIR/shots/*.png" "$out/"
 	echo "screenshots are in $out"
 	;;
 sheet)

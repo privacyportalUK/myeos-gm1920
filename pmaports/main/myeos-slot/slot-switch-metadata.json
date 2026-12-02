@@ -1,0 +1,8 @@
+{
+  "uuid": "slot-switch@myeos",
+  "name": "MyeOS Android",
+  "description": "A quick settings tile that restarts the phone into MyeOS Android, the system on slot B, after asking. Off while slot B has nothing installed.",
+  "shell-version": ["48"],
+  "session-modes": ["user"],
+  "url": "https://github.com/privacyportalUK/myeos-gm1920"
+}

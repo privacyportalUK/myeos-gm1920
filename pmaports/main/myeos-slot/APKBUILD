@@ -1,13 +1,14 @@
-# MyeOS slot tool: A/B slot control for MyeOS Linux (slot A) beside MyeOS Android (slot B). qbootctl
-# cannot be used on this phone. Rust, standard library only. See docs/MYEOS-ANDROID.md.
+# MyeOS slot tool and switch tile: A/B slot control for MyeOS Linux (slot A) beside MyeOS Android
+# (slot B), which qbootctl cannot do on this phone, and the quick settings tile that restarts into
+# MyeOS Android. Rust, standard library only. See docs/MYEOS-ANDROID.md.
 #
 # Not yet built as a package: built on the phone with cargo and installed by hand at the paths below
-# (2 December 2026). myeos-slot-success.service is not enabled yet; it is needed once slots are switched.
+# (2 December 2026). The tile is in myeos-power's list of enabled extensions.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-slot
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=0
-pkgdesc="MyeOS: A/B slot control for the OnePlus 7 Pro 5G"
+pkgdesc="MyeOS: A/B slot control and the MyeOS Android switch tile for the OnePlus 7 Pro 5G"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
 license="MIT"
@@ -18,7 +19,11 @@ source="
 	Cargo.lock
 	main.rs
 	slot.conf
-	myeos-slot-success.service
+	myeos-slot-boot.service
+	myeos-switch-slot@.service
+	50-myeos-slot.rules
+	slot-switch-extension.js
+	slot-switch-metadata.json
 "
 
 build() {
@@ -28,13 +33,25 @@ build() {
 package() {
 	install -Dm755 "$srcdir"/target/release/myeos-slot -t "$pkgdir"/usr/sbin
 	install -Dm644 "$srcdir"/slot.conf -t "$pkgdir"/etc/myeos
-	install -Dm644 "$srcdir"/myeos-slot-success.service -t "$pkgdir"/usr/lib/systemd/system
+	install -Dm644 "$srcdir"/myeos-slot-boot.service "$srcdir"/myeos-switch-slot@.service \
+		-t "$pkgdir"/usr/lib/systemd/system
+	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
+	ln -s ../myeos-slot-boot.service \
+		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-slot-boot.service
+	install -Dm644 "$srcdir"/50-myeos-slot.rules -t "$pkgdir"/usr/share/polkit-1/rules.d
+	local ext="$pkgdir"/usr/share/gnome-shell/extensions/slot-switch@myeos
+	install -Dm644 "$srcdir"/slot-switch-extension.js "$ext"/extension.js
+	install -Dm644 "$srcdir"/slot-switch-metadata.json "$ext"/metadata.json
 }
 
 sha512sums="
-9b17178718964ed8ab890e691410f65e41fc8527bdc5456dbedd9fdceea6dc6985432b0acdebdde58b0b3a9c5a0b2e6ec81c7e59b45d943e1e7e5b926adf5c80  Cargo.toml
-e9c0c8772f789a31fc8c8ff093dd74280b664a76bfa97fa4d7c552513c1a0a7fc216887d59a0dede4770e77f2dda1951ef1994457cad40fc4a35a58397a666c2  Cargo.lock
-6cb6395027fd0f45e71c08284aff08b5f287a71e278582c038269630b2365f0d0f52553ced56f7023a4cc81e0f56c9b3c1f21b9d152c864b23c187155e18bc6a  main.rs
+c949fc717855efff0b291b672e80a18e60fb5e498f47999d115688d11cf1cfcaeb1e8e3f793c6fec864a38dfad60516e31c776b305d8c71158a68bc23e9da06b  Cargo.toml
+a072dc39aad5768d1f117dc6de99a1dd1722e883a13c3f63db176ef5730d7ce3c90ee4f74c8ce02502370ae9bc3f770b9a74b4f285ca5b4a4703e624790c7b0f  Cargo.lock
+3f3aab5007c70ea80973e991ac4a9b55d1593133e4aff4954ed386f5735e57d4d15ecfa1c076d21dc5849391c3434dcd2b6a741292e2ec53143acaf8f97697b1  main.rs
 d9f9fcbae524bea4cfbbe40ae94ecb1bab3e49fe5b4a45033f297b7f247d98392eb9b5fa71fbcca56d4acfdcfe55adc0c659f6dbe3ae674e55d7b619a3575644  slot.conf
-d69bd20126b8f6bdd3a8c4bd32ab5ddcd52ef54bdc8d2fdba964875839278580ce9f6ddbd44d210672282b4fcca59b2a8fa076f56d14e39995407030815e9384  myeos-slot-success.service
+a165f89db81e73498381d9eaef39abb23da26b2be04abfe5daea1bd2ae72e7682dbe583d349a630a30934a8b03c87b1cf3b06ad3ef64ed4dd60a30cbc800cb76  myeos-slot-boot.service
+031cfa0bad44840d6d48ca2d2f1ec35e92d1032d9fb0b7526dc61ab6454b3bad34e8a89e4375a6e61bbcb6885c7ddf95e7d62c0d17e3012da7fc00b002bfcdbd  myeos-switch-slot@.service
+eb9ec36683fa33905aa67760e7ca7df38955730a26b2ded132e047b5c68f2943e84436f37b518ec45a4537247fed678712aadec973d73c5438796de454acbdd9  50-myeos-slot.rules
+800234baf303c464502fe2d510558986179668d8192acf835ff31fe0f612665174b631b8549719bdd50880220fe4988fd0dc518bcc216c4198193f0481af7740  slot-switch-extension.js
+a3298c7570e89a6c21bd691245c2063fa270a54dbd9f2c79c8a2410a950545c5fed1a7c3972f809a1bdd6001419611dd33cd3c26f124782b0e7abfc61a2c5693  slot-switch-metadata.json
 "

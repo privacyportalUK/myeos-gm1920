@@ -74,7 +74,10 @@ myeos-slot status              slots, attributes, where each pair loads from, th
 myeos-slot unbootable a|b      refused for the running or active slot
 myeos-slot bootable a|b
 myeos-slot successful [a|b]    default the running slot
-myeos-slot set-active a|b      refused unless that slot's boot holds a boot image and its vbmeta a vbmeta
+myeos-slot set-active a|b      refused for a slot marked unbootable, or without a boot image and a vbmeta
+myeos-slot switch a|b          set-active to the other slot, then restart (what the tile starts)
+myeos-slot state               writes /run/myeos/slot.state for the tile (every change also does)
+myeos-slot boot                at each start: marks the running slot successful, writes the state
 myeos-slot lun                 reads the boot LUN with a UFS query (writes nothing)
 options: --dry-run, --force, --config FILE; for tests --images DIR, --current a|b
 ```
@@ -114,9 +117,15 @@ identical. If any disk fails, nothing is written. Writes go backup first, then
 primary. The device's cache is dropped and the tables are read back and
 compared.
 
+**A slot marked unbootable has nothing installed.** `set-active` refuses
+it. This matters: slot B still holds YAAP's old boot image, which would
+start with MyeOS's data in `userdata`. The installer marks slot B bootable
+once MyeOS Android is on it.
+
 After a switch the new slot has 7 tries, so MyeOS must mark itself
-successful: `myeos-slot-success.service` does that at boot. It is packaged
-but not enabled yet, since no switch has been made.
+successful. `myeos-slot-boot.service` (enabled) does that at each start,
+after `multi-user.target`. It does nothing to the disks when the slot is
+already successful, as slot A is. It also writes `/run/myeos/slot.state`.
 
 **Tests** (`tools/slot/`):
 - `gpt-read.py` dumps every LUN's GPT and saves the raw regions.
@@ -136,6 +145,39 @@ A restart afterwards started slot A as before. `androidboot.slot_suffix=_a`.
 `boot_a` kept 0x7f, with no try used, since it is marked successful.
 `boot_b` stayed 0xfa and the boot LUN 1. The system reached running in 52 s
 with no failed services, and every table was still valid.
+
+## The switch tile
+
+`slot-switch@myeos` (in `myeos-slot`), in quick settings. The tile is
+**Android**; "MyeOS Android" does not fit, and the menu header says it in
+full. Tapping it opens a menu with "Restart into MyeOS Android". That asks
+first ("Open apps close and the phone restarts into Android. Anything
+unsaved is lost."), then starts `myeos-switch-slot@b.service` over D-Bus,
+which runs `myeos-slot switch b`.
+
+- **Who may start it.** A polkit rule (`50-myeos-slot.rules`) lets the user
+  at the phone start `myeos-switch-slot@a` or `@b` without a password: a
+  local, active session in `wheel`. An SSH session as the same user gets
+  "needs authentication", and the rule covers no other unit.
+- **What it shows.** It reads `/run/myeos/slot.state`. While slot B has
+  nothing installed the tile says "Not installed", the item is off, and
+  under it: "MyeOS Android is not installed on this phone yet." If a
+  switch is refused or fails, `myeos-slot` adds the reason to the state
+  file and the tile shows it as a notification.
+- **Checked (2 December 2026).**
+  - In the off-screen shell: the tile and its menu as on the phone now; the
+    installed look (only that shell's tile was changed); the confirmation
+    opened and closed without starting anything.
+  - On the phone: `myeos-switch-slot@b.service` started as root was
+    refused with "slot B has nothing installed". The reason reached the
+    state file, nothing on disk changed, and the phone kept running.
+- **Not checked yet.** The tile in the real session (it loads at the next
+  login), polkit letting the person at the phone through (needs that
+  login), and a real switch (needs MyeOS Android on slot B).
+- **The Android side** comes with the Android build: a tile there that
+  runs this same `myeos-slot` (built for Android). Android's own boot
+  control would move the eight pairs `slot.conf` keeps on slot B. The
+  choice of ghost or persistent mode at the restart is to come too.
 
 ## Ghost mode
 
@@ -225,12 +267,11 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    needs the owner's agreement before slot B's first boot. The alternative is
    to keep Android's sync in files too.
 3. ~~The slot tool on the MyeOS side, then mark slot B unbootable~~
-   (2 December 2026). A restart afterwards started slot A as before. Still
-   to do: enabling `myeos-slot-success.service` with the switch tile.
+   (2 December 2026). A restart afterwards started slot A as before.
 4. Back up the MyeOS image, then split userdata. The sizes are still to be
    decided.
-5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the switch
-   tile, ghost mode.
+5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the
+   switch tile on the Android side (with `myeos-slot`), ghost mode.
 6. The owner's decision on Android writing the shared modem partitions
-   (above). Then flash slot B and boot it, and add the switch tile on the
-   MyeOS side.
+   (above). Then flash slot B, mark it bootable and boot it. The switch tile
+   on the MyeOS side is done (2 December 2026).

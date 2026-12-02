@@ -1,0 +1,9 @@
+[Unit]
+Description=MyeOS: restart into slot %i
+Documentation=https://github.com/privacyportalUK/myeos-gm1920/blob/main/docs/MYEOS-ANDROID.md
+# Started by the switch tile (slot-switch@myeos). myeos-slot refuses a slot with nothing installed,
+# writes why to /run/myeos/slot.state, and only restarts once the slot is active.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/myeos-slot switch %i

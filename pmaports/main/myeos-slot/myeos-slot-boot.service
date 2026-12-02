@@ -1,0 +1,14 @@
+[Unit]
+Description=MyeOS: mark this slot's start successful, and record the slots for the switch tile
+Documentation=https://github.com/privacyportalUK/myeos-gm1920/blob/main/docs/MYEOS-ANDROID.md
+# After a slot switch the bootloader gives the new slot 7 tries; this stops the count once MyeOS is up.
+# It does nothing to the disks when the slot is already marked successful. It also writes
+# /run/myeos/slot.state, which the switch tile reads.
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/myeos-slot boot
+
+[Install]
+WantedBy=multi-user.target

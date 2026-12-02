@@ -6,7 +6,11 @@
 //   myeos-slot bootable a|b           undoes it
 //   myeos-slot successful [a|b]       marks a slot's boot successful (default the running one), so its tries stop
 //   (these three change only the slot's boot entry, the one the bootloader judges a slot by)
-//   myeos-slot set-active a|b         the next start uses that slot
+//   myeos-slot set-active a|b         the next start uses that slot (refused for a slot marked unbootable: that
+//                                     is one with nothing installed; the installer marks it bootable)
+//   myeos-slot switch a|b             set-active to the other slot, then restart: what the switch tile starts
+//   myeos-slot state                  writes /run/myeos/slot.state for the tile (every change also does)
+//   myeos-slot boot                   at each start: marks the running slot successful, writes the state
 //   myeos-slot lun                    reads the UFS boot LUN through the UFS query interface (no write)
 //
 // Options: --dry-run (show what would change), --force (skip the safety checks), --config FILE
@@ -56,8 +60,16 @@ const BLKFLSBUF: c_int = 0x1261;
 const SG_IO: c_int = 0x2285;
 const LOCK_EX: c_int = 2;
 
+// While switching, a failure is also written to the state file, for the tile to show
+static ERROR_TO_STATE: OnceLock<PathBuf> = OnceLock::new();
+
 fn die(msg: impl AsRef<str>) -> ! {
     eprintln!("myeos-slot: {}", msg.as_ref());
+    if let Some(p) = ERROR_TO_STATE.get() {
+        if let Ok(mut f) = OpenOptions::new().append(true).create(true).open(p) {
+            let _ = writeln!(f, "error={}", msg.as_ref().replace('\n', " "));
+        }
+    }
     exit(1)
 }
 
@@ -281,6 +293,7 @@ struct Ctx {
     dry_run: bool,
     force: bool,
     stay_on_b: Vec<String>,
+    state_path: PathBuf,
 }
 
 fn slot_idx(p: &Pair, s: char) -> usize {
@@ -639,6 +652,62 @@ fn status(c: &Ctx) {
     }
 }
 
+// /run/myeos/slot.state, for the switch tile (which cannot read the disks): one key=value a line
+//   running, active, slot_a, slot_b (bootable|unbootable, successful, active), lun, other,
+//   can_switch (yes|no), reason (why not); a failed switch adds error
+fn write_state(c: &Ctx) {
+    let flags = |s: char| {
+        let v = c.boot_ab(s);
+        let mut f = vec![if v & UNBOOTABLE != 0 { "unbootable" } else { "bootable" }];
+        if v & SUCCESS != 0 { f.push("successful") }
+        if v & ACTIVE != 0 { f.push("active") }
+        f.join(" ")
+    };
+    let o = other(c.current);
+    let check = switch_check(c, o);
+    let lun = if c.images { "unknown".to_string() } else { sysfs_boot_lun().map(|l| l.to_string()).unwrap_or("unknown".into()) };
+    let text = format!(
+        "running={}\nactive={}\nslot_a={}\nslot_b={}\nlun={lun}\nother={o}\ncan_switch={}\nreason={}\n",
+        c.current,
+        c.active_slot().map(String::from).unwrap_or("unclear".into()),
+        flags('a'), flags('b'),
+        if check.is_ok() { "yes" } else { "no" },
+        check.err().unwrap_or_default(),
+    );
+    let dir = c.state_path.parent().unwrap_or(Path::new("/"));
+    let tmp = dir.join(".slot.state.new");
+    let res = fs::create_dir_all(dir)
+        .and_then(|_| fs::write(&tmp, &text))
+        .and_then(|_| fs::rename(&tmp, &c.state_path));
+    if let Err(e) = res {
+        eprintln!("myeos-slot: could not write {}: {e}", c.state_path.display());
+    }
+}
+
+// What the switch tile starts (through myeos-switch-slot@.service): the other slot, then a restart
+fn switch(c: &mut Ctx, t: char) {
+    let _ = ERROR_TO_STATE.set(c.state_path.clone());
+    write_state(c);
+    if t == c.current {
+        die(format!("slot {t} is the one running"));
+    }
+    if let Err(e) = switch_check(c, t) {
+        die(e);
+    }
+    set_active(c, t);
+    write_state(c);
+    if c.images || c.dry_run {
+        println!("would restart now");
+        return;
+    }
+    println!("restarting");
+    match std::process::Command::new("systemctl").arg("reboot").status() {
+        Ok(s) if s.success() => {}
+        Ok(s) => die(format!("systemctl reboot: {s}; slot {t} is active and starts at the next restart")),
+        Err(e) => die(format!("systemctl reboot: {e}; slot {t} is active and starts at the next restart")),
+    }
+}
+
 fn mark_unbootable(c: &mut Ctx, s: char, on: bool) {
     if on && !c.force {
         if s == c.current {
@@ -675,19 +744,32 @@ fn mark_successful(c: &mut Ctx, s: char) {
     c.commit();
 }
 
+// Whether slot t may be made active. A slot marked unbootable is one with nothing installed on it (slot B until
+// MyeOS Android is flashed, and the installer then marks it bootable), so it is refused even when its boot
+// partition holds an old boot image: slot B still has YAAP's, which would start with MyeOS's data in userdata.
+fn switch_check(c: &Ctx, t: char) -> Result<(), String> {
+    if c.boot_ab(t) & UNBOOTABLE != 0 {
+        return Err(format!("slot {} has nothing installed (it is marked unbootable)", t.to_ascii_uppercase()));
+    }
+    let bp = c.pairs.iter().find(|p| p.base == "boot").unwrap();
+    let magic = c.content_magic(bp, t, 8);
+    if magic != b"ANDROID!" {
+        return Err(format!("boot_{t} holds no boot image (it starts {:02x?})", magic));
+    }
+    if let Some(vp) = c.pairs.iter().find(|p| p.base == "vbmeta") {
+        let m = c.content_magic(vp, t, 4);
+        if m != b"AVB0" {
+            return Err(format!("vbmeta_{t} holds no vbmeta (it starts {:02x?})", m));
+        }
+    }
+    Ok(())
+}
+
 fn set_active(c: &mut Ctx, t: char) {
     let o = other(t);
     if !c.force {
-        let bp = c.pairs.iter().find(|p| p.base == "boot").unwrap();
-        let magic = c.content_magic(bp, t, 8);
-        if magic != b"ANDROID!" {
-            die(format!("boot_{t} holds no boot image (starts {:02x?}); refusing", magic));
-        }
-        if let Some(vp) = c.pairs.iter().find(|p| p.base == "vbmeta") {
-            let m = c.content_magic(vp, t, 4);
-            if m != b"AVB0" {
-                die(format!("vbmeta_{t} holds no vbmeta (starts {:02x?}); refusing", m));
-            }
+        if let Err(e) = switch_check(c, t) {
+            die(format!("{e}; refusing"));
         }
     }
     println!("making slot {t} active:");
@@ -779,14 +861,26 @@ fn main() {
         None if images.is_some() => 'a',
         None => running_slot().unwrap_or_else(|| die("no slot on the kernel command line")),
     };
-    let mut c = Ctx { disks, pairs, images: images.is_some(), current, dry_run, force, stay_on_b: read_config(&config) };
+    let state_path = match &images {
+        Some(d) => d.join("slot.state"),
+        None => PathBuf::from("/run/myeos/slot.state"),
+    };
+    let mut c = Ctx {
+        disks, pairs, images: images.is_some(), current, dry_run, force, stay_on_b: read_config(&config), state_path,
+    };
 
-    match (cmd.as_str(), slot_arg) {
-        ("status", _) => status(&c),
-        ("unbootable", Some(s)) => mark_unbootable(&mut c, s, true),
-        ("bootable", Some(s)) => mark_unbootable(&mut c, s, false),
-        ("successful", s) => { let s = s.unwrap_or(c.current); mark_successful(&mut c, s) }
-        ("set-active", Some(s)) => set_active(&mut c, s),
-        _ => die("usage: myeos-slot status | unbootable a|b | bootable a|b | successful [a|b] | set-active a|b | lun"),
+    let wrote = match (cmd.as_str(), slot_arg) {
+        ("status", _) => { status(&c); false }
+        ("state", _) => true,
+        ("unbootable", Some(s)) => { mark_unbootable(&mut c, s, true); true }
+        ("bootable", Some(s)) => { mark_unbootable(&mut c, s, false); true }
+        ("successful", s) => { let s = s.unwrap_or(c.current); mark_successful(&mut c, s); true }
+        ("set-active", Some(s)) => { set_active(&mut c, s); true }
+        ("switch", Some(s)) => { switch(&mut c, s); false }
+        ("boot", _) => { let s = c.current; mark_successful(&mut c, s); true }
+        _ => die("usage: myeos-slot status | state | unbootable a|b | bootable a|b | successful [a|b] | set-active a|b | switch a|b | boot | lun"),
+    };
+    if wrote && !c.dry_run {
+        write_state(&c);
     }
 }
