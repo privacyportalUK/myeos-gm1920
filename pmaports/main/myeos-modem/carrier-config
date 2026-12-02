@@ -12,7 +12,7 @@
 # (the files to use it in place of), by the names the modem gives them.
 set -u
 WANT="ROW_Commercial"
-REPLACE="UK-VoLTE-Vodafone"
+REPLACE="UK-VoLTE-Vodafone Telefonica_UK_Commercial H3G_UK_Commercial"
 [ -r /etc/myeos/carrier.conf ] && . /etc/myeos/carrier.conf
 
 list() {
