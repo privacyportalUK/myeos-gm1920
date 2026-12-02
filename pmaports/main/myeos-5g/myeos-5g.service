@@ -1,0 +1,13 @@
+[Unit]
+Description=MyeOS: 5G modem up and linked to the main modem
+After=rmtfs.service ModemManager.service myeos-carrier-config.service
+Wants=rmtfs.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/myeos/5g/x50-up
+RemainAfterExit=yes
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

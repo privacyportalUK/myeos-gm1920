@@ -2,7 +2,7 @@
 """Make a test boot image with the second PCIe controller switched on.
 
 usage: pcie1-test-image.py [--ipa-test] [--uc-stream] [--mhi-region] [--modem-sid]
-                           [--no-pcie-iommu] /boot/boot.img out.img
+                           [--no-pcie-iommu] [--release] /boot/boot.img out.img
 
 Takes the phone's own boot image (kernel, initramfs and device tree as built
 by mkinitfs) and changes only the device tree: pcie1 and its PHY get
@@ -37,6 +37,10 @@ the modem then has its real address, inside the window the modem can reach.
 --modem-sid gives the 5G modem the IOMMU stream Android's device tree for
 this phone gives it, 0x1e7f. The device tree this kernel runs has 0x1e01.
 
+--release makes the image to install (pmaports/main/myeos-5g, docs/5G.md):
+no myeos.testboot and the model left as it is. Use it with --uc-stream
+--mhi-region --modem-sid and without --ipa-test.
+
 --no-pcie-iommu takes the second PCIe controller out of the IOMMU's care
 altogether, as Android has it for the 5G modem: the controller loses its
 "iommu-map", and a kernel option lets traffic the IOMMU has no entry for
@@ -53,6 +57,8 @@ uc_stream = "--uc-stream" in sys.argv
 mhi_region = "--mhi-region" in sys.argv
 no_pcie_iommu = "--no-pcie-iommu" in sys.argv
 modem_sid = "--modem-sid" in sys.argv
+release = "--release" in sys.argv
+assert not (release and ipa_test), "--release is for the installed image, --ipa-test only for test boots"
 src, dst = args[0], args[1]
 img = bytearray(open(src, "rb").read())
 assert img[:8] == b"ANDROID!", "not an Android boot image"
@@ -71,8 +77,9 @@ pcie.props["status"] = b"okay\0"
 phy.props["status"] = b"okay\0"
 phy.props["vdda-phy-supply"] = ufs_phy.props["vdda-phy-supply"]
 phy.props["vdda-pll-supply"] = ufs_phy.props["vdda-pll-supply"]
-root.props["model"] = root.props["model"].rstrip(b"\0") + b" (pcie1 test)\0"
-options = b" myeos.testboot"
+if not release:
+    root.props["model"] = root.props["model"].rstrip(b"\0") + b" (pcie1 test)\0"
+options = b"" if release else b" myeos.testboot"
 if uc_stream:
     ipa = soc.get("ipa@1e00000")
     smmu = ipa.props["iommus"][:4]
@@ -109,7 +116,9 @@ if no_pcie_iommu:
     options += b" arm-smmu.disable_bypass=0"
 if ipa_test:
     options += b" modprobe.blacklist=ipa systemd.mask=rmtfs.service"
-cmdline = bytes(img[64:576]).rstrip(b"\0") + options
+cmdline = bytes(img[64:576]).rstrip(b"\0")
+assert b"myeos.testboot" not in cmdline, "the source image is a test image"
+cmdline += options
 assert len(cmdline) < 512, "no room for the kernel options"
 img[64:576] = cmdline + b"\0" * (512 - len(cmdline))
 new = fdt.serialize(root, blob)

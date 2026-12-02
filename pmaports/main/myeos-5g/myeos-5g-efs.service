@@ -1,0 +1,8 @@
+[Unit]
+Description=MyeOS: 5G modem storage sync (to files)
+# Started by x50-up once the 5G modem runs
+
+[Service]
+ExecStart=/usr/libexec/myeos/5g/x50-efs
+Restart=on-failure
+RestartSec=5

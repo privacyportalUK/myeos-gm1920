@@ -1,0 +1,20 @@
+#!/bin/sh
+# MyeOS: serve the 5G modem's storage sync while it runs. It is saved to
+# files under /var/lib/myeos-5g/efs, never to the phone's partitions.
+set -u
+MHI=/sys/bus/mhi
+OUT=/var/lib/myeos-5g/efs
+mkdir -p "$OUT"
+for d in "$MHI"/devices/*_EFS; do
+	[ -e "$d" ] && [ ! -e "$d/driver" ] && basename "$d" > "$MHI/drivers/myeos_mhi_bridge/bind"
+done
+n=0
+DEV=
+while [ $n -lt 20 ]; do
+	DEV=$(ls /dev/mhi*_EFS 2>/dev/null | head -1)
+	[ -n "$DEV" ] && break
+	sleep 0.1
+	n=$((n + 1))
+done
+[ -n "$DEV" ] || { echo "x50-efs: no EFS channel"; exit 1; }
+exec python3 /usr/libexec/myeos/5g/sahara-server.py --efs-sync --out "$OUT" --log "$OUT/efs.log" "$DEV"

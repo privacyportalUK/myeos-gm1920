@@ -124,6 +124,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.
 - `pmaports/main/myeos-security/`: auto-reboot and the duress credential; design and limits in `docs/SECURITY.md`.
 - `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
+- `pmaports/main/myeos-5g/`: brings the 5G modem up at every start and links it to the main modem (`docs/5G.md`, twelfth step).
 - `pmaports/main/myeos-modem/`: runs the main modem on a carrier file that allows 5G (`docs/5G.md`).
 - `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.

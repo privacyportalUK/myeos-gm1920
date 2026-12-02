@@ -4,9 +4,8 @@ After=ModemManager.service
 Wants=ModemManager.service
 
 [Service]
-Type=oneshot
+Type=simple
 ExecStart=/usr/libexec/myeos/carrier-config
-RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target

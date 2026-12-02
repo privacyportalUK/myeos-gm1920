@@ -22,23 +22,37 @@ list() {
 		/ID:/ { print s "|" d "|" $2 }'
 }
 
-# The modem takes a while to come up after start-up
-i=0
-while [ $i -lt 60 ]; do
+# The modem picks by the SIM again late in its own start-up, after it first
+# answers: so keep watch for the first 10 minutes, and put WANT back each
+# time it has gone (at most three times, so that it never keeps restarting
+# the radio).
+end=$(($(date +%s) + 600))
+switched=0
+said=
+while [ "$(date +%s)" -lt "$end" ]; do
 	configs=$(list)
-	[ -n "$configs" ] && break
-	sleep 5
-	i=$((i + 1))
+	active=$(echo "$configs" | awk -F'|' '$1 == "Active" { print $2 }')
+	case " $REPLACE " in
+	*" $active "*)
+		id=$(echo "$configs" | awk -F'|' -v w="$WANT" '$2 == w { print $3 }')
+		if [ -z "$id" ]; then
+			echo "carrier-config: $WANT is not loaded in the modem"
+			exit 0
+		fi
+		if [ "$switched" -ge 3 ]; then
+			echo "carrier-config: the modem went back to $active three times; leaving it"
+			exit 0
+		fi
+		echo "carrier-config: modem chose $active; using $WANT instead"
+		qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
+		switched=$((switched + 1))
+		;;
+	"  ") ;;
+	*)
+		[ -n "$active" ] && [ "$active" != "$said" ] && echo "carrier-config: modem uses $active"
+		said=$active
+		;;
+	esac
+	sleep 30
 done
-[ -n "$configs" ] || { echo "carrier-config: modem not answering"; exit 0; }
-
-active=$(echo "$configs" | awk -F'|' '$1 == "Active" { print $2 }')
-case " $REPLACE " in
-*" $active "*) ;;
-*) echo "carrier-config: modem uses ${active:-nothing}, left as it is"; exit 0 ;;
-esac
-
-id=$(echo "$configs" | awk -F'|' -v w="$WANT" '$2 == w { print $3 }')
-[ -n "$id" ] || { echo "carrier-config: $WANT is not loaded in the modem"; exit 0; }
-echo "carrier-config: modem chose $active; using $WANT instead"
-qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" || exit 0
+exit 0

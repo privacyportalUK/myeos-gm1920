@@ -1,0 +1,163 @@
+#!/bin/sh
+# MyeOS: at start-up, bring the 5G modem (SDX50M) up and join it to the main
+# modem. What tools/5g/imp-test.sh and sahara-boot.sh do on test boots,
+# without their test scaffolding (docs/5G.md, stage 5).
+#
+# Needs:
+#   - a boot image with the second PCIe controller on and the 5G modem's
+#     device tree changes (pcie1-test-image.py --uc-stream --mhi-region
+#     --modem-sid, with --release for the installed one);
+#   - under /lib/modules/$(uname -r)/updates: the IPA driver with the proxy
+#     for the 5G modem's link (ipa-imp), the MHI driver with the SDX50M entry,
+#     and the bridge that hands the firmware channel to sahara-server.py.
+#
+# A 5G modem that fails to come up can reset the phone. Each try is counted
+# in /var/lib/myeos-5g/attempts before it starts and the count is cleared
+# when it ends well; after two tries in a row that did not end, nothing is
+# tried until that file is deleted. The kernel option myeos.no5g turns it
+# off for one boot.
+set -u
+LIB=/usr/libexec/myeos/5g
+STATE=/var/lib/myeos-5g
+RUN=/run/myeos-5g
+PCI=/sys/bus/pci/devices/0001:01:00.0
+PORT=0001:00:00.0
+MHI=/sys/bus/mhi
+FWPATH=/sys/module/firmware_class/parameters/path
+
+say() { echo "x50-up: $*"; }
+fail() { say "$*"; exit 1; }
+
+# appear GLOB TENTHS: wait for a path to exist, print it
+appear() {
+	n=0
+	while [ "$n" -lt "$2" ]; do
+		# shellcheck disable=SC2086
+		f=$(ls -d $1 2>/dev/null | head -1)
+		[ -n "$f" ] && { echo "$f"; return 0; }
+		sleep 0.1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+# bind CHANNEL DRIVER: hand one of the 5G modem's channels to a driver
+bind() {
+	for d in "$MHI"/devices/*_"$1"; do
+		[ -e "$d" ] || continue
+		[ -e "$d/driver" ] && continue
+		basename "$d" > "$MHI/drivers/$2/bind" 2>/dev/null || say "could not give $1 to $2"
+	done
+}
+
+main_modem_running() {
+	for r in /sys/class/remoteproc/remoteproc*; do
+		[ "$(cat "$r/name" 2>/dev/null)" = modem ] && [ "$(cat "$r/state")" = running ] && return 0
+	done
+	return 1
+}
+
+grep -qw myeos.no5g /proc/cmdline && { say "off for this boot (myeos.no5g)"; exit 0; }
+[ "$(tr -d '\0' < /sys/firmware/devicetree/base/soc@0/pcie@1c08000/status 2>/dev/null)" = okay ] ||
+	{ say "the second PCIe controller is off in this boot image: nothing to do"; exit 0; }
+
+mkdir -p "$STATE" "$RUN/sahara"
+tries=$(cat "$STATE/attempts" 2>/dev/null || echo 0)
+if [ "$tries" -ge 2 ]; then
+	say "the last $tries tries did not finish: not trying again until $STATE/attempts is deleted"
+	exit 0
+fi
+echo $((tries + 1)) > "$STATE/attempts"
+sync
+
+say "waiting for the main modem and the IPA driver's proxy"
+n=0
+until main_modem_running && [ -d "$MHI/drivers/ipa-imp" ]; do
+	n=$((n + 1))
+	[ $n -gt 240 ] && fail "the main modem or the IPA proxy did not come up"
+	sleep 0.5
+done
+sleep 8
+
+say "firmware from the modem partition"
+mkdir -p "$RUN/modem_b" "$RUN/fw/qcom/sdx50m" "$RUN/fw/qcom/qdu100"
+mountpoint -q "$RUN/modem_b" || mount -o ro /dev/disk/by-partlabel/modem_b "$RUN/modem_b" || fail "modem_b not mounted"
+cp "$RUN/modem_b/image/sdx50m/sbl1.mbn" "$RUN/fw/qcom/sdx50m/sbl1.mbn"
+cp "$RUN/modem_b/image/sdx50m/sbl1.mbn" "$RUN/fw/qcom/qdu100/xbl_s.melf"
+OLDPATH=$(cat "$FWPATH")
+printf %s "$RUN/fw" > "$FWPATH"
+restore() { printf %s "$OLDPATH" > "$FWPATH"; }
+
+say "modules"
+modprobe mhi
+echo 0 > "$MHI/drivers_autoprobe"
+modprobe myeos_mhi_bridge || { restore; fail "no bridge module"; }
+
+# A 5G modem left running at a reset is on the bus at start-up. Forget it
+# before it loses power: one the kernel still lists reads back as all ones
+# the next time round.
+[ -e "$PCI/driver" ] && echo 0001:01:00.0 > "$(readlink -f "$PCI/driver")/unbind"
+[ -e "$PCI" ] && echo 1 > "$PCI/remove"
+modprobe -r mhi_pci_generic 2>/dev/null
+
+say "no translation of bus addresses for the 5G modem"
+GROUP=$(basename "$(readlink "/sys/bus/pci/devices/$PORT/iommu_group")")
+TYPE=/sys/kernel/iommu_groups/$GROUP/type
+if [ "$(cat "$TYPE")" != identity ]; then
+	echo "$PORT" > /sys/bus/pci/drivers/pcieport/unbind
+	echo identity > "$TYPE"
+	echo "$PORT" > /sys/bus/pci/drivers/pcieport/bind
+fi
+[ "$(cat "$TYPE")" = identity ] || { restore; fail "IOMMU group $GROUP stays $(cat "$TYPE")"; }
+
+say "5G modem off, then onto the bus"
+# A 5G modem left running at a reset comes up in its memory-dump mode
+python3 "$LIB/sdx50m-power.py" off
+python3 "$LIB/tlmm.py" set 102 0
+sleep 2
+python3 "$LIB/sdx50m-power.py" on
+python3 "$LIB/tlmm.py" set 102 1
+sleep 1
+echo 1 > /sys/bus/pci/rescan
+sleep 1
+[ -e "$PCI" ] || { restore; fail "the 5G modem did not appear on PCIe"; }
+echo on > "$PCI/power/control"
+modprobe mhi_pci_generic addr_win=1 || { restore; fail "no MHI driver"; }
+appear "$MHI/devices/*_SAHARA" 150 > /dev/null
+restore
+bind SAHARA myeos_mhi_bridge
+bind BL myeos_mhi_bridge
+DEV=$(appear "/dev/mhi*_SAHARA" 20) || fail "no firmware (Sahara) channel"
+
+say "firmware to the 5G modem"
+python3 "$LIB/sahara-server.py" --firmware "$RUN/modem_b/image/sdx50m" --out "$RUN/sahara" \
+	--log "$RUN/sahara/sahara.log" "$DEV" > /dev/null 2>&1 || fail "firmware transfer failed (see $RUN/sahara/sahara.log)"
+sleep 15
+bind LOOPBACK myeos_mhi_bridge
+bind EFS myeos_mhi_bridge
+[ -e "$MHI/devices/mhi0_IP_HW_OFFLOAD_0" ] || fail "the 5G modem has no IP_HW_OFFLOAD_0 channels"
+
+say "storage sync, QRTR"
+systemctl start myeos-5g-efs.service
+modprobe qrtr_mhi
+bind IPCR qcom_mhi_qrtr
+sleep 3
+
+say "the link: 5G modem's channels to the IPA proxy"
+echo mhi0_IP_HW_OFFLOAD_0 > "$MHI/drivers/ipa-imp/bind" 2>/dev/null
+n=0
+until dmesg | grep -q "imp: answered the main modem"; do
+	n=$((n + 1))
+	[ $n -gt 30 ] && fail "the main modem did not ask for the link"
+	sleep 1
+done
+dmesg | grep "imp: answered the main modem" | tail -1 | sed 's/^.*imp: /x50-up: /'
+
+say "the main modem told that the 5G modem is up"
+python3 "$LIB/ssctl-event.py" 0 esoc0 before-powerup > /dev/null 2>&1
+python3 "$LIB/ssctl-event.py" 0 esoc0 after-powerup > /dev/null 2>&1
+python3 "$LIB/ssctl-event.py" 2 modem after-powerup > /dev/null 2>&1
+
+rm -f "$STATE/attempts"
+sync
+say "5G modem up and linked"
