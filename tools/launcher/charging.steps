@@ -1,0 +1,20 @@
+# The charging view on the lock screen (myeos-power, charging@myeos): lock
+# the off-screen shell while the phone charges and take pictures of it.
+js global.settings.set_strv('enabled-extensions', ['charging@myeos'])
+sleep 2
+print [Main.extensionManager.lookup('charging@myeos')?.state, String(Main.extensionManager.lookup('charging@myeos')?.error ?? '')]
+# no notifications in the pictures: they would show the owner's messages
+js Main.messageTray.getSources().forEach(s => s.destroy())
+js Main.screenShield.lock(false)
+sleep 4
+print [Main.screenShield.locked, !!Main.screenShield._dialog, Main.sessionMode.currentMode, Main.extensionManager.lookup('charging@myeos')?.state]
+print (() => { const v = Main.extensionManager.lookup('charging@myeos')?.stateObj?._view; return v ? [v.visible, v._level.text, v._status.text, v._warp, v._flow.visible, v.get_parent()?.style_class] : 'no view'; })()
+shot lock
+# How it looks while Warp charging, without a Warp session: the view's own
+# settings for it, put on by hand
+js { const v = Main.extensionManager.lookup('charging@myeos').stateObj._view; v._update = () => {}; v._warp = true; v._status.text = 'Warp charging'; v._status.style = 'font-size: 1.05em; font-weight: 600; color: -st-accent-color;'; v._bolt.style = 'color: -st-accent-color;'; v._bolt.queue_repaint(); v._syncFlow(); }
+sleep 0.5
+print (() => { const v = Main.extensionManager.lookup('charging@myeos').stateObj._view; return [v._flow.visible, Math.round(v._flow.rotation_angle_z)]; })()
+shot lock-warp
+sleep 0.6
+shot lock-warp-2

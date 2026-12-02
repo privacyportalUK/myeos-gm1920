@@ -24,8 +24,9 @@
  * docs/WARP.md. The MCU's firmware is in its own flash and is never touched,
  * and an adapter's firmware is never updated.
  *
- * Nothing happens until "enable" is set. While "limit" is set, the AP asks
- * the MCU to limit the current, as Android does during calls.
+ * Nothing happens until "enable" is set. The MCU sets the current itself;
+ * with "limit" set the AP asks it for less, which OnePlus 7 Pro firmware
+ * understands but Android itself never asks for on this phone.
  *
  * Built out of tree on the phone:  make KDIR=/home/user/kbuild/linux-7.4-rc1
  */
@@ -55,6 +56,17 @@
 /* PM8150B charger peripheral at 0x1000: battery charging on/off */
 #define SMB_CHARGING_ENABLE_CMD	0x1042
 #define SMB_CHARGING_ENABLE_BIT	BIT(0)
+/* and its USB input at 0x1300: what Android sets for a session
+ * (op_set_collapse_fet() in OnePlus's smb5-lib.c), put back after it */
+#define SMB_USBIN_LOAD_CFG		0x1365	/* bits 1:0 set */
+#define SMB_USBIN_AICL_OPTIONS_CFG	0x1380	/* collapse response on, periodic AICL off */
+#define SMB_USBIN_5V_AICL_THRESHOLD	0x1381	/* bits 1:0 set */
+#define SMB_USBIN_CONT_AICL_THRESHOLD	0x1384	/* bits 1:0 set */
+#define SUSPEND_ON_COLLAPSE_USBIN	BIT(7)
+#define AICL_PERIODIC_RERUN		BIT(4)
+#define HV_COLLAPSE_RESPONSE		BIT(1)
+#define LV_COLLAPSE_RESPONSE		BIT(0)
+#define SESSION_ICL_UA			1200000	/* Android's input limit for a session */
 
 /* Messages from the MCU: 7 bits, always starting 101 */
 #define MSG_FAST_PRESENT	0x52	/* a Warp adapter answered */
@@ -88,12 +100,17 @@
 #define WATCHDOG_MS		15000	/* longest silence from the MCU in a session */
 #define GUARD_MS		5000	/* the thread must look at the link this often */
 #define SETTLE_MS		2500	/* after plugging in, for charger detection */
+/* The PMIC's "online" drops for moments while the MCU and the adapter set
+ * up (Android ignores the PMIC then, and goes by VBUS): only this long a
+ * gap is an unplug */
+#define UNPLUG_MS		1500
+#define REPLUG_MS		3000	/* off this long clears the hold */
 
 static bool enable;
 module_param(enable, bool, 0644);
 MODULE_PARM_DESC(enable, "Try Warp charging when a dedicated charger is plugged in");
 
-static bool limit = true;
+static bool limit;
 module_param(limit, bool, 0644);
 MODULE_PARM_DESC(limit, "Ask the MCU to limit the current");
 
@@ -104,6 +121,17 @@ MODULE_PARM_DESC(state, "What it is doing, or why it stopped");
 static unsigned int sessions, messages;
 module_param(sessions, uint, 0444);
 module_param(messages, uint, 0444);
+
+/* The battery level in tenths of a percent: the gauge's remaining capacity
+ * over its full capacity, the two its own percentage is worked out from.
+ * Read every few seconds, and in each gauge window during a session. */
+static unsigned int soc_tenths;
+module_param(soc_tenths, uint, 0444);
+MODULE_PARM_DESC(soc_tenths, "Battery level in tenths of a percent");
+
+#define GAUGE_REMAINING_CAPACITY	0x0c	/* mAh */
+#define GAUGE_FULL_CHARGE_CAPACITY	0x0e	/* mAh */
+#define SOC_EVERY_S			5
 
 enum warp_state { IDLE, WAITING, ACTIVE };
 enum warp_expect { EXPECT_MSG, EXPECT_MCU_FW, EXPECT_ADAPTER_FW, EXPECT_ADAPTER_ID };
@@ -120,6 +148,7 @@ static struct {
 	struct gpio_desc *rst, *sw1, *sw2, *clk, *dat;
 	struct power_supply *chg, *gauge;
 	struct i2c_adapter *bus;
+	struct i2c_client *gauge_client;
 	struct regmap *pmic;
 	struct task_struct *thread;
 	wait_queue_head_t wq;
@@ -134,9 +163,18 @@ static struct {
 	bool pmic_off;
 	bool latched;		/* no more tries until unplugged */
 	bool online;
-	unsigned long online_since, started, last_msg;
-	unsigned int session_msgs, garbled;
+	unsigned long online_since, offline_since, started, last_msg;
+	unsigned int session_msgs, garbled, dropouts;
+	/* PMIC settings changed for the session, to put back */
+	bool pmic_set;
+	unsigned int saved[4];
+	int saved_icl;
 } w;
+
+static const unsigned int pmic_regs[4] = {
+	SMB_USBIN_LOAD_CFG, SMB_USBIN_AICL_OPTIONS_CFG,
+	SMB_USBIN_5V_AICL_THRESHOLD, SMB_USBIN_CONT_AICL_THRESHOLD,
+};
 
 static void set_state(const char *s)
 {
@@ -161,6 +199,17 @@ static int read_gauge(struct reading *r)
 	    prop(w.gauge, POWER_SUPPLY_PROP_CAPACITY, &r->soc))
 		return -EIO;
 	return 0;
+}
+
+/* Only while nothing else may be using the bus for the MCU */
+static void read_soc(void)
+{
+	int rc = i2c_smbus_read_word_data(w.gauge_client, GAUGE_REMAINING_CAPACITY);
+	int fcc = i2c_smbus_read_word_data(w.gauge_client, GAUGE_FULL_CHARGE_CAPACITY);
+
+	if (rc < 0 || fcc <= 0 || rc > fcc + fcc / 10)
+		return;
+	WRITE_ONCE(soc_tenths, min(1000, (rc * 1000 + fcc / 2) / fcc));
 }
 
 static bool charger_online(void)
@@ -197,6 +246,48 @@ static int pmic_charging(bool on)
 		pr_err("warp: could not turn PMIC charging %s: %d\n", on ? "on" : "off", ret);
 	else
 		w.pmic_off = !on;
+	return ret;
+}
+
+/* The PMIC's input as Android sets it for a session */
+static int pmic_session(bool on)
+{
+	union power_supply_propval v;
+	int i, ret = 0;
+
+	if (on && !w.pmic_set) {
+		for (i = 0; i < ARRAY_SIZE(pmic_regs); i++) {
+			ret = regmap_read(w.pmic, pmic_regs[i], &w.saved[i]);
+			if (ret)
+				return ret;
+		}
+		if (prop(w.chg, POWER_SUPPLY_PROP_CURRENT_MAX, &w.saved_icl))
+			w.saved_icl = -1;
+		w.pmic_set = true;
+		ret |= regmap_update_bits(w.pmic, SMB_USBIN_5V_AICL_THRESHOLD, 0x3, 0x3);
+		ret |= regmap_update_bits(w.pmic, SMB_USBIN_CONT_AICL_THRESHOLD, 0x3, 0x3);
+		ret |= regmap_update_bits(w.pmic, SMB_USBIN_AICL_OPTIONS_CFG,
+				SUSPEND_ON_COLLAPSE_USBIN | HV_COLLAPSE_RESPONSE |
+				LV_COLLAPSE_RESPONSE | AICL_PERIODIC_RERUN,
+				SUSPEND_ON_COLLAPSE_USBIN | HV_COLLAPSE_RESPONSE |
+				LV_COLLAPSE_RESPONSE);
+		ret |= regmap_update_bits(w.pmic, SMB_USBIN_LOAD_CFG, 0x3, 0x3);
+		v.intval = SESSION_ICL_UA;
+		ret |= power_supply_set_property(w.chg, POWER_SUPPLY_PROP_CURRENT_MAX, &v);
+		pr_info("warp: PMIC input set for the session (was %#x %#x %#x %#x, %d uA)\n",
+			w.saved[0], w.saved[1], w.saved[2], w.saved[3], w.saved_icl);
+	} else if (!on && w.pmic_set) {
+		for (i = 0; i < ARRAY_SIZE(pmic_regs); i++)
+			ret |= regmap_write(w.pmic, pmic_regs[i], w.saved[i]);
+		if (w.saved_icl > 0) {
+			v.intval = w.saved_icl;
+			ret |= power_supply_set_property(w.chg, POWER_SUPPLY_PROP_CURRENT_MAX, &v);
+		}
+		w.pmic_set = false;
+		pr_info("warp: PMIC input put back\n");
+	}
+	if (ret)
+		pr_err("warp: PMIC input settings: %d\n", ret);
 	return ret;
 }
 
@@ -268,10 +359,11 @@ static void end_session(const char *why, bool latch)
 	bus_unlock();
 	if (w.pmic_off)
 		pmic_charging(true);
+	pmic_session(false);
 
 	if (w.st != IDLE)
-		pr_info("warp: session ended: %s (%u messages, %u s)\n", why,
-			w.session_msgs, jiffies_to_msecs(jiffies - w.started) / 1000);
+		pr_info("warp: session ended: %s (%u messages, %u charger dropouts, %u s)\n", why,
+			w.session_msgs, w.dropouts, jiffies_to_msecs(jiffies - w.started) / 1000);
 	w.st = IDLE;
 	w.latched |= latch;
 	w.guard_fired = false;
@@ -322,6 +414,8 @@ static void start_session(const struct reading *r)
 	w.started = w.last_msg = jiffies;
 	w.session_msgs = 0;
 	w.garbled = 0;
+	w.dropouts = 0;
+	w.offline_since = 0;
 	feed_guard();
 	set_state("waiting for the adapter");
 }
@@ -367,7 +461,8 @@ static void handle_message(void)
 		break;
 	}
 
-	pr_info("warp: MCU says %#04x\n", msg);
+	pr_info("warp: MCU says %#04x (charger %s)\n", msg,
+		charger_online() ? "online" : "OFFLINE");
 	switch (msg) {
 	case MSG_FAST_PRESENT:
 		if (read_gauge(&r)) {
@@ -377,6 +472,10 @@ static void handle_message(void)
 		why = may_start(&r);
 		if (why) {
 			end_session(why, true);
+			return;
+		}
+		if (pmic_session(true)) {
+			end_session("could not set the PMIC input", true);
 			return;
 		}
 		bus_lock();
@@ -397,8 +496,10 @@ static void handle_message(void)
 			end_session("could not read the battery", true);
 			return;
 		}
-		pr_info("warp: battery %d.%d C, %d mV, %d mA, %d %%\n",
-			r.temp / 10, abs(r.temp % 10), r.uv / 1000, r.ua / 1000, r.soc);
+		read_soc();
+		pr_info("warp: battery %d.%d C, %d mV, %d mA, %d %% (%u.%u)\n",
+			r.temp / 10, abs(r.temp % 10), r.uv / 1000, r.ua / 1000, r.soc,
+			soc_tenths / 10, soc_tenths % 10);
 		why = may_go_on(&r);
 		if (why) {
 			end_session(why, true);
@@ -457,19 +558,26 @@ static void handle_message(void)
 
 static void idle_step(void)
 {
+	static unsigned int ticks;
 	struct reading r;
 	const char *why;
 	bool online = charger_online();
 
+	if (ticks++ % SOC_EVERY_S == 0)
+		read_soc();
+
 	if (online != w.online) {
 		w.online = online;
 		w.online_since = jiffies;
-		if (!online) {
-			w.latched = false;
+		if (!online)
 			set_state(enable ? "no charger" : "off");
-		}
 	}
-	if (!online || w.latched || !READ_ONCE(enable))
+	if (!online) {
+		if (w.latched && time_after(jiffies, w.online_since + msecs_to_jiffies(REPLUG_MS)))
+			w.latched = false;
+		return;
+	}
+	if (w.latched || !READ_ONCE(enable))
 		return;
 	if (time_before(jiffies, w.online_since + msecs_to_jiffies(SETTLE_MS)))
 		return;
@@ -511,10 +619,22 @@ static int warp_thread(void *unused)
 			end_session("switched off", false);
 			continue;
 		}
-		if (READ_ONCE(w.kick) || ++n % 250 == 0) {
+		if (READ_ONCE(w.kick) || ++n % 50 == 0) {
 			WRITE_ONCE(w.kick, false);
-			if (!charger_online()) {
+			if (charger_online()) {
+				if (w.offline_since) {
+					pr_info("warp: charger back after %u ms\n",
+						jiffies_to_msecs(jiffies - w.offline_since));
+					w.offline_since = 0;
+				}
+			} else if (!w.offline_since) {
+				w.offline_since = jiffies ?: 1;
+				w.dropouts++;
+				pr_info("warp: charger reads offline\n");
+			} else if (time_after(jiffies, w.offline_since + msecs_to_jiffies(UNPLUG_MS))) {
 				end_session("unplugged", false);
+				w.online = false;
+				w.online_since = jiffies;
 				continue;
 			}
 		}
@@ -605,6 +725,7 @@ static int __init warp_init(void)
 		goto fail;
 	}
 	w.bus = client->adapter;
+	w.gauge_client = client;
 
 	/* The charger's regmap is its PMIC's */
 	w.pmic = w.chg->dev.parent && w.chg->dev.parent->parent ?
@@ -651,6 +772,7 @@ static int __init warp_init(void)
 
 	w.online = charger_online();
 	w.online_since = jiffies;
+	read_soc();
 	set_state(enable ? "idle" : "off");
 
 	w.thread = kthread_run(warp_thread, NULL, "myeos-warp");

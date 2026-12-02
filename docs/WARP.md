@@ -5,9 +5,13 @@ adapter and a Warp cable. MyeOS charges at normal speed through the PM8150B
 until this works. This page is how Warp works on the GM1920, what is in
 place for it under mainline, and how to try it.
 
-**State on 2 December 2026:** a kernel module, `tools/warp/myeos_warp.c`,
-is written, built on the phone, checked against the running kernel and
-loaded there, switched off. It has not yet met a Warp adapter.
+**State on 2 December 2026: Warp charging works.** The kernel module
+`tools/warp/myeos_warp.c` runs the phone's side. With the owner's Warp
+adapter (it reports id 0x14) and cable it charged from 18 % to 31 % in nine
+minutes, at 2.6 to 2.8 A into the battery against 1.95 A without it, with
+the battery going from 28.4 to 32.0 °C, and again after a replug. It loads
+at start-up, switched on. The lock screen shows the level to a tenth of a
+percent and "Warp charging" (see "On the lock screen").
 
 ## The hardware
 
@@ -103,28 +107,81 @@ is doing or why it stopped, with counts in `sessions` and `messages`. The
 kernel log (`dmesg | grep warp`) has every message, and the battery's
 temperature, voltage, current and charge at each gauge window.
 
+## What the first tries showed
+
+**First try.** Every session ended within 8 seconds:
+
+- After the adapter's model and id, the PMIC reported the charger gone for
+  about half a second. The module took that as an unplug.
+- When it went on, the MCU sent 0x58 and, once answered "limit", 0x54
+  (adapter gone).
+- The charger's dropout also cleared the hold, so a new session began every
+  12 seconds.
+
+Nothing above normal current flowed.
+
+**What OnePlus's code showed.** Three things differ from the first version:
+
+- **PMIC input.** At "adapter present" Android sets the input to 1200 mA and
+  changes the input's collapse and AICL settings (`op_set_collapse_fet()`:
+  0x1381, 0x1384 and 0x1365 bits 1:0 set; 0x1380 collapse response on,
+  periodic AICL off).
+- **Gauge-window reply.** For the 7 and 7 Pro, Android answers every gauge
+  window "allow"; the MCU sets the current itself.
+- **Unplug.** Android ends a session on VBUS below 2 V, not on the PMIC's
+  "online".
+
+**Second try,** with all three: the session went on for the whole nine
+minutes until the module was reloaded, with a gauge window every 6.3 s and
+no charger dropout. The PMIC drew nothing from the adapter during it (0 mA
+in); the current came over the MCU's path.
+
+**After a session the adapter needs a replug.** After the module was
+reloaded the adapter did not answer a new session until it had been
+unplugged; the module waits for an unplug of 3 s before trying again.
+
+## On the lock screen
+
+While the phone charges, the lock screen shows a ring under the clock with
+the battery level to a tenth of a percent and a bolt:
+- **"Warp charging"** while a session runs: the bolt and the words in the
+  accent colour, and a bright stretch running round the ring;
+- **"Charging"** or **"Charged"** otherwise.
+
+Plugging a charger in while the phone is locked lights the screen to show it.
+
+The tenths come from the gauge's remaining capacity over its full capacity,
+the two its own percentage is worked out from. The module reads them every
+5 s and in each gauge window, as `soc_tenths`; reading the gauge from the
+shell during a session would stall it. The view keeps to the percent the
+top bar shows and does not step back while charging. It is a GNOME Shell
+extension, `charging@myeos`, in myeos-power; it was checked on an
+off-screen copy of the shell, locked, and is running on the phone.
+
 ## Trying it
 
-With the phone on USB or Wi-Fi, as root on the phone:
+On the phone it is installed by hand: the module in
+`/lib/modules/$(uname -r)/extra/`, loaded at start-up by
+`/etc/modules-load.d/myeos-warp.conf`, switched on by
+`/etc/modprobe.d/myeos-warp.conf` (`tools/warp/myeos-warp.conf`). After
+changing it, as root on the phone:
 
     cd /home/user/kbuild/warp && make KDIR=/home/user/kbuild/linux-7.4-rc1
-    insmod myeos_warp.ko                 # off: takes the pins, does nothing else
-    echo 1 > /sys/module/myeos_warp/parameters/enable
-    dmesg -w | grep warp                 # then plug in the Warp adapter and cable
+    rmmod myeos_warp; insmod myeos_warp.ko enable=1
+    dmesg -w | grep warp                 # every message and gauge reading
 
-To stop at any moment: unplug, or `echo 0 >` the same `enable`, or
-`rmmod myeos_warp`. The first sessions should be watched in person, with
-the phone where heat can be felt and seen. Set `limit` to 0 only after a
-limited session has run cleanly to its end.
+To stop it: unplug, `echo 0 > /sys/module/myeos_warp/parameters/enable`,
+or `rmmod myeos_warp`; to keep it off from start-up, delete the
+modules-load file. `tools/warp/` has no package yet: the module has to be
+rebuilt for each kernel.
 
 ## Not known yet
 
-- What a Warp adapter looks like to the mainline charger driver. Android
-  started Warp on a dedicated charger (DCP) or an unidentified one; mainline
-  reports both as DCP.
-- How the mainline charger driver reacts when the data lines leave the
-  PMIC. Android ignored the PMIC's charger-detection interrupts then;
-  mainline does not.
+- Why the current stays near 2.7 A rather than the 6 A Warp can give. The
+  MCU sets it; the adapter's id (0x14), the battery's age (3.38 of 4.0 Ah)
+  or its temperature may be why. Android was not seen on this phone with
+  this adapter to compare.
+- A session to the end: the MCU's "full" message has not been seen yet.
 - What the MCU does if the phone stops answering. Both of OnePlus's kernels
   treat taking the data lines away as the way to stop it, as this module
   does.
@@ -140,4 +197,4 @@ limited session has run cleanly to its end.
 - **No device tree.** The module finds its pins by number. The finished
   driver belongs in the kernel tree, with a device tree node for the MCU,
   built on the build machine.
-- **Nothing in the interface** says the phone is Warp charging yet.
+- **The top bar** still shows the ordinary charging icon during Warp.

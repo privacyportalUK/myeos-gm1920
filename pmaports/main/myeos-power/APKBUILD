@@ -8,8 +8,8 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-power
 pkgver=1
-pkgrel=1
-pkgdesc="MyeOS flat-battery charge hold, Low Power Mode and screen timeout"
+pkgrel=2
+pkgdesc="MyeOS flat-battery charge hold, Low Power Mode, screen timeout and charging view"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
@@ -40,6 +40,8 @@ source="
 	30_myeos-power.gschema.override
 	screen-timeout-extension.js
 	screen-timeout-metadata.json
+	charging-extension.js
+	charging-metadata.json
 "
 
 package() {
@@ -72,6 +74,11 @@ package() {
 	local ext="$pkgdir"/usr/share/gnome-shell/extensions/screen-timeout@myeos
 	install -Dm644 "$srcdir"/screen-timeout-extension.js "$ext"/extension.js
 	install -Dm644 "$srcdir"/screen-timeout-metadata.json "$ext"/metadata.json
+
+	# Charging view on the lock screen
+	ext="$pkgdir"/usr/share/gnome-shell/extensions/charging@myeos
+	install -Dm644 "$srcdir"/charging-extension.js "$ext"/extension.js
+	install -Dm644 "$srcdir"/charging-metadata.json "$ext"/metadata.json
 }
 
 sha512sums="
@@ -83,7 +90,9 @@ bcf7ad804fba4fc5ab16997a5b5b023c1a81e6e0760696e28d81d1b19bf46796037865a10b9002f1
 a8427fd3975b20553e5eaa229432f1f40e7277689bb9b5ed225d0f422a53eecf85985e535337259bebd84111b16a9025f378c27126ae01633a5f599c04613ffb  low-power.conf
 a729898c229713c8d5acdc2c4deb8ecf04c5d6edc5325f99ae271f054996f46ba73c93cfc28c347acd855850af51b87358eddf2dd5eeec2b347ef8d08d253fdd  low-power-session
 89a8ba173273d5f30f2fda7c46e3c1a0e9a4c9e7b8405eb65e6d2c2e954267e7d4656013d1d8df3f59d42b0833c21114a292e487579e88f0ab6ad186eced9163  myeos-low-power.service
-e7949857b0530780f09005dff88b3edf783787bc57282a94d10f8677be7cb56cf1bb3b4f324216b1b91c0c914cbc95bc7a8ac0e424e458dc27ebaeaf142942dd  30_myeos-power.gschema.override
+3c6c9ef24686f3f2a5205ee3a019beabda4446ea55e295f85cf382ae15bc6dad5ee6b78e295b712353086f925fd8cd7bc83f66c8c085f0831097d12acd26f32a  30_myeos-power.gschema.override
 b95bc272935f25c881a3a5b48c3f01717410ce191997d4718fcdd6a432086e7575d7a25a9ce2f88a610a0062eea06f992076190b9c620fbcaef4c6738b479617  screen-timeout-extension.js
 9e9ff48117aa6c0d25ce46eb1e443b71b28d3ff704ae603a889a909e267bc82c8d0c43e51e6072531c77aba1488228f56192f96395b4b160c01608e04b42f0e4  screen-timeout-metadata.json
+03a21deb1339807665f478a97e7709cb409811292499c6a4727e871b5dfdd2107b2e144e8a3152c99a230def3c27ef5d94bdee1a0f5828b4680791dbb24717bd  charging-extension.js
+179aabf23062bb9d6d0e36786eda2969377fffb6415b5a85e5ab5d9294a9e9b1b52d1e52a275b191e38286c016c241b32336c0cc50110feb2c68235120e7f4a6  charging-metadata.json
 "

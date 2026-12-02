@@ -127,6 +127,15 @@ seconds. Checked off-screen (choosing a time sets it, Settings' changes show
 on the tile, the file is written) and installed on the phone; not yet used by
 the owner.
 
+## Charging on the lock screen
+
+While the phone charges, the lock screen shows a ring under the clock with
+the level to a tenth of a percent, and "Warp charging" during Warp; a
+charger plugged in while locked lights the screen. It is the
+`charging@myeos` extension in myeos-power; how it works is in
+`docs/WARP.md`, "On the lock screen". Without the Warp module it shows
+whole percents.
+
 ## Installing by hand
 
 The package has not been built. The files are on the phone at the paths in the

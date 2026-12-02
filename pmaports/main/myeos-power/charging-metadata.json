@@ -1,0 +1,8 @@
+{
+  "uuid": "charging@myeos",
+  "name": "Charging on the lock screen",
+  "description": "While the phone charges, the lock screen shows the battery level to a tenth of a percent, and when it is Warp charging.",
+  "shell-version": ["48"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/privacyportalUK/myeos-gm1920"
+}

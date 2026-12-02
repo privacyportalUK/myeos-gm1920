@@ -4,6 +4,7 @@
 [org.gnome.settings-daemon.plugins.power]
 power-saver-profile-on-low-battery=false
 
-# The Screen timeout tile in quick settings (screen-timeout@myeos)
+# The Auto-lock tile in quick settings (screen-timeout@myeos) and the
+# charging view on the lock screen (charging@myeos)
 [org.gnome.shell]
-enabled-extensions=['screen-timeout@myeos']
+enabled-extensions=['screen-timeout@myeos', 'charging@myeos']
