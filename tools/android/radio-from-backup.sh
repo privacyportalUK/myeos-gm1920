@@ -9,11 +9,12 @@
 # Usage: radio-from-backup.sh <directory of partition images, e.g. modem_b.img> <LineageOS tree> [slot, default b]
 #   LOADER_VENDOR=<vendor image>   take the loader from this image instead of vendor_<slot>.img
 #
-# The loader must be the 5G model's (project 18827): the tree's author found the OnePlus 7 Pro's crashes the phone.
-# This phone's vendor partitions hold a custom ROM's (YAAP 13, built for guacamoles), which is a 5G-model loader
-# but not known to handle 18827, and has no 32-bit libmdmdetect; that one then comes from sm8150-common (it only
-# detects the modem). LOADER-SOURCE in the output says where each file came from. Confirm the loader before
-# flashing a build made this way (docs/MYEOS-ANDROID.md).
+# The loader must send the SDX50M image 99 (OnePlus's radio calibration backup). The OnePlus 7 Pro's (sm8150-common)
+# adds it only for project 19861, so on this phone (18827) it leaves it out, and the tree's author found the phone
+# then crashes. This phone's vendor partitions hold a custom ROM's (YAAP 13, built for guacamoles), whose loader
+# adds it for every SDX50M: checked against the 7 Pro's in docs/MYEOS-ANDROID.md. It has no 32-bit libmdmdetect;
+# that one comes from sm8150-common (it only detects the modem, and knows the SDX50M). LOADER-SOURCE in the output
+# says where each file came from.
 #
 # The images are the phone's (OnePlus's); they stay on the build machine and go into no repository.
 set -euo pipefail

@@ -103,22 +103,49 @@ the server is touched.
    OTA. Slot B then keeps the modem build it has. The images are kept in
    `~myeos/stock-b` on the build server.
 
-   **The SDX50M's loader is not settled.** Neither slot has a stock vendor
-   partition. Both hold a custom ROM's (YAAP 13, built for `guacamoles`, EROFS).
-   Its loader (`ks`, `mdm_helper`, `libmdmimgload`, 64-bit `libmdmdetect`) is
-   a 5G-model one, but nothing shows it knows this model's project (18827).
-   The tree's author found the OnePlus 7 Pro's loader leaves out an image and
-   crashes the phone. It also has no 32-bit `libmdmdetect`, so that one comes
-   from sm8150-common (it only detects the modem). `LOADER-SOURCE` in the
-   output records each file's origin. The tested loader is OxygenOS 10.0.15's,
-   from its full OTA, but OnePlus no longer serves that file and only
-   unofficial mirrors have it. So the first build is a compile test. Before
-   flashing, put the 5G model's own loader in with `LOADER_VENDOR=<stock
-   vendor image>`, or show that YAAP's sends every image the SDX50M asks for
-   (MyeOS's `x50-up` sees those requests on the Linux side).
+   **The SDX50M's loader: YAAP's, checked (2 December 2026).** Neither slot
+   has a stock vendor partition: both hold a custom ROM's (YAAP 13, built for
+   `guacamoles`, EROFS). OxygenOS 10.0.15's OTA, the loader the tree's author
+   tested, is no longer served by OnePlus. So YAAP's loader was taken apart
+   (Ghidra) beside LineageOS's OnePlus 7 Pro one:
+
+   | | OnePlus 7 Pro (LineageOS sm8150-common) | YAAP (this phone's vendor) |
+   |---|---|---|
+   | `ks` | the same file in both | |
+   | Image table in `libmdmimgload` | 44 entries | the same 44 |
+   | Image 99 (OnePlus's radio calibration backup, `mdm1oemnvbktmp`) | added only when the project is `19861` (the 7T Pro 5G McLaren); `mdm_helper` reads the project from `/proc/oplusVersion/prjName`, so on this phone (18827) it logs "NON valid project" and leaves 99 out | added, and prepared before each transfer, for every SDX50M, with no project check |
+   | `libmdmdetect` | knows the SDX50M (64- and 32-bit) | knows the SDX50M (64-bit only) |
+
+   The SDX50M asks for images 34, 25, 23, 16, 17, 99, 31, 8 and 6 (stage 3 of
+   [5G.md](5G.md)). YAAP's set covers all of them. The 7 Pro's drops 99,
+   which is the failure the tree's author saw. In the build, YAAP's
+   `mdm_helper`, `libmdmimgload` and 64-bit `libmdmdetect` go with LineageOS's
+   32-bit `libmdmdetect` and LineageOS's `liboemnvbk_img_helper`:
+   - The three helper functions YAAP's files call are all exported by it.
+   - Nothing sets the project there, so image 99's header gets no project
+     fields, as YAAP's own helper writes it.
+   - It starts `/odm/bin/oemnvbkdaemon`, which LineageOS does not ship. The
+     child that fails to start just exits and `mdm_helper` does not look at
+     the result, as in the tested setup.
+
+   `LOADER-SOURCE` in the output records each file's origin, and
+   `LOADER_VENDOR=<stock vendor image>` still takes the loader from another
+   image. Only slot B's first boot proves it. If the SDX50M does not come up,
+   `mdm_helper`'s log says which image it was asked for.
+
+   **What Android writes on the shared modem partitions.** As OxygenOS did,
+   Android rebuilds `mdm1oemnvbktmp` from `mdm_oem_stanvbk` and
+   `mdm_oem_dycnvbk` before each start of the SDX50M. `ks` also saves the
+   SDX50M's storage to `mdm1m9kefs1` to `3` when it asks. MyeOS Linux keeps
+   that sync in files and never writes those partitions. With Android on slot
+   B they are written again, and MyeOS reads them at its next start. That
+   needs the owner's agreement before slot B's first boot. The alternative is
+   to keep Android's sync in files too.
 3. The slot tool on the MyeOS side, then mark slot B unbootable.
 4. Back up the MyeOS image, then split userdata. The sizes are still to be
    decided.
 5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the switch
    tile, ghost mode.
-6. Flash slot B and boot it; the switch tile on the MyeOS side.
+6. The owner's decision on Android writing the shared modem partitions
+   (above). Then flash slot B and boot it, and add the switch tile on the
+   MyeOS side.
