@@ -1,0 +1,18 @@
+[package]
+name = "myeos-slot"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "MyeOS: A/B slot control for the OnePlus 7 Pro 5G"
+
+[[bin]]
+name = "myeos-slot"
+path = "main.rs"
+
+[dependencies]
+
+[profile.release]
+lto = true
+panic = "abort"
+strip = true
+opt-level = "s"

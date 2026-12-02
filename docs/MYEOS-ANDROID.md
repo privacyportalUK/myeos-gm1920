@@ -53,15 +53,84 @@ What follows from that:
    1.5.3.c1-00017; slot A build .251110, slot B the newer .299167), as on any
    A/B phone across an update, so sharing them is normal. What to avoid is
    giving slot B an older modem build than it has now.
-4. **Switching slots.** `qbootctl` cannot write this phone's partition table
-   (`gpt_disk_commit: Invalid args`). The MyeOS side needs its own tool. It
-   sets the A/B attribute bits (active, priority, tries, successful,
-   unbootable) of each slot's partitions in both the primary and the backup
-   GPT, with their CRCs. It is tested on a copy of the GPT before the phone's.
-   On the Android side, the boot control HAL already does this (it is what
-   OTAs use). A system app with the right permission calls it and restarts.
-5. Until slot B has a system on it, it is marked unbootable, so that a failed
-   boot of A never falls through to an empty B.
+4. **Switching slots.** `qbootctl` cannot be used. Its "mark unbootable"
+   commits a disk it has not loaded yet (the `gpt_disk_commit: Invalid args`
+   seen here), and its fixed list misses half of this phone's A/B pairs. The
+   MyeOS side has its own tool, `myeos-slot` (below). On the Android side, the
+   boot control HAL does it (it is what OTAs use). A system app with the right
+   permission calls it and restarts.
+5. **Slot B is marked unbootable** (2 December 2026) until it has MyeOS
+   Android on it. Before that it was a working fallback: had slot A run out of
+   tries, the bootloader would have started whatever was on B, with MyeOS's
+   data in `userdata`.
+
+## The slot tool, `myeos-slot`
+
+`pmaports/main/myeos-slot`: Rust, standard library only, installed by hand
+on the phone at `/usr/sbin/myeos-slot` with `/etc/myeos/slot.conf`.
+
+```
+myeos-slot status              slots, attributes, where each pair loads from, the UFS boot LUN
+myeos-slot unbootable a|b      refused for the running or active slot
+myeos-slot bootable a|b
+myeos-slot successful [a|b]    default the running slot
+myeos-slot set-active a|b      refused unless that slot's boot holds a boot image and its vbmeta a vbmeta
+myeos-slot lun                 reads the boot LUN with a UFS query (writes nothing)
+options: --dry-run, --force, --config FILE; for tests --images DIR, --current a|b
+```
+
+What the bootloader reads, as found on this phone (six LUNs, every GPT with
+both copies valid and identical):
+
+- **Byte 6 of each entry's attributes.** Priority (bits 0–1), active (2),
+  tries left (3–5), successful (6), unbootable (7). The slot is chosen by
+  `boot_a`'s and `boot_b`'s. Before any change, `boot_a` was 0x7f (priority 3,
+  active, 7 tries, successful) and `boot_b` 0x7a (priority 2, successful,
+  bootable). Since 2 December `boot_b` is 0xfa.
+- **Type GUIDs.** The early bootloader finds its images by type GUID. One copy
+  of each pair has the real type, the other Qualcomm's inactive type
+  (`77036cd4-…`). Of the 30 pairs, 22 load from slot A. Eight load from slot B
+  even with A active: `LOGO`, `fw_ufs1`–`5`, `storsec`, `uefisecapp`. That mix
+  was left by an earlier switch, and their A and B copies are different
+  versions. Since it is the mix slot A is known to boot with, `slot.conf`
+  keeps those eight on B (`stay_on_b`) and `set-active` moves only the others.
+- **Which `xbl` starts first** is the UFS device's `bBootLunEn`: 1 is `xbl_a`'s
+  LUN, 2 is `xbl_b`'s. It is 1. The kernel has the UFS query device but
+  `/dev/bsg/ufs-bsg0` is missing, so the tool makes a private node from
+  sysfs's device number (241:3). Reading the LUN that way gives 1, as sysfs
+  does.
+
+How the commands change things:
+- `unbootable`, `bootable` and `successful` change only the slot's boot entry.
+  An earlier version changed every entry. It was not its own inverse, because
+  `multiimgoem` already had bit 7 set on both slots.
+- `set-active` follows the bootloader's own set_active. The new boot entry gets
+  0x3f (priority 3, active, 7 tries, success cleared). The other loses active
+  and drops to priority 2. Every other pair gets the active bit by slot. The
+  real types move, then the boot LUN changes.
+
+Each LUN's tables are checked first: signatures, both CRCs, and the two copies
+identical. If any disk fails, nothing is written. Writes go backup first, then
+primary. The device's cache is dropped and the tables are read back and
+compared.
+
+After a switch the new slot has 7 tries, so MyeOS must mark itself
+successful: `myeos-slot-success.service` does that at boot. It is packaged
+but not enabled yet, since no switch has been made.
+
+**Tests** (`tools/slot/`):
+- `gpt-read.py` dumps every LUN's GPT and saves the raw regions.
+- `gpt-check.py` rebuilds full-size sparse images from them and checks them
+  with its own parser.
+- `slot-tests.sh` runs the tool on the images. It checks the refusals, a dry
+  run, unbootable then bootable (no change left), a switch to B and back (type
+  GUIDs exactly as at the start), successful, and a corrupted table (refused,
+  nothing written). All pass.
+
+On the phone, the only write so far is `unbootable b`. The independent
+read-back shows one changed byte (`boot_b` 0x7a → 0xfa) and every table
+valid. The GPTs from before it are kept with the stock backup
+(`gpt-before-slot-tool/`), off the repository.
 
 ## Ghost mode
 
@@ -141,7 +210,10 @@ the server is touched.
    B they are written again, and MyeOS reads them at its next start. That
    needs the owner's agreement before slot B's first boot. The alternative is
    to keep Android's sync in files too.
-3. The slot tool on the MyeOS side, then mark slot B unbootable.
+3. ~~The slot tool on the MyeOS side, then mark slot B unbootable~~
+   (2 December 2026). Still to do: the first restart since (the bootloader
+   should choose A as before), and enabling `myeos-slot-success.service`
+   with the switch tile.
 4. Back up the MyeOS image, then split userdata. The sizes are still to be
    decided.
 5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the switch

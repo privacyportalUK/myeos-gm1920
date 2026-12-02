@@ -1,0 +1,40 @@
+# MyeOS slot tool: A/B slot control for MyeOS Linux (slot A) beside MyeOS Android (slot B). qbootctl
+# cannot be used on this phone. Rust, standard library only. See docs/MYEOS-ANDROID.md.
+#
+# Not yet built as a package: built on the phone with cargo and installed by hand at the paths below
+# (2 December 2026). myeos-slot-success.service is not enabled yet; it is needed once slots are switched.
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-slot
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="MyeOS: A/B slot control for the OnePlus 7 Pro 5G"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="aarch64"
+license="MIT"
+makedepends="cargo"
+options="!check"
+source="
+	Cargo.toml
+	Cargo.lock
+	main.rs
+	slot.conf
+	myeos-slot-success.service
+"
+
+build() {
+	cargo build --release --frozen --manifest-path "$srcdir"/Cargo.toml
+}
+
+package() {
+	install -Dm755 "$srcdir"/target/release/myeos-slot -t "$pkgdir"/usr/sbin
+	install -Dm644 "$srcdir"/slot.conf -t "$pkgdir"/etc/myeos
+	install -Dm644 "$srcdir"/myeos-slot-success.service -t "$pkgdir"/usr/lib/systemd/system
+}
+
+sha512sums="
+9b17178718964ed8ab890e691410f65e41fc8527bdc5456dbedd9fdceea6dc6985432b0acdebdde58b0b3a9c5a0b2e6ec81c7e59b45d943e1e7e5b926adf5c80  Cargo.toml
+e9c0c8772f789a31fc8c8ff093dd74280b664a76bfa97fa4d7c552513c1a0a7fc216887d59a0dede4770e77f2dda1951ef1994457cad40fc4a35a58397a666c2  Cargo.lock
+6cb6395027fd0f45e71c08284aff08b5f287a71e278582c038269630b2365f0d0f52553ced56f7023a4cc81e0f56c9b3c1f21b9d152c864b23c187155e18bc6a  main.rs
+d9f9fcbae524bea4cfbbe40ae94ecb1bab3e49fe5b4a45033f297b7f247d98392eb9b5fa71fbcca56d4acfdcfe55adc0c659f6dbe3ae674e55d7b619a3575644  slot.conf
+d69bd20126b8f6bdd3a8c4bd32ab5ddcd52ef54bdc8d2fdba964875839278580ce9f6ddbd44d210672282b4fcca59b2a8fa076f56d14e39995407030815e9384  myeos-slot-success.service
+"
