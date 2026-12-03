@@ -534,6 +534,9 @@ MyeOS's animation while the other system starts.
   the Mac (`myeos-recovered/logo-2026-12-03`, off the repository: the
   partition is OnePlus's). To put OnePlus's back: `dd` that `LOGO_b.img` to
   `LOGO_b` from either system, or `fastboot flash LOGO_b LOGO_b.img`.
+  `install-android.sh` keeps `LOGO_b` when it differs from the build's
+  (OnePlus's) and says so; any other difference in a pair slot A loads from
+  slot B still stops it.
 
 ## Ghost mode
 

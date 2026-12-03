@@ -113,6 +113,11 @@ for f in "$DIR"/firmware/*.img; do
 		echo "  ${n}_b ($d): the same as the image, skipped"
 		continue
 	fi
+	# LOGO_b holds MyeOS's boot logo in place of OnePlus's (tools/logo/oneplus-logo.py); the build's is OnePlus's
+	if [ "$n" = LOGO ]; then
+		echo "  ${n}_b ($d): MyeOS's boot logo, not the image's: kept"
+		continue
+	fi
 	for k in $STAY; do
 		[ "$k" = "$n" ] && stop "${n}_b differs from the image, and slot A loads ${n} from slot B: not writing it"
 	done
