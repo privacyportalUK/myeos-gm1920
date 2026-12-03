@@ -18,7 +18,7 @@ depend on them say so.
 
 | Area | State | How it was checked |
 |---|---|---|
-| Boot and flashing | Root filesystem in the install image on `userdata` (a 480 MB boot partition and the root partition inside it), kernel in `boot_a`, empty DTBO. `system_a` is no longer used | Boots unattended |
+| Boot and flashing | Root filesystem in the install image on `myeos` (sda20, the first half of what was `userdata`, split on 3 December; a 480 MB boot partition and the root partition inside it), kernel in `boot_a`, empty DTBO. `system_a` is no longer used | Boots unattended |
 | Display | DSI panel with DSC, backlight | Confirmed by the owner |
 | Touch | Samsung S6SY761 | Confirmed by the owner |
 | 3D acceleration | GNOME Shell on freedreno (Adreno 640) | Checked from the system; one GPU fault seen once |
@@ -100,10 +100,11 @@ depend on them say so.
 - MyeOS Android started (2 December): a full Android on slot B, LineageOS 24.0 (Android 17) with no Google software, on top of LineageOS's OnePlus 7 Pro and an unofficial 5G-model tree that reports calls, data, Wi-Fi, camera and sensors working. The build server is set up (`tools/android/build-server-setup.sh`) and the source is downloading. Nothing on the phone has changed yet. See `docs/MYEOS-ANDROID.md`.
 - Slot tool (2 December): `myeos-slot` (Rust) reads and sets this phone's A/B slots, which qbootctl cannot: the attribute byte both GPT copies keep per partition, the type GUIDs the early bootloader finds its images by, and the UFS boot LUN. Tested on sparse copies of all six LUNs' GPTs with an independent checker. Slot B is now marked unbootable, so a failed slot A can no longer fall through to it; one byte changed, all tables valid. A restart afterwards started slot A as before (running in 52 s, no failed services). See `docs/MYEOS-ANDROID.md`.
 - MyeOS Android switch tile (2 December): an "Android" tile in quick settings restarts the phone into MyeOS Android after asking, through `myeos-switch-slot@b.service` and a polkit rule for the user at the phone. While slot B has nothing installed it says "Not installed" and the item is off; `myeos-slot` now refuses any slot marked unbootable, which matters because slot B still has YAAP's old boot image. Checked off-screen and through the unit on the phone, refused as it should be. On 3 December it loaded in the real session after a new login, and polkit lets the person at the phone (not an SSH login) start only the two switch units. See `docs/MYEOS-ANDROID.md`.
+- Userdata split (3 December, half each as the owner chose): MyeOS now runs from `myeos` (sda20, 121.4 GB, the old partition renamed) and `userdata` (sda21, 121.4 GB) is new, empty and discarded, for MyeOS Android. Done from the initramfs rescue shell (Volume Up at start; the first try missed the key check, which runs once about 3 s after the kernel starts) with `myeos-slot` 1.2.0 and `tools/slot/split-rescue.sh`, after a full backup to the Mac and tests on copies: e2fsck clean, root shrunk to 120.9 GB with all 188,581 files, both tables read back, and at the next start the initramfs did not grow root back. See `docs/MYEOS-ANDROID.md`.
 - Earpiece and second microphone (27 November).
 - The two back cameras and the main camera's focus motor (27 November); MyeOS Camera (27 to 29 November).
 - The charge hold for a flat battery and Low Power Mode (28 November), after the phone ran flat on a computer's USB port and restarted in a loop.
-- The root filesystem is on `userdata` now; it was in `system_a`.
+- The root filesystem is on `userdata` now (renamed `myeos` at the split on 3 December); it was in `system_a`.
 
 ## Next
 
@@ -113,4 +114,4 @@ depend on them say so.
 4. Reinstall with disk encryption, then arm and test the security features for real.
 5. 5G (paused on 29 November until the phone is back on its home network): see traffic cross the link between the two modems. Needs a cell that offers 5G to this SIM: try the SIM in another 5G phone at the same spot, or another SIM here. Then then what happens when either modem sleeps or restarts, then making it part of the system: device tree (the microcontroller's IOMMU stream, stream `0x1e7f` and a memory region for the 5G modem), the proxy and the MHI entry as kernel patches, power-on and firmware loading without the scripts. Also the decision on writing the 5G modem's storage sync to its partitions, and why mobile data carries no internet traffic at present.
 6. Re-enable and retest suspend.
-7. MyeOS Android on slot B: build the 5G-model tree once unchanged, the slot tool (then mark slot B unbootable), split userdata, then the switch tile and ghost mode. See `docs/MYEOS-ANDROID.md`.
+7. MyeOS Android on slot B: the slot tool, the MyeOS-side switch tile and the userdata split are done; the unchanged build of the 5G-model tree succeeded on 3 December (12 h, a 1.2 GB flashable zip on the build server, not flashed); next the Android-side switch tile and ghost mode. See `docs/MYEOS-ANDROID.md`.

@@ -33,18 +33,18 @@ left or the phone is switched off.
 
 | Per slot (`_a` is MyeOS, `_b` is Android) | Shared by both |
 |---|---|
-| boot, dtbo, vbmeta, system, vendor, odm | userdata (sda20, 226 GB) |
+| boot, dtbo, vbmeta, system, vendor, odm | no data storage: since 3 December 2026 MyeOS has `myeos` (sda20) and Android `userdata` (sda21), 121.4 GB each |
 | firmware: abl, xbl, xbl_config, tz, hyp, aop, devcfg, keymaster, cmnlib, cmnlib64, qupfw, storsec, modem, dsp, bluetooth, LOGO | persist, modemst1, modemst2, fsg (the modem's settings and calibration) |
 | | metadata, misc |
 
 What follows from that:
 
-1. **userdata holds MyeOS's root filesystem** (a disk image inside it, as
-   `loop0p2`), so Android cannot have it. It gets split: a partition renamed
-   for MyeOS, and a new `userdata` for Android, whose fstab and recovery
-   expect that name. MyeOS finds its root by UUID, not by partition name. The
-   MyeOS image has to be backed up first; the 64-partition stock backup does
-   not include userdata.
+1. **userdata held MyeOS's root filesystem** (a disk image inside it, as
+   `loop0p2`), so Android could not have it. It was split on 3 December 2026:
+   a partition renamed `myeos` for MyeOS, and a new `userdata` for Android,
+   whose fstab and recovery expect that name. MyeOS finds its root by UUID,
+   not by partition name. The MyeOS image was backed up first; the
+   64-partition stock backup does not include userdata.
 2. **LineageOS's updater writes the other slot**, which here is MyeOS. It
    comes out of the build. Android updates are written to slot B's partitions
    only, by our own updater.
@@ -190,10 +190,10 @@ which runs `myeos-slot switch b`.
 
 ## The userdata split
 
-`userdata` (sda20, the last partition on LUN 0, 242.8 GB) holds the MyeOS
+`userdata` (sda20, the last partition on LUN 0, 242.8 GB) held the MyeOS
 disk: a GPT of its own with boot (`p1`, 480 MB, ext2) and root (`p2`, ext4),
-which the initramfs sets up as `loop0` with 4096-byte sectors. It is split in
-half (the owner's choice, 3 December 2026). Changing the split later wipes
+which the initramfs sets up as `loop0` with 4096-byte sectors. It was split in
+half on 3 December 2026 (the owner's choice). Changing the split later wipes
 Android's data, which comes after MyeOS's.
 
 | Partition | Blocks (4 KiB) | Size | |
@@ -218,6 +218,15 @@ to fit.
   gives that: hold Volume Up while the phone starts, then
   `telnet 172.16.42.1`. The boot image is not changed, because there is no
   fastboot on the Mac to put a bad one right.
+- **Getting into the rescue shell.** The initramfs looks at the keys once,
+  about 3 s after the kernel starts (just after the charge-hold hook logs its
+  line), so the key must already be held then. Press and hold Volume Up the
+  moment the unlocked-bootloader warning goes, and let go at three buzzes.
+  Pressed too late (or not at all), the phone simply starts MyeOS, as on the
+  first try on 3 December. Held during the bootloader's own key check, it may
+  give fastboot instead (choose Start; not seen so far). `tools/slot/rescue-run.py 'COMMAND'` runs one command there
+  from the Mac and returns its exit code; start long jobs detached
+  (`setsid … &`) with their output in a file, and read it back.
 - **`myeos-slot split-userdata`** (1.2.0) changes the tables. It refuses
   unless all of these hold:
   - the root filesystem (its UUID, clean state and size, read from its
@@ -231,9 +240,9 @@ to fit.
   still leaves a working phone, because until sda's table changes the
   initramfs grows root back.
 - **`tools/slot/split-rescue.sh`** runs it in the rescue shell: `check`,
-  `shrink` (e2fsck -f, resize2fs, e2fsck -n), `write`, then `reboot -f`. The
-  phone has it in `/boot/myeos-split/` with a static `myeos-slot`. `write`
-  stops if a partition of the MyeOS disk is mounted. On a busy loop device
+  `shrink` (e2fsck -f, resize2fs, e2fsck -n), `write`, then `reboot -f`. It
+  ran from `/boot/myeos-split/` with a static `myeos-slot` (removed after the
+  split). `write` stops if a partition of the MyeOS disk is mounted. On a busy loop device
   `losetup -d` does not fail: it only marks the device to go when released.
 - **Tested (3 December 2026)** with `tools/slot/split-tests.sh`, on a sparse
   243 GB copy of userdata. The copy has the MyeOS disk's real GPT and a test
@@ -254,6 +263,25 @@ to fit.
   - the boot partition;
   - the MyeOS disk's GPT regions;
   - all six LUNs' GPTs before the split.
+- **Done (3 December 2026)**, in the rescue shell on the second try:
+  - `check`: the plan above, refused only for the filesystem's size.
+  - `shrink`: `e2fsck -f -p` exit 0, `resize2fs` to 29517427 blocks, then
+    `e2fsck -f -n` exit 0, all in under a minute. 188,581 files before and
+    after. The 21 "extent tree could be narrower" notes are optimisations
+    the check leaves alone, the same before and after.
+  - `write`: both tables written and read back, the loop device detached
+    first.
+  - Read-only before the restart, at the new size: two partitions (as the
+    initramfs's `fdisk` counts them), no free space after root for `parted`,
+    `e2fsck -n` clean.
+  - First start: MyeOS up 19 s after the restart. sda20 is `myeos`
+    (29642360 blocks), sda21 `userdata` (29641723 blocks), no warnings in the
+    kernel log. Root stayed at 29517427 blocks (109 GiB in `df`, 9.8 GiB
+    used), so the initramfs did not grow it. `myeos-slot status` reads the
+    slots as before.
+  - sda21 was then discarded (`blkdiscard`, after checking its number, name,
+    start, size and that nothing held it): it reads as zeros and has no
+    filesystem, ready for Android to format.
 
 ## Ghost mode
 
@@ -295,8 +323,11 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
 
 ## Order of work
 
-1. ~~Build server set up~~; source sync running (2 December 2026).
-2. Build the guacamoleg tree unchanged once: `patches/apply.sh`, then the
+1. ~~Build server set up, source synced~~ (2 December 2026).
+2. ~~Build the guacamoleg tree unchanged once~~ (3 December 2026: `m bacon`
+   succeeded in 12 h 6 min, 231,574 steps, an empty error log; a 1.2 GB
+   `lineage-24.0-20261202-UNOFFICIAL-guacamoleg.zip` on the build server, not
+   flashed). The steps: `patches/apply.sh`, then the
    firmware, then `breakfast guacamoleg && m bacon`. That shows the base
    builds before anything of ours goes in. The firmware comes from the
    phone's own slot B backup (`tools/android/radio-from-backup.sh`, the same
@@ -344,8 +375,8 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    to keep Android's sync in files too.
 3. ~~The slot tool on the MyeOS side, then mark slot B unbootable~~
    (2 December 2026). A restart afterwards started slot A as before.
-4. ~~Back up the MyeOS image~~ (3 December 2026). Split userdata in half:
-   tested on copies; to be run from the rescue shell.
+4. ~~Back up the MyeOS image, split userdata in half~~ (3 December 2026,
+   from the rescue shell). MyeOS runs from `myeos`; `userdata` is empty.
 5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the
    switch tile on the Android side (with `myeos-slot`), ghost mode.
 6. The owner's decision on Android writing the shared modem partitions
