@@ -397,6 +397,16 @@ platform-tools 37.0.3) is the way back if slot B ever fails to start:
   stayed active and the boot LUN 1. The switch tile's state now says
   `can_switch=yes`. What was on slot B before (YAAP 13) is in the stock
   backup of 2 December.
+- **Updated on 3 December 2026** with `--update` (the build with the
+  first start's fixes, package `myeos-android-20261203-2`): slot B was
+  marked unbootable, `boot_b`, `dtbo_b`, `vbmeta_b`, `system_b` (63 s) and
+  `vendor_b` (17 s) written and read back, the 16 firmware images skipped
+  (the same), `metadata` and `userdata` left alone, and slot B marked
+  bootable again (`boot_b` 0x7a), in about two minutes. Slot A stayed
+  active, the boot LUN 1, the eight pairs on slot B; the switch tile says
+  `can_switch=yes`. `boot_b` keeps its "successful" bit, which a switch
+  clears (it writes 0x3f), so a build that does not start still falls back
+  to slot A.
 - **Run it as a service** (`systemd-run`), not detached by hand from an SSH
   session: a first try started with `sudo setsid … &` died with that session,
   while still checking the sums, before anything was written.
@@ -605,5 +615,6 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    1.3.1 and both tile lists; `avbtool` verifies them; against the first
    install only `boot`, `system`, `vendor` and `vbmeta` differ, `dtbo` and
    the 16 firmware images are the same; a 1.4 GB package on the build
-   server). Then `install-android.sh --update`, and on the phone the MyeOS
-   tile, ghost mode and the refusals of slot A. Then the SDX50M on Android.
+   server). ~~Then `install-android.sh --update`~~ (3 December 2026,
+   "Installing MyeOS Android"). Next on the phone: the MyeOS tile, ghost
+   mode and the refusals of slot A. Then the SDX50M on Android.
