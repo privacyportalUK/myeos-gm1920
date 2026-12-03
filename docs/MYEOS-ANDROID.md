@@ -459,9 +459,11 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    `mdm_oem_dycnvbk` before each start of the SDX50M. `ks` also saves the
    SDX50M's storage to `mdm1m9kefs1` to `3` when it asks. MyeOS Linux keeps
    that sync in files and never writes those partitions. With Android on slot
-   B they are written again, and MyeOS reads them at its next start. That
-   needs the owner's agreement before slot B's first boot. The alternative is
-   to keep Android's sync in files too.
+   B they are written again, and MyeOS reads them at its next start.
+   **The owner agreed on 3 December 2026: Android writes them, as stock
+   did.** The alternative, keeping Android's sync in files too, would have
+   meant redirecting closed vendor tools. The modem-storage backup of
+   2 December 2026 (on the Mac) can put the partitions back.
 3. ~~The slot tool on the MyeOS side, then mark slot B unbootable~~
    (2 December 2026). A restart afterwards started slot A as before.
 4. ~~Back up the MyeOS image, split userdata in half~~ (3 December 2026,
@@ -478,6 +480,7 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    which makes an empty download folder). Still to come: the slot-B updater, run from MyeOS (it
    is the installer's job too), and starting straight into a ghost from
    MyeOS's tile. None of it can be tried before slot B has Android on it.
-6. The owner's decision on Android writing the shared modem partitions
-   (above). Then flash slot B, mark it bootable and boot it. The switch tile
-   on the MyeOS side is done (2 December 2026).
+6. ~~The owner's decision on Android writing the shared modem partitions~~
+   (3 December 2026: yes, as stock; above). Then flash slot B, mark it
+   bootable and boot it. The switch tile on the MyeOS side is done
+   (2 December 2026).
