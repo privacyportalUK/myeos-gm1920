@@ -171,9 +171,17 @@ which runs `myeos-slot switch b`.
   - On the phone: `myeos-switch-slot@b.service` started as root was
     refused with "slot B has nothing installed". The reason reached the
     state file, nothing on disk changed, and the phone kept running.
-- **Not checked yet.** The tile in the real session (it loads at the next
-  login), polkit letting the person at the phone through (needs that
-  login), and a real switch (needs MyeOS Android on slot B).
+- **Checked (3 December 2026), in the real session after a new login.**
+  - The shell runs `slot-switch@myeos` (state active, no errors), next to
+    the other three MyeOS extensions. A shell started before the tile was
+    installed does not see it: unlocking is not enough, it needs a new
+    login.
+  - polkit, asked with `pkcheck` about the phone's `gnome-shell`: starting
+    `myeos-switch-slot@a` or `@b` is allowed with no password; stopping
+    one, or starting another unit such as `ssh.service`, needs
+    authentication. Asked about an SSH shell as the same user, starting
+    `@b` needs authentication.
+- **Not checked yet.** A real switch (needs MyeOS Android on slot B).
 - **The Android side** comes with the Android build: a tile there that
   runs this same `myeos-slot` (built for Android). Android's own boot
   control would move the eight pairs `slot.conf` keeps on slot B. The
