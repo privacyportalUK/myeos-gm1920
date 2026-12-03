@@ -267,8 +267,9 @@ to fit.
   (`resize_root_partition`, then `resize2fs`). So the shrink and both table
   changes happen with root unmounted, followed by a restart. The rescue shell
   gives that: hold Volume Up while the phone starts, then
-  `telnet 172.16.42.1`. The boot image is not changed, because there is no
-  fastboot on the Mac to put a bad one right.
+  `telnet 172.16.42.1`. The boot image is not changed: the rescue shell is
+  already in it. (This said there was no fastboot on the Mac; there is,
+  Google's platform-tools 37.0.3 since 28 November 2026, outside the PATH.)
 - **Getting into the rescue shell.** The initramfs looks at the keys once,
   about 3 s after the kernel starts (just after the charge-hold hook logs its
   line), so the key must already be held then. Press and hold Volume Up the
@@ -336,8 +337,10 @@ to fit.
 
 ## Installing MyeOS Android
 
-From MyeOS Linux, with `tools/slot/install-android.sh`; there is no fastboot
-on the Mac, and nothing on slot A is touched.
+From MyeOS Linux, with `tools/slot/install-android.sh`, so the phone needs no
+bootloader mode and nothing on slot A is touched. The Mac's fastboot (Google's
+platform-tools 37.0.3) is the way back if slot B ever fails to start:
+`fastboot --set-active=a` from the bootloader.
 
 - **The images** come from the build's target files, not the OTA zip: `boot`,
   `dtbo`, `vbmeta`, `system` and `vendor` (unsparsed with `simg2img`), and the
