@@ -1,0 +1,3 @@
+# A restart or shutdown starts the boot animation service at once (MyeOS's patch to ShutdownThread), so
+# that MyeOS's animation is on the screen from its first moment; only SurfaceFlinger and init may otherwise.
+set_prop(system_server, ctl_bootanim_prop)

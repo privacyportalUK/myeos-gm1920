@@ -1,0 +1,51 @@
+From 2cb073c1658e94cb9bb0d6b987ca2e7c66412e21 Mon Sep 17 00:00:00 2001
+From: MyeOS <privacyportal@mail.com>
+Date: Thu, 3 Dec 2026 21:33:50 +0100
+Subject: [PATCH] MyeOS: MyeOS animation from the start of a restart or
+ shutdown
+
+A plain restart or shutdown starts the boot animation service at once, in
+place of SystemUI's Restarting screen, when the product has a shutdown
+animation (/product/media/shutdownanimation.zip, which comes with
+ro.init.shutdown_animation): the boot animation plays until init
+takes the system down and plays the shutdown animation. MyeOS Android's
+are MyeOS's own animation, so a switch between the two systems looks the
+same both ways. Restarts to recovery and the power menu's custom restarts
+keep their screens.
+
+Change-Id: I403c5841ba3ec4f783f11571392a2ad97c9309d6
+---
+ .../android/server/power/ShutdownThread.java    | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/services/core/java/com/android/server/power/ShutdownThread.java b/services/core/java/com/android/server/power/ShutdownThread.java
+index 93e083322..619a080b6 100644
+--- a/services/core/java/com/android/server/power/ShutdownThread.java
++++ b/services/core/java/com/android/server/power/ShutdownThread.java
+@@ -347,6 +347,23 @@ public final class ShutdownThread extends Thread {
+     }
+ 
+     private static ProgressDialog showShutdownDialog(Context context) {
++        // MyeOS: a plain restart or shutdown shows MyeOS's animation from its first moment, in place
++        // of the "Restarting..." screen, as MyeOS Linux does. The boot animation service started here
++        // plays the boot animation (sys.powerctl is not set yet); init plays the shutdown animation
++        // when the system goes down (the product sets ro.init.shutdown_animation with it; the property
++        // is not readable here, the file is). Restarts to recovery, or to the bootloader from the
++        // power menu, keep their own screens.
++        if (new File("/product/media/shutdownanimation.zip").exists() && !mRebootCustom
++                && (mReason == null || !mReason.startsWith(PowerManager.REBOOT_RECOVERY))) {
++            try {
++                SystemProperties.set("service.bootanim.exit", "0");
++                SystemProperties.set("ctl.start", "bootanim");
++                return null;
++            } catch (RuntimeException e) {
++                Log.w(TAG, "MyeOS: could not start the shutdown animation", e);
++            }
++        }
++
+         // Throw up a system dialog to indicate the device is rebooting / shutting down.
+         ProgressDialog pd = new ProgressDialog(context);
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,9 @@
+// MyeOS's animation for MyeOS Android, made from MyeOS's Plymouth frames by
+// branding/make-android-animation.sh. The boot one replaces LineageOS's through TARGET_BOOTANIMATION
+// (BoardConfigExtra.mk); the shutdown one plays from the start of a restart or shutdown (a MyeOS patch to
+// ShutdownThread) and while the system goes down (ro.init.shutdown_animation, product.mk).
+prebuilt_media {
+    name: "shutdownanimation.zip",
+    src: "shutdownanimation.zip",
+    product_specific: true,
+}

@@ -10,4 +10,10 @@ PRODUCT_PACKAGES += \
     myeos-slot \
     myeos-slot.conf \
     myeos-slot.rc \
-    myeos-ssr.rc
+    myeos-ssr.rc \
+    shutdownanimation.zip
+
+# init keeps SurfaceFlinger and the animation going while the system goes down, and plays
+# /product/media/shutdownanimation.zip (MyeOS's animation, as MyeOS Linux shows when it stops)
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.init.shutdown_animation=true
