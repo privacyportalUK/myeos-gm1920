@@ -6,7 +6,7 @@
 # (2 December 2026). The tile is in myeos-power's list of enabled extensions.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-slot
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=0
 pkgdesc="MyeOS: A/B slot control and the MyeOS Android switch tile for the OnePlus 7 Pro 5G"
 url="https://github.com/privacyportalUK/myeos-gm1920"
@@ -45,9 +45,9 @@ package() {
 }
 
 sha512sums="
-c949fc717855efff0b291b672e80a18e60fb5e498f47999d115688d11cf1cfcaeb1e8e3f793c6fec864a38dfad60516e31c776b305d8c71158a68bc23e9da06b  Cargo.toml
-a072dc39aad5768d1f117dc6de99a1dd1722e883a13c3f63db176ef5730d7ce3c90ee4f74c8ce02502370ae9bc3f770b9a74b4f285ca5b4a4703e624790c7b0f  Cargo.lock
-3f3aab5007c70ea80973e991ac4a9b55d1593133e4aff4954ed386f5735e57d4d15ecfa1c076d21dc5849391c3434dcd2b6a741292e2ec53143acaf8f97697b1  main.rs
+efb5f4eab994982805477893b79938b34c1f32f0517afd0e0770d7afba5bd4c3a01cffcc6b8203012b401158645ea2ca7ec043821a0a8be6d3a9b9b6801ea555  Cargo.toml
+c5d1931b29510b011ab7442fbcd63b56583281c514eacc23fc13570275f5b83541267c704e52a157da68fbf52945ee38b574a71e1ad1618e951694d10556aa6b  Cargo.lock
+cb77c4dcadc8eebe27ec500233bf6e06adac8ce1fb706aa309908b63483f5d76666be93a709e2ecb1cdcfb2a132b64a3269778f190a3895aafbc8a2a833a0228  main.rs
 d9f9fcbae524bea4cfbbe40ae94ecb1bab3e49fe5b4a45033f297b7f247d98392eb9b5fa71fbcca56d4acfdcfe55adc0c659f6dbe3ae674e55d7b619a3575644  slot.conf
 a165f89db81e73498381d9eaef39abb23da26b2be04abfe5daea1bd2ae72e7682dbe583d349a630a30934a8b03c87b1cf3b06ad3ef64ed4dd60a30cbc800cb76  myeos-slot-boot.service
 031cfa0bad44840d6d48ca2d2f1ec35e92d1032d9fb0b7526dc61ab6454b3bad34e8a89e4375a6e61bbcb6885c7ddf95e7d62c0d17e3012da7fc00b002bfcdbd  myeos-switch-slot@.service

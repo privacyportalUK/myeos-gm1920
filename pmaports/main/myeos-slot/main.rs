@@ -12,6 +12,8 @@
 //   myeos-slot state                  writes /run/myeos/slot.state for the tile (every change also does)
 //   myeos-slot boot                   at each start: marks the running slot successful, writes the state
 //   myeos-slot lun                    reads the UFS boot LUN through the UFS query interface (no write)
+//   myeos-slot split-userdata --disk D --userdata U --at LBA --root-uuid UUID [--write]
+//                                     the one-time userdata split (below); shows the plan unless --write
 //
 // Options: --dry-run (show what would change), --force (skip the safety checks), --config FILE
 // (default /etc/myeos/slot.conf), and for tests on copies: --images DIR (disks are DIR/sd?.img),
@@ -238,6 +240,50 @@ impl Disk {
 
     fn first_lba(&self, i: usize) -> u64 {
         u64_at(self.entry(i), 32)
+    }
+
+    fn last_lba(&self, i: usize) -> u64 {
+        u64_at(self.entry(i), 40)
+    }
+
+    fn is_used(&self, i: usize) -> bool {
+        !self.entry(i)[0..16].iter().all(|&b| b == 0)
+    }
+
+    fn name_of(&self, i: usize) -> String {
+        let u: Vec<u16> = self.entry(i)[56..128].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&u).trim_end_matches('\0').to_string()
+    }
+
+    // Replace a whole entry, in both copies
+    fn set_entry(&mut self, i: usize, e: &[u8]) {
+        let o = i * self.esz;
+        assert_eq!(e.len(), self.esz);
+        if self.arr[o..o + self.esz] != *e {
+            self.arr[o..o + self.esz].copy_from_slice(e);
+            self.barr[o..o + self.esz].copy_from_slice(e);
+            self.dirty = true;
+        }
+    }
+
+    fn last_usable(&self) -> u64 {
+        u64_at(&self.hdr, 48)
+    }
+
+    // The disk is to end at new_blocks - 1: the backup header moves to the new last block, the backup
+    // entries just before it, and the last usable block just before those (as for a disk of that size)
+    fn set_disk_size(&mut self, new_blocks: u64) {
+        let eb = ((self.n * self.esz) as u64).div_ceil(self.bs);
+        let (alt, barr_lba) = (new_blocks - 1, new_blocks - 1 - eb);
+        let last_usable = barr_lba - 1;
+        self.hdr[32..40].copy_from_slice(&alt.to_le_bytes());
+        self.hdr[48..56].copy_from_slice(&last_usable.to_le_bytes());
+        self.bhdr[24..32].copy_from_slice(&alt.to_le_bytes());
+        self.bhdr[48..56].copy_from_slice(&last_usable.to_le_bytes());
+        self.bhdr[72..80].copy_from_slice(&barr_lba.to_le_bytes());
+        self.bhdr_lba = alt;
+        self.barr_lba = barr_lba;
+        self.dirty = true;
     }
 
     // New CRCs, then backup entries, backup header, primary entries, primary header; then read back
@@ -815,6 +861,199 @@ fn set_active(c: &mut Ctx, t: char) {
     }
 }
 
+// ---------------------------------------------------------------- the userdata split (once)
+//
+// userdata (the last partition of sda) holds the MyeOS disk: a GPT of its own with boot (p1) and root (p2),
+// which the initramfs finds by UUID in any partition. The split ends that disk at --at: the userdata entry
+// becomes "myeos" (same start, same unique GUID, Linux data type) ending at --at - 1, and a new "userdata"
+// for MyeOS Android runs from --at to the old end. Run from the initramfs rescue shell, with nothing using
+// the partition and after the root filesystem has been shrunk (e2fsck -f, resize2fs): it refuses unless
+// the filesystem already fits the new root partition. Order: the MyeOS disk's own GPT first (backup at the
+// new end, then the primary), then sda's (backup, then primary), each read back. Without --write it only
+// checks and shows the plan.
+
+const LINUX_DATA_GUID: [u8; 16] = [
+    0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4,
+];
+
+fn guid_str(g: &[u8]) -> String {
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{}",
+        u32_at(g, 0), u16::from_le_bytes([g[4], g[5]]), u16::from_le_bytes([g[6], g[7]]), g[8], g[9],
+        g[10..16].iter().map(|b| format!("{b:02x}")).collect::<String>()
+    )
+}
+
+fn random_guid() -> [u8; 16] {
+    let mut g = [0u8; 16];
+    File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut g)).unwrap_or_else(|e| die(format!("/dev/urandom: {e}")));
+    g[7] = (g[7] & 0x0f) | 0x40; // version 4 (the third field is stored little-endian)
+    g[8] = (g[8] & 0x3f) | 0x80;
+    g
+}
+
+fn set_name(e: &mut [u8], name: &str) {
+    e[56..128].fill(0);
+    for (k, u) in name.encode_utf16().take(36).enumerate() {
+        e[56 + 2 * k..58 + 2 * k].copy_from_slice(&u.to_le_bytes());
+    }
+}
+
+fn dev_size(p: &Path) -> u64 {
+    File::open(p).and_then(|mut f| f.seek(SeekFrom::End(0))).unwrap_or_else(|e| die(format!("{}: {e}", p.display())))
+}
+
+fn is_block(p: &Path) -> bool {
+    fs::metadata(p).map(|m| m.file_type().is_block_device()).unwrap_or(false)
+}
+
+// For a partition device: (parent disk name, start and size in 512-byte units, holders)
+fn sysfs_part(p: &Path) -> Option<(String, u64, u64, usize)> {
+    let name = fs::canonicalize(p).ok()?.file_name()?.to_string_lossy().to_string();
+    let dir = fs::canonicalize(format!("/sys/class/block/{name}")).ok()?;
+    let parent = dir.parent()?.file_name()?.to_string_lossy().to_string();
+    let rd = |f: &str| fs::read_to_string(dir.join(f)).ok()?.trim().parse::<u64>().ok();
+    let holders = fs::read_dir(dir.join("holders")).map(|d| d.count()).unwrap_or(0);
+    Some((parent, rd("start")?, rd("size")?, holders))
+}
+
+fn split_userdata(disk: &Path, ud: &Path, at: u64, root_uuid: &str, bs: u64, write: bool) {
+    // sda and its userdata entry
+    let disk_blocks = dev_size(disk) / bs;
+    let mut d = Disk::load(&disk.to_string_lossy(), disk, bs, disk_blocks).unwrap_or_else(|e| die(e));
+    let used: Vec<usize> = (0..d.n).filter(|&i| d.is_used(i)).collect();
+    if used.iter().any(|&i| d.name_of(i) == "myeos") {
+        die("there is already a partition named myeos: userdata has been split");
+    }
+    let uds: Vec<usize> = used.iter().copied().filter(|&i| d.name_of(i) == "userdata").collect();
+    let [i] = uds[..] else { die(format!("{} partitions named userdata", uds.len())) };
+    let (first, last) = (d.first_lba(i), d.last_lba(i));
+    if last != d.last_usable() {
+        die(format!("userdata ends at {last}, not at the disk's last usable block {}", d.last_usable()));
+    }
+    if let Some(&o) = used.iter().find(|&&k| k != i && d.last_lba(k) >= first && d.first_lba(k) <= last) {
+        die(format!("{} overlaps userdata", d.name_of(o)));
+    }
+    if at % 256 != 0 || at <= first || at >= last {
+        die(format!("--at {at}: must be inside userdata ({first}..{last}) and on a 1 MiB boundary"));
+    }
+    let Some(j) = (0..d.n).find(|&k| !d.is_used(k)) else { die("no free entry in the partition table") };
+    let ud_blocks = last - first + 1;
+
+    // the userdata device: the same blocks as the entry, and nothing using it
+    if dev_size(ud) != ud_blocks * bs {
+        die(format!("{}: {} bytes, the userdata entry has {}", ud.display(), dev_size(ud), ud_blocks * bs));
+    }
+    if is_block(ud) {
+        let disk_name = fs::canonicalize(disk).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()));
+        match sysfs_part(ud) {
+            Some((parent, start, size, holders)) => {
+                if Some(parent.clone()) != disk_name || start * 512 != first * bs || size * 512 != ud_blocks * bs {
+                    die(format!("{} is not the userdata entry of {}", ud.display(), disk.display()));
+                }
+                if holders != 0 {
+                    die(format!("{} is in use (a loop device or mapper holds it): detach it first", ud.display()));
+                }
+            }
+            None => die(format!("{}: no sysfs entry", ud.display())),
+        }
+    }
+
+    // the MyeOS disk inside it: two partitions, root (the later one) running to the end
+    let mut m = Disk::load("MyeOS disk", ud, bs, ud_blocks).unwrap_or_else(|e| die(e));
+    let mut mparts: Vec<usize> = (0..m.n).filter(|&k| m.is_used(k)).collect();
+    mparts.sort_by_key(|&k| m.first_lba(k));
+    let [p1, p2] = mparts[..] else { die(format!("the MyeOS disk has {} partitions, not 2", mparts.len())) };
+    if m.last_lba(p2) != m.last_usable() || m.last_lba(p1) >= m.first_lba(p2) {
+        die("the MyeOS disk's root partition does not run to its end");
+    }
+    let new_blocks = at - first;
+    let eb = ((m.n * m.esz) as u64).div_ceil(bs);
+    let new_last = new_blocks - 1 - eb - 1;
+    if new_last <= m.first_lba(p2) {
+        die("--at leaves no room for the root partition");
+    }
+    let root_bytes = (new_last - m.first_lba(p2) + 1) * bs;
+
+    // the root filesystem must already fit
+    let sb = File::open(ud).and_then(|mut f| read_at(&mut f, m.first_lba(p2) * bs + 1024, 1024))
+        .unwrap_or_else(|e| die(format!("read the root superblock: {e}")));
+    if u16::from_le_bytes([sb[0x38], sb[0x39]]) != 0xEF53 {
+        die("no ext4 filesystem at the start of the root partition");
+    }
+    let fs_bs = 1024u64 << u32_at(&sb, 0x18);
+    let incompat = u32_at(&sb, 0x60);
+    let mut fs_blocks = u32_at(&sb, 0x04) as u64;
+    if incompat & 0x80 != 0 {
+        fs_blocks |= (u32_at(&sb, 0x150) as u64) << 32;
+    }
+    let uuid = sb[0x68..0x78].iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let uuid = format!("{}-{}-{}-{}-{}", &uuid[0..8], &uuid[8..12], &uuid[12..16], &uuid[16..20], &uuid[20..32]);
+    let state = u16::from_le_bytes([sb[0x3A], sb[0x3B]]);
+    if uuid != root_uuid.to_ascii_lowercase() {
+        die(format!("the root filesystem is {uuid}, not {root_uuid}"));
+    }
+    if incompat & 0x4 != 0 || state & 1 == 0 || state & 2 != 0 {
+        die("the root filesystem is not clean (journal to replay or errors): run e2fsck -f first");
+    }
+    let fs_bytes = fs_blocks * fs_bs;
+
+    let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
+    println!("{}: userdata is entry {} ({first}..{last}, {})", disk.display(), i + 1, gb(ud_blocks * bs));
+    println!("  becomes  myeos     entry {:>2}: {first}..{} ({}), Linux data type, same unique GUID",
+        i + 1, at - 1, gb(new_blocks * bs));
+    println!("  new      userdata  entry {:>2}: {at}..{last} ({}), userdata type, new unique GUID",
+        j + 1, gb((last - at + 1) * bs));
+    println!("MyeOS disk: ends at block {} instead of {}; root (partition {}) {}..{} ({}, was {})",
+        new_blocks - 1, ud_blocks - 1, p2 + 1, m.first_lba(p2), new_last, gb(root_bytes),
+        gb((m.last_lba(p2) - m.first_lba(p2) + 1) * bs));
+    println!("root filesystem {uuid}: {} ({} blocks of {fs_bs}), clean", gb(fs_bytes), fs_blocks);
+    if fs_bytes > root_bytes {
+        die(format!("the root filesystem ({} bytes) is larger than the new root partition ({root_bytes} bytes): \
+            shrink it first (resize2fs to at most {} blocks of {fs_bs})", fs_bytes, root_bytes / fs_bs));
+    }
+    if !write {
+        println!("checks passed; nothing written (add --write)");
+        return;
+    }
+
+    // 1. the MyeOS disk's GPT, and its protective MBR's size
+    let mut e = m.entry(p2).to_vec();
+    e[40..48].copy_from_slice(&new_last.to_le_bytes());
+    m.set_entry(p2, &e);
+    m.set_disk_size(new_blocks);
+    m.commit().unwrap_or_else(|x| die(format!("MyeOS disk GPT: {x}")));
+    Disk::load("MyeOS disk (new size)", ud, bs, new_blocks).unwrap_or_else(|x| die(x));
+    println!("MyeOS disk GPT written and read back");
+    let mut f = OpenOptions::new().read(true).write(true).open(ud).unwrap_or_else(|x| die(format!("{}: {x}", ud.display())));
+    let mut mbr = read_at(&mut f, 0, 512).unwrap_or_else(|x| die(format!("read the protective MBR: {x}")));
+    if mbr[510..512] == [0x55, 0xAA] && mbr[446 + 4] == 0xEE && u32_at(&mbr, 446 + 12) as u64 == (ud_blocks - 1).min(0xFFFF_FFFF) {
+        mbr[446 + 12..446 + 16].copy_from_slice(&((new_blocks - 1).min(0xFFFF_FFFF) as u32).to_le_bytes());
+        write_at(&mut f, 0, &mbr).and_then(|_| f.sync_all()).unwrap_or_else(|x| die(format!("write the protective MBR: {x}")));
+        println!("MyeOS disk protective MBR: size {}", new_blocks - 1);
+    } else {
+        println!("MyeOS disk protective MBR: not the expected one, left as it is");
+    }
+    drop(f);
+
+    // 2. sda: shrink and rename the entry, add Android's
+    let old = d.entry(i).to_vec();
+    let mut e = old.clone();
+    e[0..16].copy_from_slice(&LINUX_DATA_GUID);
+    e[40..48].copy_from_slice(&(at - 1).to_le_bytes());
+    set_name(&mut e, "myeos");
+    d.set_entry(i, &e);
+    let mut n = old.clone();
+    n[16..32].copy_from_slice(&random_guid());
+    n[32..40].copy_from_slice(&at.to_le_bytes());
+    set_name(&mut n, "userdata");
+    d.set_entry(j, &n);
+    d.commit().unwrap_or_else(|x| die(format!("{} GPT: {x}", disk.display())));
+    println!("{} GPT written and read back: myeos {} (entry {}), userdata {} (entry {}), type {}",
+        disk.display(), guid_str(&e[16..32]), i + 1, guid_str(&n[16..32]), j + 1, guid_str(&n[0..16]));
+    println!("done: restart now (reboot -f), so the kernel reads the new tables");
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut opt = |name: &str| -> Option<String> {
@@ -826,6 +1065,7 @@ fn main() {
     let bs: u64 = opt("--block-size").map(|s| s.parse().unwrap_or_else(|_| die("bad --block-size"))).unwrap_or(4096);
     let current_opt = opt("--current");
     let config = opt("--config").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/etc/myeos/slot.conf"));
+    let (split_disk, split_ud, split_at, split_uuid) = (opt("--disk"), opt("--userdata"), opt("--at"), opt("--root-uuid"));
     let mut flag = |name: &str| -> bool {
         match args.iter().position(|a| a == name) {
             Some(i) => { args.remove(i); true }
@@ -834,12 +1074,23 @@ fn main() {
     };
     let dry_run = flag("--dry-run");
     let force = flag("--force");
+    let write = flag("--write");
     let cmd = args.first().cloned().unwrap_or_else(|| "status".into());
     let slot_arg = args.get(1).map(|s| match s.as_str() {
         "a" | "_a" | "0" => 'a',
         "b" | "_b" | "1" => 'b',
         _ => die(format!("unknown slot {s}")),
     });
+
+    if cmd == "split-userdata" {
+        let need = |v: Option<String>, n: &str| v.unwrap_or_else(|| die(format!("split-userdata needs {n}")));
+        let disk = PathBuf::from(need(split_disk, "--disk"));
+        let ud = PathBuf::from(need(split_ud, "--userdata"));
+        let at: u64 = need(split_at, "--at").parse().unwrap_or_else(|_| die("bad --at"));
+        let uuid = need(split_uuid, "--root-uuid");
+        split_userdata(&disk, &ud, at, &uuid, bs, write);
+        return;
+    }
 
     if cmd == "lun" {
         match boot_lun_query(None) {

@@ -79,6 +79,7 @@ myeos-slot switch a|b          set-active to the other slot, then restart (what 
 myeos-slot state               writes /run/myeos/slot.state for the tile (every change also does)
 myeos-slot boot                at each start: marks the running slot successful, writes the state
 myeos-slot lun                 reads the boot LUN with a UFS query (writes nothing)
+myeos-slot split-userdata ...  the one-time userdata split (below)
 options: --dry-run, --force, --config FILE; for tests --images DIR, --current a|b
 ```
 
@@ -187,6 +188,73 @@ which runs `myeos-slot switch b`.
   control would move the eight pairs `slot.conf` keeps on slot B. The
   choice of ghost or persistent mode at the restart is to come too.
 
+## The userdata split
+
+`userdata` (sda20, the last partition on LUN 0, 242.8 GB) holds the MyeOS
+disk: a GPT of its own with boot (`p1`, 480 MB, ext2) and root (`p2`, ext4),
+which the initramfs sets up as `loop0` with 4096-byte sectors. It is split in
+half (the owner's choice, 3 December 2026). Changing the split later wipes
+Android's data, which comes after MyeOS's.
+
+| Partition | Blocks (4 KiB) | Size | |
+|---|---|---|---|
+| `myeos` (sda20, was `userdata`) | 2125192–31767551 | 121.4 GB | the MyeOS disk; same unique GUID; Linux data type |
+| `userdata` (sda21, new) | 31767552–61409274 | 121.4 GB | MyeOS Android; the old userdata type; a new unique GUID |
+
+Inside the MyeOS disk, root ends at block 29642354 (120.9 GB), with the
+disk's backup GPT after it. The root filesystem is shrunk to 29517427 blocks
+to fit.
+
+- **The rename is safe.** The initramfs looks for the MyeOS disk in
+  `userdata` and `system*` first, then in every partition. Any partition with
+  two partitions inside is tried, and kept if it holds the root UUID from the
+  kernel command line. Nothing else on the phone has two (`system_a` is
+  empty). Android's fstab and recovery want `userdata`. Android formats it at
+  its first start (`formattable`; its keys are in the shared `metadata`).
+- **Why the rescue shell.** ext4 shrinks only when unmounted, and at every
+  start the initramfs grows root back to fill its partition
+  (`resize_root_partition`, then `resize2fs`). So the shrink and both table
+  changes happen with root unmounted, followed by a restart. The rescue shell
+  gives that: hold Volume Up while the phone starts, then
+  `telnet 172.16.42.1`. The boot image is not changed, because there is no
+  fastboot on the Mac to put a bad one right.
+- **`myeos-slot split-userdata`** (1.2.0) changes the tables. It refuses
+  unless all of these hold:
+  - the root filesystem (its UUID, clean state and size, read from its
+    superblock) already fits the new root partition;
+  - the userdata device is exactly the table's entry, with nothing holding it;
+  - the split is on a 1 MiB boundary.
+
+  It writes the MyeOS disk's GPT first: the backup at the new end, then the
+  primary, then the protective MBR's size. Then it writes sda's GPT, backup
+  first, then the primary. Each is read back. A restart between the steps
+  still leaves a working phone, because until sda's table changes the
+  initramfs grows root back.
+- **`tools/slot/split-rescue.sh`** runs it in the rescue shell: `check`,
+  `shrink` (e2fsck -f, resize2fs, e2fsck -n), `write`, then `reboot -f`. The
+  phone has it in `/boot/myeos-split/` with a static `myeos-slot`. `write`
+  stops if a partition of the MyeOS disk is mounted. On a busy loop device
+  `losetup -d` does not fail: it only marks the device to go when released.
+- **Tested (3 December 2026)** with `tools/slot/split-tests.sh`, on a sparse
+  243 GB copy of userdata. The copy has the MyeOS disk's real GPT and a test
+  ext4, grown as the phone's was, with files spread over the whole disk.
+  - It refuses a filesystem that is too big, a wrong UUID, a bad split point,
+    a device of the wrong size and a mounted root.
+  - The shrink moved about 470,000 blocks and 750 inodes in 3 s.
+  - An independent parser (`split-check.py`) found exactly the planned
+    changes and nothing else.
+  - At its new size the copy shows two partitions and no free space for the
+    initramfs to grow into. The filesystem is clean, every file is the same,
+    and `resize2fs` has nothing to do.
+  - The system's `e2fsck` and `resize2fs` are the same files as the
+    initramfs's, and the A/B tests still pass.
+- **Backup** (3 December 2026, on the Mac, not in the repo):
+  - the root as GNU tar, with owners, ACLs and extended attributes (3.7 GB;
+    it lists in full on the phone);
+  - the boot partition;
+  - the MyeOS disk's GPT regions;
+  - all six LUNs' GPTs before the split.
+
 ## Ghost mode
 
 Android already has the mechanism: an ephemeral user. It is removed when
@@ -276,8 +344,8 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    to keep Android's sync in files too.
 3. ~~The slot tool on the MyeOS side, then mark slot B unbootable~~
    (2 December 2026). A restart afterwards started slot A as before.
-4. Back up the MyeOS image, then split userdata. The sizes are still to be
-   decided.
+4. ~~Back up the MyeOS image~~ (3 December 2026). Split userdata in half:
+   tested on copies; to be run from the rescue shell.
 5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the
    switch tile on the Android side (with `myeos-slot`), ghost mode.
 6. The owner's decision on Android writing the shared modem partitions
