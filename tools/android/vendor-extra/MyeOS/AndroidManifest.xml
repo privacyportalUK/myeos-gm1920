@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MyeOS Android's own app: the quick settings tiles "MyeOS" (restart into MyeOS Linux) and "Ghost" (ghost
+     mode). Platform-signed, so the permissions below are granted by signature. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.myeos.android">
+
+    <uses-permission android:name="android.permission.REBOOT" />
+    <uses-permission android:name="android.permission.MANAGE_USERS" />
+    <uses-permission android:name="android.permission.CREATE_USERS" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_myeos"
+        android:allowBackup="false">
+
+        <service
+            android:name=".SwitchTileService"
+            android:exported="true"
+            android:label="@string/switch_tile"
+            android:icon="@drawable/ic_myeos"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".GhostTileService"
+            android:exported="true"
+            android:label="@string/ghost_tile"
+            android:icon="@drawable/ic_ghost"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

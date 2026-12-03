@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MyeOS</string>
+
+    <!-- the switch tile -->
+    <string name="switch_tile">MyeOS</string>
+    <string name="switch_tile_subtitle">Restart into Linux</string>
+    <string name="switch_working">Switching…</string>
+    <string name="switch_title">Restart into MyeOS?</string>
+    <string name="switch_message">Open apps close and the phone restarts into MyeOS Linux. Anything unsaved is lost.</string>
+    <string name="switch_restart">Restart</string>
+    <string name="switch_failed">Could not switch to MyeOS: %1$s</string>
+    <string name="switch_no_answer">no answer from myeos-slot</string>
+
+    <!-- ghost mode -->
+    <string name="ghost_tile">Ghost</string>
+    <string name="ghost_subtitle_off">Leaves nothing behind</string>
+    <string name="ghost_subtitle_on">On: tap to leave</string>
+    <string name="ghost_user_name">Ghost</string>
+    <string name="ghost_start_title">Start ghost mode?</string>
+    <string name="ghost_start_message">Android switches to a blank user. What it stores is wiped when you leave ghost mode, restart or switch off, and cannot be read back afterwards.</string>
+    <string name="ghost_start">Start</string>
+    <string name="ghost_leave_title">Leave ghost mode?</string>
+    <string name="ghost_leave_message">Everything from this ghost session is wiped.</string>
+    <string name="ghost_leave">Leave and wipe</string>
+    <string name="ghost_guest_exists">a guest user that keeps its data already exists; remove it in Settings, System, Users first</string>
+    <string name="ghost_start_failed">Could not start ghost mode: %1$s</string>
+    <string name="ghost_leave_failed">Could not leave ghost mode: %1$s</string>
+</resources>

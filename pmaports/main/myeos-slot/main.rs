@@ -30,12 +30,22 @@
 // other pair gets the active bit by slot; the real type GUIDs move to the new slot except for the pairs the
 // config keeps on slot B; then the boot LUN. Tables are checked before anything is written, written backup
 // first, and read back from the device afterwards.
+//
+// MyeOS Android (slot B) builds the same file for its vendor partition (tools/android/vendor-extra, an
+// Android.bp): disks are /dev/block/sd?, the config /vendor/etc/myeos/slot.conf, the running slot comes from
+// ro.boot.slot_suffix, the boot LUN goes through the downstream kernel's UFS query ioctl (as Qualcomm's boot
+// control HAL does it on this phone), and there is no state file. There `switch a` is started by init when the
+// switch tile sets sys.myeos.slot.request to "a NONCE"; it does not restart the phone but answers in
+// vendor.myeos.slot.result ("ok NONCE", or "error NONCE: ..."), and the tile restarts it.
 
 use std::collections::BTreeMap;
+#[cfg(not(target_os = "android"))]
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::raw::{c_char, c_int};
+#[cfg(not(target_os = "android"))]
+use std::os::raw::c_char;
+use std::os::raw::c_int;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -55,12 +65,24 @@ const BOOT_NEW: u8 = 0x03 | ACTIVE | TRIES_MASK; // priority 3, active, 7 tries
 
 extern "C" {
     fn ioctl(fd: c_int, request: c_int, ...) -> c_int;
+    #[cfg(not(target_os = "android"))]
     fn mknod(path: *const c_char, mode: u32, dev: u64) -> c_int;
     fn flock(fd: c_int, op: c_int) -> c_int;
 }
 const BLKFLSBUF: c_int = 0x1261;
+#[cfg(not(target_os = "android"))]
 const SG_IO: c_int = 0x2285;
 const LOCK_EX: c_int = 2;
+
+// Where things are on MyeOS Linux, and on MyeOS Android's vendor partition
+#[cfg(not(target_os = "android"))]
+const DEV_DIR: &str = "/dev";
+#[cfg(not(target_os = "android"))]
+const CONFIG: &str = "/etc/myeos/slot.conf";
+#[cfg(target_os = "android")]
+const DEV_DIR: &str = "/dev/block";
+#[cfg(target_os = "android")]
+const CONFIG: &str = "/vendor/etc/myeos/slot.conf";
 
 // While switching, a failure is also written to the state file, for the tile to show
 static ERROR_TO_STATE: OnceLock<PathBuf> = OnceLock::new();
@@ -72,7 +94,68 @@ fn die(msg: impl AsRef<str>) -> ! {
             let _ = writeln!(f, "error={}", msg.as_ref().replace('\n', " "));
         }
     }
+    #[cfg(target_os = "android")]
+    if let Some(n) = android::REPORT.get() {
+        android::set_prop(android::RESULT, &format!("error {n}: {}", msg.as_ref()));
+    }
     exit(1)
+}
+
+// ---------------------------------------------------------------- MyeOS Android only
+
+#[cfg(target_os = "android")]
+mod android {
+    use std::ffi::{CStr, CString};
+    use std::os::raw::{c_char, c_int};
+    use std::sync::OnceLock;
+
+    extern "C" {
+        fn __system_property_set(name: *const c_char, value: *const c_char) -> c_int;
+        fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
+        pub fn posix_fadvise(fd: c_int, offset: i64, len: i64, advice: c_int) -> c_int;
+    }
+    pub const POSIX_FADV_DONTNEED: c_int = 4;
+    pub const BLKSSZGET: c_int = 0x1268;
+    pub const BLKGETSIZE64: c_int = 0x8008_1272u32 as c_int;
+    pub const UFS_IOCTL_QUERY: c_int = 0x5388;
+    // The switch tile sets REQUEST to "a NONCE" (a system property: an app may not set vendor ones); init
+    // starts this on any value (vendor/etc/init/myeos-slot.rc). The answer, "ok NONCE" or "error NONCE: ...",
+    // goes in RESULT, a vendor property the tile may read; the nonce tells it the answer is to this request.
+    pub const REQUEST: &str = "sys.myeos.slot.request";
+    pub const RESULT: &str = "vendor.myeos.slot.result";
+    // the request's nonce, set while a failure must also go to RESULT
+    pub static REPORT: OnceLock<String> = OnceLock::new();
+
+    pub fn get_prop(name: &str) -> String {
+        let n = CString::new(name).unwrap();
+        let mut buf = [0 as c_char; 92]; // PROP_VALUE_MAX
+        if unsafe { __system_property_get(n.as_ptr(), buf.as_mut_ptr()) } <= 0 {
+            return String::new();
+        }
+        unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
+    }
+
+    pub fn set_prop(name: &str, value: &str) {
+        let mut v = value.replace(['\n', '\0'], " ");
+        while v.len() > 91 {
+            v.pop(); // a property value holds at most 91 bytes
+        }
+        let (n, v) = (CString::new(name).unwrap(), CString::new(v).unwrap());
+        if unsafe { __system_property_set(n.as_ptr(), v.as_ptr()) } != 0 {
+            eprintln!("myeos-slot: could not set {name}");
+        }
+    }
+
+    // The downstream kernel's UFS query ioctl (include/uapi/scsi/ufs/ioctl.h): a header, then the data
+    #[repr(C)]
+    pub struct UfsIoctlQuery {
+        pub opcode: u32,
+        pub idn: u8,
+        pub pad: u8,
+        pub buf_size: u16,
+        pub buffer: [u8; 32],
+    }
+    const _: () = assert!(std::mem::size_of::<UfsIoctlQuery>() == 40);
 }
 
 // ---------------------------------------------------------------- CRC-32 (IEEE, as GPT uses)
@@ -310,6 +393,10 @@ impl Disk {
         if is_blk {
             // drop the cached copy so the check below reads the device
             unsafe { ioctl(f.as_raw_fd(), BLKFLSBUF, 0usize) };
+            // on Android BLKFLSBUF needs CAP_SYS_ADMIN, which the vendor service does not have; dropping the
+            // (clean, just synced) pages through fadvise needs nothing
+            #[cfg(target_os = "android")]
+            unsafe { android::posix_fadvise(f.as_raw_fd(), 0, 0, android::POSIX_FADV_DONTNEED) };
         }
         drop(f);
         let size = if is_blk { 0 } else { self.bhdr_lba + 1 };
@@ -369,6 +456,7 @@ fn load_disks(images: Option<&Path>, bs_opt: u64) -> Vec<Disk> {
                 }
             }
         }
+        #[cfg(not(target_os = "android"))]
         None => {
             let mut names: Vec<_> = fs::read_dir("/sys/block").unwrap_or_else(|e| die(format!("/sys/block: {e}")))
                 .filter_map(|e| e.ok())
@@ -380,7 +468,35 @@ fn load_disks(images: Option<&Path>, bs_opt: u64) -> Vec<Disk> {
                 let rd = |f: &str| fs::read_to_string(format!("/sys/block/{n}/{f}")).ok()
                     .and_then(|s| s.trim().parse::<u64>().ok());
                 let (Some(bs), Some(sectors)) = (rd("queue/logical_block_size"), rd("size")) else { continue };
-                match Disk::load(&n, Path::new(&format!("/dev/{n}")), bs, sectors * 512 / bs) {
+                match Disk::load(&n, Path::new(&format!("{DEV_DIR}/{n}")), bs, sectors * 512 / bs) {
+                    Ok(d) => v.push(d),
+                    Err(e) if e.ends_with("no GPT") => continue,
+                    Err(e) => die(e),
+                }
+            }
+        }
+        // Android: the whole disks in /dev/block, sized by ioctl (the vendor service does not read sysfs)
+        #[cfg(target_os = "android")]
+        None => {
+            let mut names: Vec<_> = fs::read_dir(DEV_DIR).unwrap_or_else(|e| die(format!("{DEV_DIR}: {e}")))
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| n.len() == 3 && n.starts_with("sd"))
+                .collect();
+            names.sort();
+            for n in names {
+                let p = PathBuf::from(format!("{DEV_DIR}/{n}"));
+                let f = File::open(&p).unwrap_or_else(|e| die(format!("{}: {e}", p.display())));
+                let (mut ssz, mut bytes): (c_int, u64) = (0, 0);
+                if unsafe { ioctl(f.as_raw_fd(), android::BLKSSZGET, &mut ssz as *mut c_int) } != 0
+                    || unsafe { ioctl(f.as_raw_fd(), android::BLKGETSIZE64, &mut bytes as *mut u64) } != 0
+                    || ssz <= 0
+                {
+                    die(format!("{}: size: {}", p.display(), io::Error::last_os_error()));
+                }
+                drop(f);
+                let bs = ssz as u64;
+                match Disk::load(&n, &p, bs, bytes / bs) {
                     Ok(d) => v.push(d),
                     Err(e) if e.ends_with("no GPT") => continue,
                     Err(e) => die(e),
@@ -412,6 +528,16 @@ fn find_pairs(disks: &[Disk]) -> Vec<Pair> {
     pairs
 }
 
+#[cfg(target_os = "android")]
+fn running_slot() -> Option<char> {
+    match android::get_prop("ro.boot.slot_suffix").as_str() {
+        "_a" => Some('a'),
+        "_b" => Some('b'),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 fn running_slot() -> Option<char> {
     let cmd = fs::read_to_string("/proc/cmdline").ok()?;
     for w in cmd.split_whitespace() {
@@ -520,6 +646,7 @@ impl Ctx {
 
 // ---------------------------------------------------------------- UFS boot LUN (bBootLunEn)
 
+#[cfg(not(target_os = "android"))]
 #[repr(C)]
 #[derive(Default)]
 struct UpiuReq {
@@ -536,6 +663,7 @@ struct UpiuReq {
     reserved: [u32; 2],
 }
 
+#[cfg(not(target_os = "android"))]
 #[repr(C)]
 #[derive(Default)]
 struct BsgRequest {
@@ -543,6 +671,7 @@ struct BsgRequest {
     upiu: UpiuReq,
 }
 
+#[cfg(not(target_os = "android"))]
 #[repr(C)]
 #[derive(Default)]
 struct BsgReply {
@@ -551,6 +680,7 @@ struct BsgReply {
     upiu: UpiuReq,
 }
 
+#[cfg(not(target_os = "android"))]
 #[repr(C)]
 #[derive(Default)]
 struct SgIoV4 {
@@ -589,12 +719,16 @@ struct SgIoV4 {
     padding: u32,
 }
 
+#[cfg(not(target_os = "android"))]
 const _: () = assert!(std::mem::size_of::<BsgRequest>() == 36);
+#[cfg(not(target_os = "android"))]
 const _: () = assert!(std::mem::size_of::<BsgReply>() == 40);
+#[cfg(not(target_os = "android"))]
 const _: () = assert!(std::mem::size_of::<SgIoV4>() == 160);
 
 // The UFS query device. /dev/bsg/ufs-bsg0 is missing on this phone although the kernel has it, so a private
 // node is made from sysfs's device number when needed.
+#[cfg(not(target_os = "android"))]
 fn open_ufs_bsg() -> Result<File, String> {
     let dev = Path::new("/dev/bsg/ufs-bsg0");
     if dev.exists() {
@@ -618,6 +752,7 @@ fn open_ufs_bsg() -> Result<File, String> {
 }
 
 // Query request: read (func 0x01, opcode 3) or write (func 0x81, opcode 4) attribute 0, bBootLunEn
+#[cfg(not(target_os = "android"))]
 fn boot_lun_query(write: Option<u32>) -> Result<u32, String> {
     let f = open_ufs_bsg()?;
     let (func, opcode) = if write.is_some() { (0x81u32, 4u8) } else { (0x01u32, 3u8) };
@@ -648,6 +783,7 @@ fn boot_lun_query(write: Option<u32>) -> Result<u32, String> {
     Ok(u32::from_be(rsp.upiu.value))
 }
 
+#[cfg(not(target_os = "android"))]
 fn sysfs_boot_lun() -> Option<u32> {
     for p in fs::read_dir("/sys/bus/platform/devices").ok()?.filter_map(|e| e.ok()) {
         let f = p.path().join("attributes/boot_lun_enabled");
@@ -656,6 +792,40 @@ fn sysfs_boot_lun() -> Option<u32> {
         }
     }
     None
+}
+
+// Android: the downstream kernel has no UFS BSG node. Qualcomm's boot control HAL sets the LUN on this phone
+// with its UFS query ioctl (UFS_IOCTL_QUERY on a SCSI device of the UFS host; the attribute is the device's,
+// whichever LUN is used); a whole disk passes it on to the host (sd_ioctl, then scsi_ioctl). Read: opcode 3,
+// the value comes back after the header; write: opcode 4, the value after the header (1 or 2 only).
+#[cfg(target_os = "android")]
+fn boot_lun_query(write: Option<u32>) -> Result<u32, String> {
+    let dev = PathBuf::from(format!("{DEV_DIR}/sda"));
+    let f = OpenOptions::new().read(true).write(true).open(&dev).map_err(|e| format!("{}: {e}", dev.display()))?;
+    let mut q = android::UfsIoctlQuery {
+        opcode: if write.is_some() { 4 } else { 3 },
+        idn: 0, // bBootLunEn
+        pad: 0,
+        buf_size: 32,
+        buffer: [0; 32],
+    };
+    if let Some(v) = write {
+        q.buffer[0..4].copy_from_slice(&v.to_le_bytes());
+    }
+    if unsafe { ioctl(f.as_raw_fd(), android::UFS_IOCTL_QUERY, &mut q as *mut android::UfsIoctlQuery) } != 0 {
+        return Err(format!("UFS query ioctl: {}", io::Error::last_os_error()));
+    }
+    match write {
+        Some(v) => Ok(v),
+        None if q.buf_size == 4 => Ok(u32::from_le_bytes(q.buffer[0..4].try_into().unwrap())),
+        None => Err(format!("UFS query returned {} bytes", q.buf_size)),
+    }
+}
+
+// status and the state show the LUN; on Android it is read with the query (sysfs is not read there)
+#[cfg(target_os = "android")]
+fn sysfs_boot_lun() -> Option<u32> {
+    boot_lun_query(None).ok()
 }
 
 // ---------------------------------------------------------------- commands
@@ -702,6 +872,10 @@ fn status(c: &Ctx) {
 //   running, active, slot_a, slot_b (bootable|unbootable, successful, active), lun, other,
 //   can_switch (yes|no), reason (why not); a failed switch adds error
 fn write_state(c: &Ctx) {
+    // MyeOS Android's tile does not read a state file (it is told the result through a property)
+    if cfg!(target_os = "android") && !c.images {
+        return;
+    }
     let flags = |s: char| {
         let v = c.boot_ab(s);
         let mut f = vec![if v & UNBOOTABLE != 0 { "unbootable" } else { "bootable" }];
@@ -732,7 +906,10 @@ fn write_state(c: &Ctx) {
 
 // What the switch tile starts (through myeos-switch-slot@.service): the other slot, then a restart
 fn switch(c: &mut Ctx, t: char) {
-    let _ = ERROR_TO_STATE.set(c.state_path.clone());
+    // (Android reports a failure through vendor.myeos.slot.result instead)
+    if !cfg!(target_os = "android") || c.images {
+        let _ = ERROR_TO_STATE.set(c.state_path.clone());
+    }
     write_state(c);
     if t == c.current {
         die(format!("slot {t} is the one running"));
@@ -746,11 +923,22 @@ fn switch(c: &mut Ctx, t: char) {
         println!("would restart now");
         return;
     }
-    println!("restarting");
-    match std::process::Command::new("systemctl").arg("reboot").status() {
-        Ok(s) if s.success() => {}
-        Ok(s) => die(format!("systemctl reboot: {s}; slot {t} is active and starts at the next restart")),
-        Err(e) => die(format!("systemctl reboot: {e}; slot {t} is active and starts at the next restart")),
+    // MyeOS Android: the tile restarts the phone once it reads "ok" (a vendor service cannot ask for a
+    // restart, and the system side then shuts down cleanly)
+    #[cfg(target_os = "android")]
+    {
+        println!("slot {t} is active; the tile restarts the phone");
+        android::set_prop(android::RESULT, &format!("ok {}", android::REPORT.get().map(String::as_str).unwrap_or("")));
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        println!("restarting");
+        match std::process::Command::new("systemctl").arg("reboot").status() {
+            Ok(s) if s.success() => {}
+            Ok(s) => die(format!("systemctl reboot: {s}; slot {t} is active and starts at the next restart")),
+            Err(e) => die(format!("systemctl reboot: {e}; slot {t} is active and starts at the next restart")),
+        }
     }
 }
 
@@ -1064,7 +1252,7 @@ fn main() {
     let images = opt("--images").map(PathBuf::from);
     let bs: u64 = opt("--block-size").map(|s| s.parse().unwrap_or_else(|_| die("bad --block-size"))).unwrap_or(4096);
     let current_opt = opt("--current");
-    let config = opt("--config").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/etc/myeos/slot.conf"));
+    let config = opt("--config").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(CONFIG));
     let (split_disk, split_ud, split_at, split_uuid) = (opt("--disk"), opt("--userdata"), opt("--at"), opt("--root-uuid"));
     let mut flag = |name: &str| -> bool {
         match args.iter().position(|a| a == name) {
@@ -1100,9 +1288,26 @@ fn main() {
         return;
     }
 
-    // one writer at a time
+    // MyeOS Android: started by init for the switch tile, which waits for vendor.myeos.slot.result with its
+    // nonce; from here on a failure is reported there too
+    #[cfg(target_os = "android")]
+    if cmd == "switch" && images.is_none() {
+        let req = android::get_prop(android::REQUEST);
+        let nonce: String = req.split_whitespace().nth(1).unwrap_or("").chars()
+            .filter(|c| c.is_ascii_alphanumeric()).take(24).collect();
+        let _ = android::REPORT.set(nonce);
+        if slot_arg.map(String::from) != req.split_whitespace().next().map(String::from) {
+            die(format!("the request is {req:?}, not for slot {}", slot_arg.unwrap_or('?')));
+        }
+    }
+
+    // one writer at a time (on Android the lock is taken on the first disk: no file is written there)
     let lock_path = if images.is_some() { images.as_ref().unwrap().join(".lock") } else { PathBuf::from("/run/myeos-slot.lock") };
-    let lock = File::create(&lock_path).unwrap_or_else(|e| die(format!("{}: {e}", lock_path.display())));
+    let lock = if cfg!(target_os = "android") && images.is_none() {
+        File::open(format!("{DEV_DIR}/sda")).unwrap_or_else(|e| die(format!("{DEV_DIR}/sda: {e}")))
+    } else {
+        File::create(&lock_path).unwrap_or_else(|e| die(format!("{}: {e}", lock_path.display())))
+    };
     unsafe { flock(lock.as_raw_fd(), LOCK_EX) };
 
     let disks = load_disks(images.as_deref(), bs);

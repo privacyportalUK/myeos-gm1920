@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LineageOS 24's default tiles (frameworks/base SystemUI config.xml), then MyeOS's two -->
+    <string name="quick_settings_tiles_default" translatable="false">
+        internet,bt,dnd,cast,flashlight,airplane,rotation,wallet,alarm,controls,screenrecord,battery,custom(org.myeos.android/.SwitchTileService),custom(org.myeos.android/.GhostTileService)
+    </string>
+</resources>

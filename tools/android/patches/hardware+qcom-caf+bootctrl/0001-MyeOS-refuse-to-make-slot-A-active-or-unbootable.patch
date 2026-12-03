@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MyeOS <privacyportal@mail.com>
+Date: Thu, 3 Dec 2026 12:00:41 +0100
+Subject: [PATCH] MyeOS: refuse to make slot A active or unbootable
+
+On the OnePlus 7 Pro 5G running MyeOS Android on slot B, slot A holds MyeOS
+Linux, and MyeOS's own tool switches slots (it keeps the pairs that must
+stay on slot B, which this HAL would move). fastbootd's set_active and
+bootctl stop here; marking slot B successful at each start is unchanged.
+
+Change-Id: I555a1eb0e1109581dfce06c27ef067019bc0b086
+---
+ 1.1/libboot_control_qti/libboot_control_qti.cpp | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/1.1/libboot_control_qti/libboot_control_qti.cpp b/1.1/libboot_control_qti/libboot_control_qti.cpp
+index 7aa8619..47dd35e 100644
+--- a/1.1/libboot_control_qti/libboot_control_qti.cpp
++++ b/1.1/libboot_control_qti/libboot_control_qti.cpp
+@@ -593,6 +593,12 @@ int mark_boot_successful(){
+ 
+ int set_active_boot_slot(unsigned slot)
+ {
++	/* MyeOS: slot A holds MyeOS Linux on this phone; MyeOS's own tool switches slots, keeping the pairs
++	 * that must stay on slot B (fastbootd's set_active and bootctl stop here) */
++	if (slot == 0) {
++		ALOGE("MyeOS: refusing to make slot A active from Android");
++		return -EPERM;
++	}
+ 	unsigned original_slot = get_current_slot();
+ 	if (mGvmqPlatform) {
+ 		std::string err;
+@@ -722,6 +728,11 @@ int set_active_boot_slot(unsigned slot)
+ int set_slot_as_unbootable(unsigned slot)
+ {
+ 	int retval = 0;
++	/* MyeOS: slot A holds MyeOS Linux on this phone */
++	if (slot == 0) {
++		ALOGE("MyeOS: refusing to mark slot A unbootable from Android");
++		return -EPERM;
++	}
+ 	if (boot_control_check_slot_sanity(slot) != 0) {
+ 		ALOGE("%s: Argument check failed", __func__);
+ 		retval = -1;

@@ -1,0 +1,5 @@
+// Every guest is ephemeral (ghost mode): removed when it is left and at every start, its keys never stored
+runtime_resource_overlay {
+    name: "MyeosFrameworksOverlay",
+    product_specific: true,
+}

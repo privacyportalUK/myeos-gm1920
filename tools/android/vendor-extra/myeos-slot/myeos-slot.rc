@@ -1,0 +1,14 @@
+# MyeOS Android: restart into MyeOS Linux (slot A).
+# The MyeOS app's switch tile sets sys.myeos.slot.request to "a NONCE"; myeos-slot makes slot A active the way
+# MyeOS's own tile does (keeping the pairs slot.conf keeps on slot B, which Android's boot control would move),
+# sets the boot LUN, and answers "ok NONCE" or "error NONCE: ..." in vendor.myeos.slot.result. The tile then
+# restarts the phone.
+
+service vendor.myeos-slot-switch /vendor/bin/myeos-slot switch a
+    user root
+    group root
+    disabled
+    oneshot
+
+on property:sys.myeos.slot.request=*
+    start vendor.myeos-slot-switch

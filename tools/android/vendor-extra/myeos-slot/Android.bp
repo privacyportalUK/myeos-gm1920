@@ -1,0 +1,29 @@
+// myeos-slot for MyeOS Android's vendor partition: the same source as MyeOS Linux's
+// (pmaports/main/myeos-slot/main.rs, linked here; build.sh needs the real file, which scp -r copies).
+// Started by init for the switch tile (myeos-slot.rc); see the Android notes at the top of main.rs.
+
+rust_binary {
+    name: "myeos-slot",
+    crate_name: "myeos_slot",
+    srcs: ["main.rs"],
+    edition: "2021",
+    vendor: true,
+    prefer_rlib: true,
+    lints: "none",
+    clippy_lints: "none",
+}
+
+prebuilt_etc {
+    name: "myeos-slot.conf",
+    src: "slot.conf",
+    filename: "slot.conf",
+    sub_dir: "myeos",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "myeos-slot.rc",
+    src: "myeos-slot.rc",
+    sub_dir: "init",
+    vendor: true,
+}

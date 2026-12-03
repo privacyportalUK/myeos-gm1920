@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MyeOS <privacyportal@mail.com>
+Date: Thu, 3 Dec 2026 12:00:41 +0100
+Subject: [PATCH] MyeOS: never write slot A or make it active
+
+On the OnePlus 7 Pro 5G running MyeOS Android on slot B, slot A holds MyeOS
+Linux. Refuse every slot-A partition device, MarkSlotUnbootable and
+SetActiveBootSlot for slot A, and preparing slot A's dynamic partitions, so
+that an OTA, a sideload in recovery or a slot change through update_engine
+stops before anything is written. Updates for slot B are written from MyeOS.
+
+Change-Id: I184714c2eb11e39a9f88807113855fb527d333ab
+---
+ aosp/boot_control_android.cc              | 23 +++++++++++++++++++++++
+ aosp/dynamic_partition_control_android.cc |  5 +++++
+ 2 files changed, 28 insertions(+)
+
+diff --git a/aosp/boot_control_android.cc b/aosp/boot_control_android.cc
+index 343be9f..defc35b 100644
+--- a/aosp/boot_control_android.cc
++++ b/aosp/boot_control_android.cc
+@@ -33,6 +33,17 @@ using Slot = chromeos_update_engine::BootControlInterface::Slot;
+ 
+ namespace {
+ 
++// MyeOS: on this phone (OnePlus 7 Pro 5G, MyeOS Android on slot B) slot A holds MyeOS Linux. Android never
++// writes slot A or makes it active: an OTA, a sideload in recovery or a slot change through update_engine
++// stops here. Updates for slot B are written from MyeOS, and MyeOS's own tool switches slots.
++bool MyeosRefusesSlot(Slot slot, const char* what) {
++  if (slot != 0) {
++    return false;
++  }
++  LOG(ERROR) << "MyeOS: refusing " << what << " for slot A, which holds MyeOS Linux";
++  return true;
++}
++
+ }  // namespace
+ 
+ namespace chromeos_update_engine {
+@@ -82,6 +93,9 @@ bool BootControlAndroid::GetPartitionDevice(const std::string& partition_name,
+                                             bool not_in_payload,
+                                             std::string* device,
+                                             bool* is_dynamic) const {
++  if (MyeosRefusesSlot(slot, "a partition device")) {
++    return false;
++  }
+   return dynamic_control_->GetPartitionDevice(partition_name,
+                                               slot,
+                                               GetCurrentSlot(),
+@@ -108,6 +122,9 @@ bool BootControlAndroid::IsSlotBootable(Slot slot) const {
+ }
+ 
+ bool BootControlAndroid::MarkSlotUnbootable(Slot slot) {
++  if (MyeosRefusesSlot(slot, "MarkSlotUnbootable")) {
++    return false;
++  }
+   const auto ret = module_->MarkSlotUnbootable(slot);
+   if (!ret.IsOk()) {
+     LOG(ERROR) << "Unable to call MarkSlotUnbootable for slot "
+@@ -118,6 +135,9 @@ bool BootControlAndroid::MarkSlotUnbootable(Slot slot) {
+ }
+ 
+ bool BootControlAndroid::SetActiveBootSlot(Slot slot) {
++  if (MyeosRefusesSlot(slot, "SetActiveBootSlot")) {
++    return false;
++  }
+   const auto result = module_->SetActiveBootSlot(slot);
+   if (!result.IsOk()) {
+     LOG(ERROR) << "Unable to call SetActiveBootSlot for slot " << SlotName(slot)
+@@ -174,6 +194,9 @@ std::optional<PartitionDevice> BootControlAndroid::GetPartitionDevice(
+     uint32_t slot,
+     uint32_t current_slot,
+     bool not_in_payload) const {
++  if (MyeosRefusesSlot(slot, "a partition device")) {
++    return std::nullopt;
++  }
+   return dynamic_control_->GetPartitionDevice(
+       partition_name, slot, current_slot, not_in_payload);
+ }
+diff --git a/aosp/dynamic_partition_control_android.cc b/aosp/dynamic_partition_control_android.cc
+index 9453668..a2e0c1a 100644
+--- a/aosp/dynamic_partition_control_android.cc
++++ b/aosp/dynamic_partition_control_android.cc
+@@ -497,6 +497,11 @@ bool DynamicPartitionControlAndroid::PreparePartitionsForUpdate(
+     bool update,
+     uint64_t* required_size,
+     ErrorCode* error) {
++  // MyeOS: slot A holds MyeOS Linux on this phone (see boot_control_android.cc)
++  if (target_slot == 0) {
++    LOG(ERROR) << "MyeOS: refusing to prepare slot A's partitions, which hold MyeOS Linux";
++    return false;
++  }
+   source_slot_ = source_slot;
+   target_slot_ = target_slot;
+   if (required_size != nullptr) {

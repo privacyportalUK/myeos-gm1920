@@ -1,0 +1,2 @@
+# The MyeOS app (org.myeos.android, platform-signed) asks for the switch to MyeOS Linux
+set_prop(platform_app, myeos_slot_request_prop)

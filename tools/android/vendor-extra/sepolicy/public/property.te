@@ -1,0 +1,3 @@
+# sys.myeos.slot.request: the MyeOS app's switch tile asks for slot A ("a NONCE"); init starts myeos-slot on it,
+# which reads it (a system property, because an app may not set vendor ones)
+system_public_prop(myeos_slot_request_prop)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MyeOS ghost mode: a guest is always ephemeral, and it cannot be switched to keep its data -->
+    <bool name="config_guestUserEphemeral">true</bool>
+    <bool name="config_guestUserAllowEphemeralStateChange">false</bool>
+</resources>

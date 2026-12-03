@@ -46,8 +46,9 @@ What follows from that:
    not by partition name. The MyeOS image was backed up first; the
    64-partition stock backup does not include userdata.
 2. **LineageOS's updater writes the other slot**, which here is MyeOS. It
-   comes out of the build. Android updates are written to slot B's partitions
-   only, by our own updater.
+   comes out of the build, and `update_engine` and the boot HAL refuse slot A
+   (below, "Keeping Android off slot A"). Android updates are written to slot
+   B's partitions only, by our own updater, from MyeOS.
 3. **The modem's settings (modemst, fsg, persist) are shared.** The two slots
    already run different builds of the same modem firmware (MPSS
    1.5.3.c1-00017; slot A build .251110, slot B the newer .299167), as on any
@@ -56,9 +57,10 @@ What follows from that:
 4. **Switching slots.** `qbootctl` cannot be used. Its "mark unbootable"
    commits a disk it has not loaded yet (the `gpt_disk_commit: Invalid args`
    seen here), and its fixed list misses half of this phone's A/B pairs. The
-   MyeOS side has its own tool, `myeos-slot` (below). On the Android side, the
-   boot control HAL does it (it is what OTAs use). A system app with the right
-   permission calls it and restarts.
+   MyeOS side has its own tool, `myeos-slot` (below). Android's boot control
+   HAL would move the eight pairs that must stay on slot B, so the Android side
+   runs the same `myeos-slot`, built for its vendor partition (below, "The
+   switch tile").
 5. **Slot B is marked unbootable** (2 December 2026) until it has MyeOS
    Android on it. Before that it was a working fallback: had slot A run out of
    tries, the bootloader would have started whatever was on B, with MyeOS's
@@ -183,10 +185,59 @@ which runs `myeos-slot switch b`.
     authentication. Asked about an SSH shell as the same user, starting
     `@b` needs authentication.
 - **Not checked yet.** A real switch (needs MyeOS Android on slot B).
-- **The Android side** comes with the Android build: a tile there that
-  runs this same `myeos-slot` (built for Android). Android's own boot
-  control would move the eight pairs `slot.conf` keeps on slot B. The
-  choice of ghost or persistent mode at the restart is to come too.
+- **The choice of ghost or persistent mode** at the restart into Android is
+  to come.
+
+### On the Android side
+
+The **MyeOS** tile in Android's quick settings ("Restart into Linux") asks
+first ("Restart into MyeOS? Open apps close and the phone restarts into MyeOS
+Linux. Anything unsaved is lost."), then has `myeos-slot` make slot A active
+and restarts the phone. It is in `tools/android/vendor-extra`, which
+`build.sh` copies to `vendor/extra` (LineageOS inherits
+`vendor/extra/product.mk`):
+
+- **`myeos-slot` for the vendor partition** (`myeos-slot/Android.bp`, a
+  `rust_binary`). It is the same `main.rs` (a link to
+  `pmaports/main/myeos-slot`, 1.3.0); what differs is behind
+  `cfg(target_os = "android")`:
+  - disks are `/dev/block/sd?`, sized by ioctl (it does not read sysfs);
+  - the config is `/vendor/etc/myeos/slot.conf`;
+  - the running slot comes from `ro.boot.slot_suffix`;
+  - the lock is taken on `sda`, and there is no state file;
+  - the page cache is dropped with `fadvise` (`BLKFLSBUF` needs
+    `CAP_SYS_ADMIN`);
+  - the boot LUN goes through the downstream kernel's UFS query ioctl
+    (`UFS_IOCTL_QUERY` on `sda`), as Qualcomm's boot HAL does it on this
+    phone (`USE_BSG_FRAMEWORK` is off for sm8150; kernel 4.14 has no UFS BSG
+    node). The kernel accepts only 1 or 2 for `bBootLunEn`.
+  The Linux tests (`slot-tests.sh`) pass unchanged with 1.3.0, and both
+  builds type-check with the tree's Rust 1.93.1.
+- **How the tile reaches it.** A vendor service may write the disks, an app
+  may not; and an app may not set vendor properties, only read them. So the
+  tile (the platform-signed MyeOS app, `platform_app`) sets the system
+  property `sys.myeos.slot.request` to `a NONCE` (a random number), and init
+  (`myeos-slot.rc`, on any value) starts `myeos-slot switch a` as
+  `vendor.myeos-slot-switch`. It reads the request, switches, and answers
+  `ok NONCE` or `error NONCE: …` in the vendor property
+  `vendor.myeos.slot.result`. The nonce tells the tile the answer is to its
+  own request, since it cannot clear an old one. Only after `ok` does the
+  tile restart the phone, so Android shuts down cleanly; otherwise it shows
+  the error.
+- **SELinux** (`sepolicy/`, through `BoardConfigExtra.mk`, which a MyeOS
+  patch to the device tree includes):
+  - `vendor_myeos_slot`, the service's domain: read and write on the six
+    whole disks, `slot.conf`, reading the request and setting the answer. No
+    `sys_rawio`: only a few platform domains may have it on a user build, and
+    the UFS query on a whole disk needs none;
+  - `sdd` and `sdf` get a label of their own, because unlabelled disks are
+    `block_device`, which nothing but the kernel, init and recovery may open;
+  - the request is a `system_public_prop` (system_ext), which the app may
+    set; the answer a `vendor_restricted_prop`, which the app may read (as
+    LineageOS's own policy lets a system app read a vendor property).
+  The first module build stopped at the platform's `neverallow` check on
+  exactly these two points (an app setting a vendor property, and
+  `sys_rawio`), which is how they were found.
 
 ## The userdata split
 
@@ -287,11 +338,47 @@ to fit.
 
 Android already has the mechanism: an ephemeral user. It is removed when
 another user is switched to and at every boot, and its encryption keys
-(file-based encryption, one set per user) are destroyed with it. What it
-stored cannot be read back, even with the disk in hand. Persistent mode is
-the owner; ghost mode is an ephemeral user, entered from the lock screen or a
-tile. Switching to MyeOS is a restart, so leaving for Linux wipes it too. To
-be decided: whether the ghost user's storage should also live only in RAM.
+(file-based encryption, one set per user) are never stored, so they are gone
+with it. What it stored cannot be read back, even with the disk in hand.
+Persistent mode is the owner; ghost mode is an ephemeral guest. Switching to
+MyeOS is a restart, so leaving for Linux wipes it too.
+
+- **The Ghost tile** (the MyeOS app): in the owner's user it asks ("Start
+  ghost mode? Android switches to a blank user. What it stores is wiped when
+  you leave ghost mode, restart or switch off, and cannot be read back
+  afterwards."), then creates an ephemeral guest named Ghost
+  (`NewUserRequest`, `setEphemeral`) and switches to it. In the ghost it says
+  "On: tap to leave", and leaving switches back to the owner, which removes
+  the ghost. If a guest that keeps its data already exists, it says so and
+  does nothing.
+- **Every guest is a ghost.** A framework overlay sets
+  `config_guestUserEphemeral` and turns off
+  `config_guestUserAllowEphemeralStateChange`, so the lock screen's and the
+  user switcher's own guest is ephemeral too and cannot be made to keep its
+  data.
+- **Both tiles are in quick settings by default** (a SystemUI overlay
+  appends them to LineageOS 24's default list), also for each new ghost, so
+  the way out is there.
+- To be decided: whether the ghost user's storage should also live only in
+  RAM, and starting Android straight into a ghost from MyeOS's tile.
+
+## Keeping Android off slot A
+
+Slot A is MyeOS Linux. Three things in Android would write it or make it
+active, and all three are dealt with in the build:
+
+| | Would | Now |
+|---|---|---|
+| LineageOS's Updater | install an OTA to the other slot | not in the build (the MyeOS app overrides it) |
+| `update_engine` (also `update_engine_sideload` in recovery) | write slot A's partitions, then make it active | refuses slot A's partition devices, `MarkSlotUnbootable` and `SetActiveBootSlot` for slot A, and preparing slot A's dynamic partitions, before anything is written (patch) |
+| Qualcomm's boot HAL | make slot A active for fastbootd's `set_active` or `bootctl`, moving the eight pairs | refuses `set_active` and `unbootable` for slot A (patch); marking slot B successful at each start, which `update_verifier` does, is unchanged |
+
+The patches are in `tools/android/patches/<project path, with + for />`;
+`build.sh` applies them with `git am` (a project with a MyeOS commit among
+its last 30 counts as patched). Android's own start-up marking sets the
+"successful" bit on slot B's entries for `boot`, `system`, `vendor`, `odm`,
+`modem`, `bluetooth` and the swap list, as on any build for this phone; it
+does not touch slot A.
 
 ## Build server
 
@@ -302,12 +389,14 @@ build, and much less after that with ccache. It also builds the owner's
 GrapheneOS, so the two builds should not run at the same time.
 
 ```
-scp -r tools/android root@SERVER:/root/myeos-android-tools
+ssh root@SERVER rm -rf /root/myeos-android-tools          # scp -r into an existing directory nests it
+scp -r tools/android root@SERVER:/root/myeos-android-tools  # follows the links to myeos-slot's source
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh setup   # packages, user myeos, ccache 120 GB
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh init    # lineage-24.0, shallow, local manifest
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh sync    # background unit myeos-lineage-sync
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh swap    # zram + swap file, until a restart
-ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh build   # waits for the sync, then build.sh
+ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh build   # waits for the sync, then build.sh: m bacon
+ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh build MyeOS myeos-slot ...   # only these modules
 ssh root@SERVER /root/myeos-android-tools/build-server-setup.sh status
 ```
 
@@ -377,8 +466,12 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    (2 December 2026). A restart afterwards started slot A as before.
 4. ~~Back up the MyeOS image, split userdata in half~~ (3 December 2026,
    from the rescue shell). MyeOS runs from `myeos`; `userdata` is empty.
-5. MyeOS Android changes: no cross-slot updater, a slot-B updater, the
-   switch tile on the Android side (with `myeos-slot`), ghost mode.
+5. ~~MyeOS Android changes~~ (3 December 2026; built as modules, not yet on
+   the phone): no cross-slot updater, with `update_engine` and the boot HAL
+   refusing slot A; the switch tile on the Android side (with `myeos-slot`
+   1.3.0); ghost mode. Still to come: the slot-B updater, run from MyeOS (it
+   is the installer's job too), and starting straight into a ghost from
+   MyeOS's tile. None of it can be tried before slot B has Android on it.
 6. The owner's decision on Android writing the shared modem partitions
    (above). Then flash slot B, mark it bootable and boot it. The switch tile
    on the MyeOS side is done (2 December 2026).

@@ -1,0 +1,2 @@
+# myeos-slot's answer to the switch tile ("ok NONCE" or "error NONCE: ...")
+vendor.myeos.slot.result    u:object_r:vendor_myeos_slot_prop:s0 exact string

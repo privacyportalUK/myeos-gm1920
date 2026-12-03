@@ -1,0 +1,16 @@
+// MyeOS Android's app: the "MyeOS" and "Ghost" quick settings tiles. It takes the place of LineageOS's
+// Updater, which would write the other slot, MyeOS Linux (updates for slot B are written from MyeOS).
+
+android_app {
+    name: "MyeOS",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+    overrides: ["Updater"],
+    optimize: {
+        enabled: false,
+    },
+}

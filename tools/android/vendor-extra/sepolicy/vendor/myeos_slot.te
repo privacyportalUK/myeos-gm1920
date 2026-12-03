@@ -1,0 +1,27 @@
+# myeos-slot, started by init (vendor/etc/init/myeos-slot.rc) to make slot A (MyeOS Linux) active
+type vendor_myeos_slot, domain;
+type vendor_myeos_slot_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(vendor_myeos_slot)
+
+type vendor_myeos_disk_block_device, dev_type;
+
+# Every LUN's whole disk: it reads each GPT (both copies) and writes the ones it changes; the lock is taken
+# on sda, and the UFS query ioctl (bBootLunEn) goes through sda as well
+allow vendor_myeos_slot block_device:dir r_dir_perms;
+allow vendor_myeos_slot {
+    vendor_gpt_block_device
+    vendor_xbl_block_device
+    boot_block_device
+    vendor_myeos_disk_block_device
+}:blk_file rw_file_perms;
+# (no sys_rawio, which only a few platform domains may have: the UFS query on a whole disk needs none)
+# BLKFLSBUF needs CAP_SYS_ADMIN; the page cache is dropped with fadvise instead
+dontaudit vendor_myeos_slot self:capability sys_admin;
+
+# /vendor/etc/myeos/slot.conf
+allow vendor_myeos_slot vendor_configs_file:dir r_dir_perms;
+allow vendor_myeos_slot vendor_configs_file:file r_file_perms;
+
+# reads the request and answers in the result (ro.boot.slot_suffix is readable by every domain)
+get_prop(vendor_myeos_slot, myeos_slot_request_prop)
+set_prop(vendor_myeos_slot, vendor_myeos_slot_prop)

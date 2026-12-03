@@ -1,0 +1,5 @@
+// The MyeOS and Ghost tiles in quick settings by default (also for each new ghost user)
+runtime_resource_overlay {
+    name: "MyeosSystemUIOverlay",
+    product_specific: true,
+}

@@ -6,7 +6,8 @@
 #   build-server-setup.sh init     repo init (shallow) and the local manifest
 #   build-server-setup.sh sync     repo sync in the background (systemd unit myeos-lineage-sync)
 #   build-server-setup.sh swap     more swap (zram 16 GB + a 32 GB file) until the next restart: run before building
-#   build-server-setup.sh build    after the sync, the first build (build.sh; systemd unit myeos-lineage-build)
+#   build-server-setup.sh build [MODULE...]  after the sync, build.sh (systemd unit myeos-lineage-build): m bacon,
+#                                  or only the modules named (a quicker check of MyeOS's own parts)
 #   build-server-setup.sh status   what the sync and the build are doing, and the disk
 #
 # Everything goes in the build user's home; nothing else on the server is touched. Each step can be run again.
@@ -109,7 +110,7 @@ build() {
     as_user rm -rf "$BUILD_HOME/myeos-android-tools"
     cp -r "$HERE" "$BUILD_HOME/myeos-android-tools"; chown -R "$BUILD_USER:$BUILD_USER" "$BUILD_HOME/myeos-android-tools"
     systemd-run --unit="$BUILD_UNIT" --uid="$BUILD_USER" --gid="$BUILD_USER" -p WorkingDirectory="$TOP" \
-        -p Nice=5 --setenv=HOME="$BUILD_HOME" --setenv=JOBS="$JOBS" \
+        -p Nice=5 --setenv=HOME="$BUILD_HOME" --setenv=JOBS="$JOBS" --setenv=MODULES="$*" \
         --setenv=USE_CCACHE=1 --setenv=CCACHE_EXEC=/usr/bin/ccache --setenv=CCACHE_DIR="$BUILD_HOME/.ccache" \
         /bin/bash -c "while systemctl is-active -q $UNIT; do sleep 60; done
             if ! grep -q SYNC-DONE $BUILD_HOME/sync.log; then
@@ -130,6 +131,7 @@ status() {
 }
 
 case "${1:-}" in
-    setup|init|sync|swap|build|status) "$1" ;;
-    *) sed -n '2,12p' "$0"; exit 1 ;;
+    setup|init|sync|swap|status) "$1" ;;
+    build) shift; build "$@" ;;
+    *) sed -n '2,13p' "$0"; exit 1 ;;
 esac

@@ -1,0 +1,2 @@
+# The MyeOS app (org.myeos.android, platform-signed) reads myeos-slot's answer
+get_prop(platform_app, vendor_myeos_slot_prop)

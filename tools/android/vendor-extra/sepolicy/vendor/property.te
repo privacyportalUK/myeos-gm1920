@@ -1,0 +1,2 @@
+# vendor.myeos.slot.result: written by myeos-slot, read by the MyeOS app's switch tile
+vendor_restricted_prop(vendor_myeos_slot_prop)

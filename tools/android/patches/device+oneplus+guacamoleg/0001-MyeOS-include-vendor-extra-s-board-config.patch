@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MyeOS <privacyportal@mail.com>
+Date: Thu, 3 Dec 2026 12:00:41 +0100
+Subject: [PATCH] MyeOS: include vendor/extra's board config
+
+LineageOS includes vendor/extra/product.mk; this adds the board side, for
+MyeOS Android's vendor SELinux policy.
+
+Change-Id: Id7682b4efda7bdf9acb8a2fbb39cdbf2ac8c6ef7
+---
+ BoardConfig.mk | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 329ca3a..0adbc1c 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -44,3 +44,6 @@ TARGET_RECOVERY_FSTAB := $(GUACAMOLE_PATH)/init/fstab.qcom
+ 
+ # Include the proprietary files BoardConfig: the 5G model's firmware.
+ include vendor/oneplus/guacamoleg/BoardConfigVendor.mk
++
++# MyeOS Android: board settings (its SELinux policy) next to vendor/extra/product.mk
++-include vendor/extra/BoardConfigExtra.mk
