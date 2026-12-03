@@ -15,7 +15,17 @@ allow vendor_myeos_slot {
     vendor_myeos_disk_block_device
 }:blk_file rw_file_perms;
 # (no sys_rawio, which only a few platform domains may have: the UFS query on a whole disk needs none)
-# BLKFLSBUF needs CAP_SYS_ADMIN; the page cache is dropped with fadvise instead
+# Block-device ioctls are filtered by command: every domain gets BLKGETSIZE64 and BLKSSZGET (domain.te); the
+# legacy UFS query (UFS_IOCTL_QUERY, 0x5388: bBootLunEn) is added, on sda only. Without it the first switch
+# from Android (3 December 2026) changed the partition tables and then could not set the boot LUN.
+allowxperm vendor_myeos_slot vendor_gpt_block_device:blk_file ioctl 0x5388;
+# BLKFLSBUF needs CAP_SYS_ADMIN, so it is left denied, quietly; the page cache is dropped with fadvise instead
+dontauditxperm vendor_myeos_slot {
+    vendor_gpt_block_device
+    vendor_xbl_block_device
+    boot_block_device
+    vendor_myeos_disk_block_device
+}:blk_file ioctl BLKFLSBUF;
 dontaudit vendor_myeos_slot self:capability sys_admin;
 
 # /vendor/etc/myeos/slot.conf

@@ -1006,6 +1006,13 @@ fn set_active(c: &mut Ctx, t: char) {
             die(format!("{e}; refusing"));
         }
     }
+    // the boot LUN is set last, after the partition tables: make sure it can be reached at all before changing
+    // anything (from Android on 3 December 2026 SELinux allowed the tables and refused the UFS query)
+    if !c.images && !c.dry_run {
+        if let Err(e) = boot_lun_query(None) {
+            die(format!("{e}: nothing changed"));
+        }
+    }
     println!("making slot {t} active:");
     // attributes, as the bootloader's own set_active does: the boot entries in full, elsewhere the active bit
     c.update_slot(t, |base, v| if base == "boot" { BOOT_NEW } else { v | ACTIVE });

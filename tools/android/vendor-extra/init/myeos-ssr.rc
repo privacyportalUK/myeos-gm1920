@@ -1,0 +1,15 @@
+# MyeOS Android: a crash of the SDX50M 5G modem must not reset the whole phone.
+# sm8150-common (init.oplus.rc, on early-boot) makes subsystems 0-8 restart on their own (RELATED), which is the
+# OnePlus 7 Pro's list; the 5G model also has the SDX50M (esoc0), past it, so its crash took the kernel's default
+# (SYSTEM: reset the phone) and the phone stopped in Qualcomm's crashdump screen at the first start of slot B
+# (3 December 2026). Every subsystem past 8 restarts on its own too, and no ramdump is waited for. Writes to
+# subsystems that do not exist fail harmlessly. vendor.mdm_helper (which starts the SDX50M) starts later, on boot.
+on early-boot
+    write /sys/module/subsystem_restart/parameters/enable_ramdumps 0
+    write /sys/bus/msm_subsys/devices/subsys9/restart_level RELATED
+    write /sys/bus/msm_subsys/devices/subsys10/restart_level RELATED
+    write /sys/bus/msm_subsys/devices/subsys11/restart_level RELATED
+    write /sys/bus/msm_subsys/devices/subsys12/restart_level RELATED
+    write /sys/bus/msm_subsys/devices/subsys13/restart_level RELATED
+    write /sys/bus/msm_subsys/devices/subsys14/restart_level RELATED
+    write /sys/bus/msm_subsys/devices/subsys15/restart_level RELATED

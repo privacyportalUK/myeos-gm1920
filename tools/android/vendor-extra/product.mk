@@ -9,4 +9,5 @@ PRODUCT_PACKAGES += \
     MyeosSystemUIOverlay \
     myeos-slot \
     myeos-slot.conf \
-    myeos-slot.rc
+    myeos-slot.rc \
+    myeos-ssr.rc

@@ -199,7 +199,7 @@ and restarts the phone. It is in `tools/android/vendor-extra`, which
 
 - **`myeos-slot` for the vendor partition** (`myeos-slot/Android.bp`, a
   `rust_binary`). It is the same `main.rs` (a link to
-  `pmaports/main/myeos-slot`, 1.3.0); what differs is behind
+  `pmaports/main/myeos-slot`, 1.3.1); what differs is behind
   `cfg(target_os = "android")`:
   - disks are `/dev/block/sd?`, sized by ioctl (it does not read sysfs);
   - the config is `/vendor/etc/myeos/slot.conf`;
@@ -211,8 +211,10 @@ and restarts the phone. It is in `tools/android/vendor-extra`, which
     (`UFS_IOCTL_QUERY` on `sda`), as Qualcomm's boot HAL does it on this
     phone (`USE_BSG_FRAMEWORK` is off for sm8150; kernel 4.14 has no UFS BSG
     node). The kernel accepts only 1 or 2 for `bBootLunEn`.
-  The Linux tests (`slot-tests.sh`) pass unchanged with 1.3.0, and both
-  builds type-check with the tree's Rust 1.93.1.
+  The boot LUN is set last, after the partition tables, so since 1.3.1 a
+  switch (on either side) first reads it and changes nothing if it cannot.
+  The Linux tests (`slot-tests.sh`) pass unchanged with 1.3.0 and 1.3.1, and
+  both builds type-check with the tree's Rust 1.93.1.
 - **How the tile reaches it.** A vendor service may write the disks, an app
   may not; and an app may not set vendor properties, only read them. So the
   tile (the platform-signed MyeOS app, `platform_app`) sets the system
@@ -223,7 +225,9 @@ and restarts the phone. It is in `tools/android/vendor-extra`, which
   `vendor.myeos.slot.result`. The nonce tells the tile the answer is to its
   own request, since it cannot clear an old one. Only after `ok` does the
   tile restart the phone, so Android shuts down cleanly; otherwise it shows
-  the error.
+  the error. A property holds at most 91 bytes, so a long error loses its
+  end. On a locked phone Android asks for the PIN before any tile runs: a
+  tap on the lock screen without unlocking does nothing.
 - **SELinux** (`sepolicy/`, through `BoardConfigExtra.mk`, which a MyeOS
   patch to the device tree includes):
   - `vendor_myeos_slot`, the service's domain: read and write on the six
@@ -234,10 +238,19 @@ and restarts the phone. It is in `tools/android/vendor-extra`, which
     `block_device`, which nothing but the kernel, init and recovery may open;
   - the request is a `system_public_prop` (system_ext), which the app may
     set; the answer a `vendor_restricted_prop`, which the app may read (as
-    LineageOS's own policy lets a system app read a vendor property).
+    LineageOS's own policy lets a system app read a vendor property);
+  - `vendor_init` may read the request. In a vendor `.rc` init keeps a
+    trigger on a system property only if `vendor_init` may read it
+    (`IsActionableProperty` in `system/core/init/action_parser.cpp`);
+    otherwise it drops the trigger at boot, with nothing on the screen;
+  - block-device ioctls are allowed by command: every domain gets only
+    `BLKGETSIZE64` and `BLKSSZGET`, so the UFS query (0x5388) is added, on
+    `sda` only. `BLKFLSBUF` stays denied (it needs `CAP_SYS_ADMIN`), quietly.
   The first module build stopped at the platform's `neverallow` check on
-  exactly these two points (an app setting a vendor property, and
-  `sys_rawio`), which is how they were found.
+  two points (an app setting a vendor property, and `sys_rawio`), which is
+  how they were found. The last two were found on the phone: the policy
+  builds without them, and only the first switch from Android showed them
+  (below).
 
 ## The userdata split
 
@@ -363,6 +376,18 @@ platform-tools 37.0.3) is the way back if slot B ever fails to start:
   keeps its userdata keys there and formats it at its first start), and
   finally `myeos-slot bootable b`. It writes nothing named `_a`, nor
   `userdata`.
+- **`install-android.sh DIR --update [--write]`** puts a new build over an
+  Android that has run, keeping its data: `metadata` and `userdata` are not
+  touched. Slot A must be active. Slot B is marked unbootable before
+  anything is written, so a half-written slot B can never start, and
+  bootable again at the end; a run that stopped is run again with
+  `--update`. A first install (without `--update`) now also stops if
+  `userdata` holds anything: Android's metadata encryption makes the whole
+  partition read as random data once it has started, and it was zeros
+  before, so that is how the script knows. Zeroing `metadata` then would
+  leave that data unreadable. Tried without `--write` on 3 December 2026:
+  the first-install run refused, the `--update` run passed its checks and
+  planned only the five Android images (the firmware the same).
 - **Run on 3 December 2026.** All 16 firmware images were byte for byte the
   same as slot B's (`LOGO` and `storsec` too), so none was written: slot B
   keeps its own modem build. `boot_b`, `dtbo_b`, `vbmeta_b`, `system_b`
@@ -375,6 +400,52 @@ platform-tools 37.0.3) is the way back if slot B ever fails to start:
 - **Run it as a service** (`systemd-run`), not detached by hand from an SSH
   session: a first try started with `sudo setsid … &` died with that session,
   while still checking the sums, before anything was written.
+
+## The first start of MyeOS Android (3 December 2026)
+
+Through the MyeOS tile (`myeos-switch-slot@b.service`), which worked.
+
+- **The first try ended in Qualcomm's crashdump screen**, when the 5G modem
+  (SDX50M) failed. sm8150-common sets subsystems 0 to 8 to restart on their
+  own (`restart_level` RELATED), the OnePlus 7 Pro's list. The 5G model's
+  SDX50M (`esoc0`) is `subsys9`, so it kept the kernel's default (SYSTEM:
+  reset the phone). `vendor-extra/init/myeos-ssr.rc` now sets every
+  subsystem past 8 to RELATED, on early boot, and stops ramdumps; on the
+  first start it was set by hand over adb.
+- **The second try started**: LineageOS 24.0, `boot_b` marked successful,
+  all 30 pairs loaded from slot B (the boot LUN 2), LTE calls and data in
+  service, the MyeOS app and both overlays installed, no Updater. Android's
+  `myeos-slot status` reads the slots and the boot LUN.
+- **The SDX50M on Android** (with RELATED set): `ks` sends all nine images
+  it asks for (34, 25, 23, 16, 17, 99, 31, 8, 6), the SDX50M comes up and
+  syncs its storage, then within a second asks to shut down and goes
+  offline. Still to look into: `/odm/bin/oemnvbkdaemon`, which LineageOS
+  does not ship (its helper's child fails to start), and SELinux refusing
+  `vendor_mdm_helper` the read of `/sys/project_info/rf_id_v3`.
+- **The quick settings tiles were not there**: LineageOS 24's SystemUI
+  reads `quick_settings_tiles_default_split` (its internet tile split in
+  Wi-Fi and mobile data), not `quick_settings_tiles_default`. The overlay
+  now sets both, with MyeOS's two tiles first; on the phone they were put
+  in with `cmd statusbar set-tiles` (a `settings put` is undone, and
+  `add-tile` wants the bare component).
+- **Back to MyeOS.** The MyeOS tile set its request, but init had dropped
+  the trigger (`vendor_init` could not read the property, above), so
+  nothing answered. Started by hand, the service switched the partition
+  tables and then could not set the boot LUN (the ioctl rule, above), and
+  its answer was cut at 91 bytes. `myeos-slot switch a` run again from
+  adb's root shell (which can) set the LUN, and `adb reboot` started MyeOS
+  on slot A: boot LUN 1, `boot_a` marked successful, the eight pairs still
+  on slot B. Until a build with both rules is on the phone, that is the way
+  back from Android (USB debugging and rooted debugging on; `myeos-slot`
+  switches only for a request that names the slot, and is safe to run
+  again):
+
+  ```
+  adb root
+  adb shell setprop sys.myeos.slot.request "a manual"
+  adb shell /vendor/bin/myeos-slot switch a
+  adb reboot
+  ```
 
 ## Ghost mode
 
@@ -524,5 +595,15 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    MyeOS's tile. None of it can be tried before slot B has Android on it.
 6. ~~The owner's decision on Android writing the shared modem partitions~~
    (3 December 2026: yes, as stock; above). ~~Flash slot B and mark it
-   bootable~~ (3 December 2026, "Installing MyeOS Android"). Then start it:
-   the switch tile on the MyeOS side is done (2 December 2026).
+   bootable~~ (3 December 2026, "Installing MyeOS Android"). ~~Start it~~
+   (3 December 2026, "The first start of MyeOS Android"): it runs, and the
+   way back to MyeOS worked from adb's root shell.
+7. The fixes from the first start, in one build: the two SELinux rules for
+   the MyeOS tile, `myeos-slot` 1.3.1, `myeos-ssr.rc` and the quick settings
+   default (built 3 December 2026: 29 min, the neverallow checks passed; in
+   the images: both rules in the vendor policy, `myeos-ssr.rc`, `myeos-slot`
+   1.3.1 and both tile lists; `avbtool` verifies them; against the first
+   install only `boot`, `system`, `vendor` and `vbmeta` differ, `dtbo` and
+   the 16 firmware images are the same; a 1.4 GB package on the build
+   server). Then `install-android.sh --update`, and on the phone the MyeOS
+   tile, ghost mode and the refusals of slot A. Then the SDX50M on Android.

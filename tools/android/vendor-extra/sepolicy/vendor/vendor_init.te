@@ -1,0 +1,5 @@
+# myeos-slot.rc starts the switch on "on property:sys.myeos.slot.request=*". In a vendor .rc init keeps a
+# trigger on a system property only if vendor_init may read it (system/core/init/action_parser.cpp,
+# IsActionableProperty); otherwise it drops the trigger at boot, and the tile's request went unanswered
+# (3 December 2026).
+get_prop(vendor_init, myeos_slot_request_prop)

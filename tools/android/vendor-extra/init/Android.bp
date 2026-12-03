@@ -1,0 +1,7 @@
+// MyeOS Android's own init settings (vendor)
+prebuilt_etc {
+    name: "myeos-ssr.rc",
+    src: "myeos-ssr.rc",
+    sub_dir: "init",
+    vendor: true,
+}

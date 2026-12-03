@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- LineageOS 24's default tiles (frameworks/base SystemUI config.xml), then MyeOS's two -->
+    <!-- MyeOS's two tiles first, then LineageOS 24's default tiles (frameworks/base SystemUI config.xml).
+         SystemUI reads the _split list (its internet tile is split into Wi-Fi and mobile data); the other is
+         kept the same in case that is turned off. -->
     <string name="quick_settings_tiles_default" translatable="false">
-        internet,bt,dnd,cast,flashlight,airplane,rotation,wallet,alarm,controls,screenrecord,battery,custom(org.myeos.android/.SwitchTileService),custom(org.myeos.android/.GhostTileService)
+        custom(org.myeos.android/.SwitchTileService),custom(org.myeos.android/.GhostTileService),internet,bt,dnd,cast,flashlight,airplane,rotation,wallet,alarm,controls,screenrecord,battery
+    </string>
+    <string name="quick_settings_tiles_default_split" translatable="false">
+        custom(org.myeos.android/.SwitchTileService),custom(org.myeos.android/.GhostTileService),wifi,bt,cell,cast,dnd,wallet,airplane,rotation,flashlight,battery,alarm,controls,screenrecord
     </string>
 </resources>
