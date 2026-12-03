@@ -426,6 +426,21 @@ Through the MyeOS tile (`myeos-switch-slot@b.service`), which worked.
   all 30 pairs loaded from slot B (the boot LUN 2), LTE calls and data in
   service, the MyeOS app and both overlays installed, no Updater. Android's
   `myeos-slot status` reads the slots and the boot LUN.
+- **A switch from MyeOS ended in crashdump** (the first start, and again
+  with the fixed build), while the start after it, out of crashdump, always
+  worked. MyeOS restarts with a warm reset, which keeps the PMIC's lines as
+  they are, so the 5G modem MyeOS started keeps running through the
+  restart. MyeOS's own start copes (`x50-up` holds it off for 2 s), but
+  Android's driver sends only a short reset pulse: the modem comes up in its
+  memory-dump mode instead of asking for firmware, and after three tries
+  `esoc-mdm-drv.c` panics the kernel on purpose ("Panic requested on
+  external modem boot failure"), whatever the restart level. The way out
+  of crashdump is a full reset, which cuts the modem's power. Fix (MyeOS,
+  `myeos-5g` package): `myeos-5g-off`, a systemd-shutdown hook, takes the
+  modem off PCIe and holds it in reset as the very last step of every
+  shutdown, so it stays off through the restart. The next switch (3
+  December 2026, 20:23) started Android first time, the 5G modem coming up
+  at 12 s as after a cold start.
 - **The SDX50M on Android** (with RELATED set): `ks` sends all nine images
   it asks for (34, 25, 23, 16, 17, 99, 31, 8, 6), the SDX50M comes up and
   syncs its storage, then within a second asks to shut down and goes
@@ -445,8 +460,9 @@ Through the MyeOS tile (`myeos-switch-slot@b.service`), which worked.
   its answer was cut at 91 bytes. `myeos-slot switch a` run again from
   adb's root shell (which can) set the LUN, and `adb reboot` started MyeOS
   on slot A: boot LUN 1, `boot_a` marked successful, the eight pairs still
-  on slot B. Until a build with both rules is on the phone, that is the way
-  back from Android (USB debugging and rooted debugging on; `myeos-slot`
+  on slot B. The build with both rules (installed the same evening) fixed
+  it: the tile's switch answered `ok` and Android restarted into MyeOS by
+  itself (20:18). Without the tile, the way back from Android (USB debugging and rooted debugging on; `myeos-slot`
   switches only for a request that names the slot, and is safe to run
   again):
 
@@ -616,5 +632,7 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    install only `boot`, `system`, `vendor` and `vbmeta` differ, `dtbo` and
    the 16 firmware images are the same; a 1.4 GB package on the build
    server). ~~Then `install-android.sh --update`~~ (3 December 2026,
-   "Installing MyeOS Android"). Next on the phone: the MyeOS tile, ghost
-   mode and the refusals of slot A. Then the SDX50M on Android.
+   "Installing MyeOS Android"). ~~The MyeOS tile~~ (works, 3 December
+   2026) and ~~a clean switch from MyeOS~~ (`myeos-5g-off`, the same day).
+   Next on the phone: ghost mode and the refusals of slot A. Then the
+   SDX50M on Android.

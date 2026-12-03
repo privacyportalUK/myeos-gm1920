@@ -1,0 +1,35 @@
+#!/bin/sh
+# MyeOS: the 5G modem (SDX50M) held in reset as the very last thing before the phone restarts or powers off.
+# A systemd-shutdown hook (/usr/lib/systemd/system-shutdown/): it runs after every service has stopped and
+# the filesystems are read-only, just before the kernel's restart; the argument is reboot, poweroff, halt or
+# kexec.
+#
+# MyeOS restarts with a warm reset, which keeps the PMIC's lines as they are, so a 5G modem that is running
+# keeps running through the restart. MyeOS's own start copes (x50-up holds it off for 2 s first), Android's
+# driver does not: it sends only a short reset pulse, the modem comes up in its memory-dump mode instead of
+# asking for firmware, and after three tries the driver panics the kernel on purpose. MyeOS Android's first
+# start after MyeOS ended in Qualcomm's crashdump screen so, twice on 3 December 2026. Held in reset here, the
+# modem stays off through the restart, as after a cold start.
+#
+# As x50-up does before it powers the modem off: first take the modem off the PCIe bus while it still has
+# power (the MHI driver's own shutdown would otherwise talk to a modem in reset), then the power-on line low
+# (PM8150L GPIO 9) and both AP-to-modem lines low (sdx50m-power.py off). Each step is bounded, so a hang
+# cannot keep the phone from restarting. Messages go to the kernel log.
+[ "${1:-}" = kexec ] && exit 0
+PCI=/sys/bus/pci/devices/0001:01:00.0
+LIB=/usr/libexec/myeos/5g
+log() { echo "myeos-5g-off: $*" > /dev/kmsg 2>/dev/null; }
+
+if [ -e "$PCI" ]; then
+	if [ -e "$PCI/driver" ]; then
+		drv=$(readlink -f "$PCI/driver")
+		timeout 20 sh -c "echo 0001:01:00.0 > '$drv/unbind'" || log "unbinding the 5G modem from $(basename "$drv") did not finish"
+	fi
+	timeout 10 sh -c "echo 1 > '$PCI/remove'" || log "removing the 5G modem from PCIe did not finish"
+fi
+if timeout 10 python3 -B "$LIB/sdx50m-power.py" off > /dev/null 2>&1; then
+	log "5G modem held in reset for the $1"
+else
+	log "could not hold the 5G modem in reset"
+fi
+exit 0

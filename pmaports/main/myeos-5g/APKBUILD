@@ -15,7 +15,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-5g
 pkgver=1
-pkgrel=1
+pkgrel=2
 pkgdesc="MyeOS: the SDX50M 5G modem up at start-up and linked to the main modem"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -33,6 +33,7 @@ source="
 	tlmm.py
 	ssctl-event.py
 	bhi-read.py
+	myeos-5g-off
 "
 
 package() {
@@ -44,6 +45,8 @@ package() {
 	install -Dm644 "$srcdir"/myeos-5g.conf "$pkgdir"/etc/modprobe.d/myeos-5g.conf
 	install -Dm644 "$srcdir"/myeos-5g.service "$srcdir"/myeos-5g-efs.service \
 		-t "$pkgdir"/usr/lib/systemd/system
+	# the 5G modem held in reset before every restart (systemd-shutdown hook)
+	install -Dm755 "$srcdir"/myeos-5g-off "$pkgdir"/usr/lib/systemd/system-shutdown/myeos-5g-off
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-5g.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-5g.service
@@ -60,4 +63,5 @@ ef0aac520ad00efc6ad3abaabde0bd54bcc5a82b86414e41ebf56a29e480f4442a81f43ccc8a5c93
 143036df784774fdb5fb1c13b51a598b1206790127406bdd0f404fc70039dc8d064905e61d8d98d479dfe94499ad1018f150ca792700a844d2126a78e54f05d3  tlmm.py
 1366e60d449eec98a2446e3eae0e261bff746cae9ad69f2ec03e3b06d647947d67789c608d7f900f98b87f473e972923667d1f9f4ece9ce72c3c7e2eafb4f61f  ssctl-event.py
 61b5a57742541e3324e495bc64f2a346803d648a7a39059ef8a6009cb4dff8322ef0159d9809ba0ce1e2b2b980af57cbcbaac72473c5a21f6be946cd2deb0e25  bhi-read.py
+8c5d017dfc3b59dc075d41086a81d3f28c039b2516a8779b112f8afa3a97cc1bc08276e43c186bf767ed971a85b9830b68daa028fdcbacd1b394942f682aa531  myeos-5g-off
 "
