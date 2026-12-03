@@ -473,6 +473,68 @@ Through the MyeOS tile (`myeos-switch-slot@b.service`), which worked.
   adb reboot
   ```
 
+## How a switch looks
+
+Both ways, a switch shows the same screens: MyeOS's animation while the
+system stops, the bootloader's unlocked warning and the MyeOS logo, then
+MyeOS's animation while the other system starts.
+
+- **The animation** is MyeOS's Plymouth theme (`myeos-branding`, made by
+  `branding/make-logo.py`): the "m" draws itself while two rings fade in,
+  then the rings turn, with the name under the mark. The loop is a full
+  turn of the rings, 200 frames (4 s at 50 a second). It was half a turn
+  until 3 December 2026, which only the pale ring survives: the green one,
+  tilted towards the viewer before it turns, came back tilted the other
+  way, and jumped at every repeat (a step of 7526 against about 4300 for
+  the others, by ImageMagick's RMSE; 4291 now).
+- **MyeOS** shows it at start (in the initramfs) and when it stops
+  (`plymouth-reboot.service`, from `reboot.target`; there is no text
+  console behind it). The initramfs is in `boot_a`, which also carries the
+  5G device tree, so a new theme goes in as: the theme files, `mkinitfs`,
+  then `tools/5g/pcie1-test-image.py --uc-stream --mhi-region --modem-sid
+  --release /boot/boot.img` to `boot_a`. On 3 December 2026 that rebuilt the
+  installed `boot_a` byte for byte before the change, and after it only the
+  ramdisk differed (100 more frames, the script, and the module index,
+  which now lists the 5G drivers in `updates`; none of the initramfs's four
+  modules is shadowed by them). The images from before are on the phone in
+  `/var/lib/myeos-before-anim-loop/` and on the Mac.
+- **MyeOS Android** shows the same frames
+  (`branding/make-android-animation.sh` makes `bootanimation.zip` and
+  `shutdownanimation.zip`, laid out as `myeos.script` lays them out):
+  - starting, in place of LineageOS's (`TARGET_BOOTANIMATION`): the intro,
+    then the loop until Android has started, fading out over half a second;
+  - stopping, from the first moment of a plain restart or shutdown, in place
+    of SystemUI's "Restarting…" screen: a MyeOS patch to `ShutdownThread`
+    starts the animation service (a `system_server` rule allows it), and
+    init plays the shutdown animation while the system goes down
+    (`ro.init.shutdown_animation`). Restarts to recovery, and the power
+    menu's own restarts, keep their screens.
+- **The bootloader** shows its unlocked warning for 5 seconds. Its text is
+  in the signed bootloader (ABL: "Software integrity cannot be guaranteed
+  with a custom OS…", then "Wait for 5 seconds before proceeding"): a
+  changed bootloader would not start, and relocking is not possible with
+  MyeOS, so it stays. After it, the logo from the `LOGO` partition
+  (XBL draws it; ABL only keeps a copy of the screen). `LOGO` is one of the
+  pairs both slots load from slot B, so `LOGO_b` is the one shown.
+- **The logo** is MyeOS's since 3 December 2026, in place of OnePlus's
+  "1+" with "Powered by android": the mark and name as the animation
+  ends, at 80 % and centred where the animation stands
+  (`branding/myeos-bootlogo.png`). `tools/logo/oneplus-logo.py` reads and
+  writes the partition: 51 pictures in 4 KB-aligned slots, each with a
+  4 KB header (`SPLASH!!`, width, height, data length, name) and (byte,
+  count) runs over its BGR bytes; the first header holds a table of the
+  slots. Coding OnePlus's own logo back gives the partition byte for byte.
+  The colour mark does not fit the logo's slot at full size (220 KB
+  against 188 KB: a coloured pixel is three different bytes, which do not
+  run), and moving the pictures after it would rely on XBL's logo code,
+  which has not been looked at, reading the table; at 80 %, with near-grey
+  pixels made exactly grey, it takes 191 KB, so only the logo's own slot
+  changed. Written from Android's root shell after checking `LOGO_b`
+  against its backup, read back; `LOGO_a` is stock. Both originals are on
+  the Mac (`myeos-recovered/logo-2026-12-03`, off the repository: the
+  partition is OnePlus's). To put OnePlus's back: `dd` that `LOGO_b.img` to
+  `LOGO_b` from either system, or `fastboot flash LOGO_b LOGO_b.img`.
+
 ## Ghost mode
 
 Android already has the mechanism: an ephemeral user. It is removed when

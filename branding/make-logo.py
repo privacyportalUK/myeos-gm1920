@@ -6,6 +6,9 @@
 Writes:
     plymouth/intro-N.png, plymouth/loop-N.png  frames of the mark for the boot splash
     plymouth/word.png                          the name, faded in by the splash script
+    myeos-bootlogo.png                         1440x3120, the bootloader's logo: the loop's first
+                                               frame and the name, centred where the splash puts
+                                               them, at 80 % (see below)
     myeos-logo.png, myeos-mark.png             still images (transparent)
     myeos-logo.svg, myeos-mark.svg             the same as vectors
     myeos-wallpaper.png                        1440x3120 wallpaper
@@ -14,8 +17,11 @@ Writes:
 The mark is a lowercase "m" made of two arches inside a ring. In the boot
 animation the "m" draws itself while two rings fade in around it, turning in
 three dimensions like a gyroscope: the pale ring about a tilted horizontal
-axis, the green ring about the vertical one. Half a turn of a ring looks like
-a full one, so the loop is half a turn long.
+axis, the green ring about the vertical one. The pale ring looks the same
+after half a turn (its axis lies in its plane), the green one, tilted towards
+the viewer first, only after a full turn, so the loop is a full turn (4 s):
+with half a turn the green ring jumped back by twice its tilt at every
+repeat.
 
 Needs Pillow and numpy. The geometry below is the single source for every output.
 """
@@ -42,7 +48,8 @@ TOP, BASE = 282, 388
 # --- animation (one frame per splash refresh, 50 a second) -------------------
 FPS = 50
 INTRO_FRAMES = 50
-LOOP_FRAMES = 100
+LOOP_FRAMES = 200
+STEP = math.pi / 100        # the rings' angle per frame: a full turn in LOOP_FRAMES
 A = 560                     # animation frame is A x A, centre at A/2
 R_OUTER = 232
 R_INNER = 186
@@ -171,7 +178,7 @@ def ring_points(radius, turn_x, turn_y, roll, n=260):
 
 
 def anim_frame(phase, m_progress=1.0, rings=1.0):
-    """One frame of the mark. phase is the rings' angle; pi is one loop."""
+    """One frame of the mark. phase is the rings' angle; 2 pi is one loop."""
     c = A / 2
     discs = []   # (z, x, y, width, colour)
 
@@ -198,12 +205,12 @@ def anim_frame(phase, m_progress=1.0, rings=1.0):
 
 def intro_frame(i):
     t = i / INTRO_FRAMES
-    phase = math.pi * (i - INTRO_FRAMES) / LOOP_FRAMES     # runs into loop frame 0
+    phase = STEP * (i - INTRO_FRAMES)                      # runs into loop frame 0
     return anim_frame(phase, m_progress=ease(t / 0.7), rings=ease((t - 0.25) / 0.75))
 
 
 def loop_frame(i):
-    return anim_frame(math.pi * i / LOOP_FRAMES)
+    return anim_frame(STEP * i)
 
 
 # --- wallpaper ---------------------------------------------------------------
@@ -252,9 +259,31 @@ def main():
     open(os.path.join(out, "myeos-mark.svg"), "w").write(svg(False))
     wallpaper().save(os.path.join(out, "myeos-wallpaper.png"), optimize=True)
 
+    # the bootloader's logo (the LOGO partition's wqhd_plus_oneplus, written by tools/logo/oneplus-logo.py):
+    # what the splash shows at the end of the intro, centred where myeos.script puts it on the 1440x3120
+    # screen (the mark 60 px above the centre, the name under it), at 80 %. The partition codes a picture as
+    # runs of equal bytes and the logo's slot holds 188 KB: the coloured rings, three different bytes a
+    # pixel, take 220 KB at full size. For the same reason near-grey pixels are made exactly grey.
+    LOGO_SCALE = 0.8
+    mark = Image.new("RGB", (640, 810), BG)            # the mark at (40, 70), the name at (60, 640)
+    mark.paste(loop[0], (40, 70))
+    mark.paste(flat, (60, 640))
+    mark = mark.resize((round(640 * LOGO_SCALE), round(810 * LOGO_SCALE)), Image.LANCZOS)
+    px = mark.load()
+    for y in range(mark.height):
+        for x in range(mark.width):
+            r, g, b = px[x, y]
+            if max(r, g, b) - min(r, g, b) <= 20:
+                v = (r + g + b + 1) // 3
+                px[x, y] = (v, v, v)
+    logo = Image.new("RGB", (1440, 3120), BG)
+    mcx, mcy = 720, 1560 - 60                           # the mark's centre on the screen
+    logo.paste(mark, (mcx - round(320 * LOGO_SCALE), mcy - round(350 * LOGO_SCALE)))
+    logo.save(os.path.join(out, "myeos-bootlogo.png"), optimize=True)
+
     # preview: every other frame, half size, with the name under the mark
     frames = []
-    for k, im in enumerate((intro + loop * 2)[::2]):
+    for k, im in enumerate((intro + loop)[::2]):
         f = Image.new("RGB", (A, A + 130), BG)
         f.paste(im, (0, 0))
         if k * 2 >= 30:

@@ -5,7 +5,7 @@
 #   make-android-animation.sh FRAMES.tar.gz OUTDIR
 #
 # FRAMES.tar.gz is pmaports/main/myeos-branding/myeos-plymouth-frames.tar.gz (made by build-assets.sh:
-# intro-0..49 and loop-0..99, 560 x 560 with alpha, and word.png, 520 x 120 on black). Writes
+# intro-0..49 and loop-0..199, 560 x 560 with alpha, and word.png, 520 x 120 on black). Writes
 # OUTDIR/bootanimation.zip and OUTDIR/shutdownanimation.zip. Needs ImageMagick 6 (convert) and zip.
 #
 # Each Android frame is what myeos.script puts on the screen, cut to 560 x 700 around the screen's centre
@@ -26,7 +26,8 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 tar -C "$T" -xzf "$FRAMES"
 P=$T/plymouth
-[ -f "$P/intro-49.png" ] && [ -f "$P/loop-99.png" ] && [ -f "$P/word.png" ] || { echo "not the Plymouth frames"; exit 1; }
+LOOPS=$(ls "$P" | grep -c '^loop-[0-9]*\.png$')
+[ -f "$P/intro-49.png" ] && [ -f "$P/loop-$((LOOPS - 1)).png" ] && [ -f "$P/word.png" ] || { echo "not the Plymouth frames"; exit 1; }
 
 frame() { # MARK WORD_OPACITY OUT
 	convert -size 560x700 xc:black \
@@ -43,7 +44,7 @@ while [ "$i" -lt 50 ]; do
 	i=$((i + 1))
 done
 i=0
-while [ "$i" -lt 100 ]; do
+while [ "$i" -lt "$LOOPS" ]; do
 	frame "$P/loop-$i.png" 1 "$T/boot/part1/$(printf %03d "$i").png"
 	i=$((i + 1))
 done

@@ -11,6 +11,8 @@ tar -C "$T" -czf "$PKG/myeos-plymouth-frames.tar.gz" --sort=name --mtime=@0 --ow
 sed -e 's/stroke="currentColor" stroke-opacity="0.45"/stroke="#8a9099"/' \
     -e 's/stroke="currentColor"/stroke="#2ec27e"/' "$T/myeos-mark.svg" > "$PKG/myeos-logo.svg"
 cp "$T/myeos-wallpaper.png" "$PKG/"
-cp "$T/myeos-logo.svg" "$T/myeos-mark.svg" "$T/myeos-logo.png" "$T/myeos-mark.png" "$T/myeos-boot.gif" "$HERE/"
+cp "$T/myeos-logo.svg" "$T/myeos-mark.svg" "$T/myeos-logo.png" "$T/myeos-mark.png" "$T/myeos-boot.gif" "$T/myeos-bootlogo.png" "$HERE/"
+# MyeOS Android's boot and shutdown animations, from the same frames (needs ImageMagick and zip)
+sh "$HERE/make-android-animation.sh" "$PKG/myeos-plymouth-frames.tar.gz" "$HERE/../tools/android/vendor-extra/media"
 rm -rf "$T"
 ls -la "$PKG" "$HERE"

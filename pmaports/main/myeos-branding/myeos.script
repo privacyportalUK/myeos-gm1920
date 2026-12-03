@@ -1,7 +1,7 @@
 # MyeOS boot animation.
 #
 # intro-0..49: the "m" draws itself while two rings fade in around it
-# loop-0..99:  the rings turn in three dimensions (half a turn, repeats)
+# loop-0..199: the rings turn in three dimensions (a full turn, repeats)
 # word.png:    the name, faded in under the mark
 #
 # One frame per refresh; Plymouth calls the refresh function 50 times a second.
@@ -12,7 +12,7 @@ Window.SetBackgroundTopColor(0, 0, 0);
 Window.SetBackgroundBottomColor(0, 0, 0);
 
 global.intro_count = 50;
-global.loop_count = 100;
+global.loop_count = 200;
 global.tick = 0;
 global.loaded = 0;
 
