@@ -466,10 +466,16 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    (2 December 2026). A restart afterwards started slot A as before.
 4. ~~Back up the MyeOS image, split userdata in half~~ (3 December 2026,
    from the rescue shell). MyeOS runs from `myeos`; `userdata` is empty.
-5. ~~MyeOS Android changes~~ (3 December 2026; built as modules, not yet on
-   the phone): no cross-slot updater, with `update_engine` and the boot HAL
-   refusing slot A; the switch tile on the Android side (with `myeos-slot`
-   1.3.0); ghost mode. Still to come: the slot-B updater, run from MyeOS (it
+5. ~~MyeOS Android changes~~ (3 December 2026; built, not yet on the phone):
+   no cross-slot updater, with `update_engine` and the boot HAL refusing
+   slot A; the switch tile on the Android side (with `myeos-slot` 1.3.0);
+   ghost mode. The full build after them took 26 min (ccache) and made
+   `lineage-24.0-20261203-UNOFFICIAL-guacamoleg.zip` (1.2 GB, an A/B OTA:
+   `payload.bin`), on the build server. In its images: the MyeOS app and
+   both overlays, `myeos-slot` with its `.rc` and config, the guard in
+   `update_engine`, `update_engine_sideload` and both boot HALs (recovery's
+   too), and no Updater (only LineageOS's `init.lineage-updater.rc` is left,
+   which makes an empty download folder). Still to come: the slot-B updater, run from MyeOS (it
    is the installer's job too), and starting straight into a ghost from
    MyeOS's tile. None of it can be tried before slot B has Android on it.
 6. The owner's decision on Android writing the shared modem partitions
