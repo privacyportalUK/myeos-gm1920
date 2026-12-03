@@ -334,6 +334,45 @@ to fit.
     start, size and that nothing held it): it reads as zeros and has no
     filesystem, ready for Android to format.
 
+## Installing MyeOS Android
+
+From MyeOS Linux, with `tools/slot/install-android.sh`; there is no fastboot
+on the Mac, and nothing on slot A is touched.
+
+- **The images** come from the build's target files, not the OTA zip: `boot`,
+  `dtbo`, `vbmeta`, `system` and `vendor` (unsparsed with `simg2img`), and the
+  16 firmware images. `avbtool verify_image` checks them against `vbmeta`'s
+  signed descriptors first. There are no dynamic partitions on this phone:
+  each image goes to its own `_b` partition. The fstab has no `odm`, so
+  `odm_b` (still YAAP's) is not used. `system` (3,640,655,872 bytes) is
+  smaller than `system_b`; `vbmeta` carries its descriptor, as with an OTA.
+- **They reach the phone** packed with their sums (1.4 GB, zstd), downloaded
+  to the Mac and copied over USB, never over mobile data. The Mac keeps the
+  package (`myeos-android-builds/`, off the repository).
+- **`install-android.sh DIR`** checks and prints the plan;
+  `install-android.sh DIR --write` writes. It stops unless MyeOS runs on slot
+  A and slot B is still marked unbootable (it marks it bootable only at the
+  end, so a run that stopped can run again), every image matches its sum,
+  has exactly one `_b` partition of its name, fits it and the partition is
+  not in use. Firmware the same as slot B's copy is skipped; a different one
+  is written, except for the eight pairs slot A loads from slot B, where it
+  stops. Each write is read back. `metadata` is saved, then zeroed (Android
+  keeps its userdata keys there and formats it at its first start), and
+  finally `myeos-slot bootable b`. It writes nothing named `_a`, nor
+  `userdata`.
+- **Run on 3 December 2026.** All 16 firmware images were byte for byte the
+  same as slot B's (`LOGO` and `storsec` too), so none was written: slot B
+  keeps its own modem build. `boot_b`, `dtbo_b`, `vbmeta_b`, `system_b`
+  (59 s) and `vendor_b` (18 s) were written and read back; `metadata` was
+  saved (to the Mac, `myeos-recovered/metadata-before-android-2026-12-03`,
+  off the repository) and zeroed; `boot_b` went from 0xfa to 0x7a, slot A
+  stayed active and the boot LUN 1. The switch tile's state now says
+  `can_switch=yes`. What was on slot B before (YAAP 13) is in the stock
+  backup of 2 December.
+- **Run it as a service** (`systemd-run`), not detached by hand from an SSH
+  session: a first try started with `sudo setsid … &` died with that session,
+  while still checking the sums, before anything was written.
+
 ## Ghost mode
 
 Android already has the mechanism: an ephemeral user. It is removed when
@@ -481,6 +520,6 @@ in RAM (zram, 16 GB, zstd, about 6:1 here, used first) and a 32 GB swap file
    is the installer's job too), and starting straight into a ghost from
    MyeOS's tile. None of it can be tried before slot B has Android on it.
 6. ~~The owner's decision on Android writing the shared modem partitions~~
-   (3 December 2026: yes, as stock; above). Then flash slot B, mark it
-   bootable and boot it. The switch tile on the MyeOS side is done
-   (2 December 2026).
+   (3 December 2026: yes, as stock; above). ~~Flash slot B and mark it
+   bootable~~ (3 December 2026, "Installing MyeOS Android"). Then start it:
+   the switch tile on the MyeOS side is done (2 December 2026).
