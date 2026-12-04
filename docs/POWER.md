@@ -145,10 +145,10 @@ APKBUILD. After changing the hook:
 
 `mkinitfs` builds `/boot/boot.img` but does not write it to the partition.
 Do not write `/boot/boot.img` to `boot_a` as it is: since 2 December 2026
-`boot_a` also carries the 5G modem's device tree changes, which
-`/boot/boot.img` does not have. Build `boot_a`'s image from it with
-`tools/5g/pcie1-test-image.py --release` as in `docs/MYEOS-ANDROID.md`, "How
-long a switch takes". The boot image from before the hook is kept on the
+`boot_a` also carries the 5G modem's device tree changes (and since 4
+December a kernel without its PCIe link wait), which `/boot/boot.img` does
+not have. Build `boot_a`'s image from it with `tools/5g/boot-a-image.sh` as
+in `docs/MYEOS-ANDROID.md`, "How long a switch takes". The boot image from before the hook is kept on the
 phone as `/var/lib/boot_a-before-charge-hold.img`; it is older than the 5G
 work, so it has neither.
 

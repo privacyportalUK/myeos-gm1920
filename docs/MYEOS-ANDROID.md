@@ -491,8 +491,9 @@ MyeOS's animation while the other system starts.
   (`plymouth-reboot.service`, from `reboot.target`; there is no text
   console behind it). The initramfs is in `boot_a`, which also carries the
   5G device tree, so a new theme goes in as: the theme files, `mkinitfs`,
-  then `tools/5g/pcie1-test-image.py --uc-stream --mhi-region --modem-sid
-  --release /boot/boot.img` to `boot_a`. On 3 December 2026 that rebuilt the
+  then `tools/5g/boot-a-image.sh` (on the computer, from `/boot/boot.img`;
+  until 4 December `pcie1-test-image.py --uc-stream --mhi-region
+  --modem-sid --release`) to `boot_a`. On 3 December 2026 that rebuilt the
   installed `boot_a` byte for byte before the change, and after it only the
   ramdisk differed (100 more frames, the script, and the module index,
   which now lists the 5G drivers in `updates`; none of the initramfs's four
@@ -548,8 +549,8 @@ its kernel started. Times run from the confirm button in the tile's dialog.
 |---|---|---|
 | The first system stops | about 16 s, then about 6.4 s | 5 s |
 | Bootloader (its unlocked warning is 5 s of it) | about 6 s | about 6 s |
-| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen, then about 3 s less, then about 3.5 s less again |
-| In all | about 70 s, then **27.6 s** | about 34 s; about 27.5 s expected now, not yet timed as a switch |
+| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen, then about 3 s less, then about 3.5 s less, then about 1 s less |
+| In all | about 70 s, then **27.6 s** | about 34 s; about 26.5 s expected now, not yet timed as a switch |
 
 - **Android waited 30 s for sensors it does not have.** Qualcomm's sensors
   service (`sensors.ssc.so`) keeps a list of every sensor type it has ever
@@ -653,33 +654,67 @@ its kernel started. Times run from the confirm button in the tile's dialog.
   connected.
 - **`boot_a` is not `/boot/boot.img`.** Since 2 December it carries the 5G
   modem's device tree changes (`docs/5G.md`, stage 5, twelfth step), and
-  `mkinitfs` builds `/boot/boot.img` with the stock device tree: written
-  straight to `boot_a`, it would take the 5G modem away. This is how the new
-  image was made (`pcie1-test-image.py` on the old `/boot/boot.img` gives
-  the old `boot_a` byte for byte, so nothing else changes):
+  since 4 December a kernel without its wait for the 5G modem's PCIe link
+  (below); `mkinitfs` builds `/boot/boot.img` with the stock device tree
+  and kernel: written straight to `boot_a`, it would take the 5G modem
+  away. `tools/5g/boot-a-image.sh` builds `boot_a`'s image from it
+  (`pcie1-test-image.py` with the installed options; on the old
+  `/boot/boot.img` it gave the old `boot_a` byte for byte, so nothing else
+  changes):
 
   ```sh
   sudo mkinitfs                     # on the phone: /boot/boot.img
   scp myeos:/boot/boot.img .        # on the computer, then:
-  python3 tools/5g/pcie1-test-image.py --uc-stream --mhi-region --modem-sid --release boot.img boot_a.img
+  tools/5g/boot-a-image.sh boot.img boot_a.img
   # once from memory: on the phone sudo systemctl reboot --reboot-argument=bootloader, then
   fastboot boot boot_a.img
   # then on the phone, as root, and read it back:
   dd if=boot_a.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync
   ```
 
-  The image from before is on the phone as
-  `/var/lib/boot_a-before-initramfs-quick.img`.
+  The images from before are on the phone as
+  `/var/lib/boot_a-before-initramfs-quick.img` and
+  `/var/lib/boot_a-before-pcie-wait.img`.
 - **Still in the initramfs, 2.6 s:** udev's first pass and settle 1.2 s;
   the framebuffer, Plymouth and the charge hold 0.75 s; the root
   filesystem's check and mount 0.3 s.
-- **Before the initramfs, about 1.1 s for the 5G modem's PCIe link.** The
-  second PCIe controller probes while the 5G modem is still off (`x50-up`
-  powers it later) and waits about 1.1 s for a link before "Device not
-  found". In three of four starts that wait came before `/init`, which
-  then ran at 1.76–1.79 s; in the fourth it came later and `/init` ran at
-  0.70 s. A device tree change might let the controller come up without
-  waiting; not tried, since it touches the 5G modem's start.
+- **The kernel waited 1.1 s for the 5G modem's PCIe link; not any more.**
+  While the kernel starts, it sets the second PCIe controller up and waits
+  for a link: 100 ms with the reset held, then up to 10 × 90 ms. The 5G
+  modem is still off then (`x50-up` powers it and rescans the bus later),
+  so the wait always ended in "Device not found", and the kernel does not
+  start `/init` until the probe is done: in three of four starts `/init`
+  ran at 1.76–1.79 s, against 0.70 s in the one where the probe came late.
+  This kernel (7.4) waits in every case. Its `global` interrupt now serves
+  only link-down recovery, no device tree property skips the wait, and the
+  driver is built in (`PCIE_QCOM` cannot be a module) and refuses binding
+  by hand. Holding the probe back behind a module-driven device (a
+  `-supply` property makes the kernel link the two) was tried, but every
+  module load waits for the probes running at that moment, so the wait
+  would only move. `pcie1-test-image.py --no-link-wait` therefore changes
+  the one instruction in the kernel that calls `dw_pcie_wait_for_link()`
+  from `dw_pcie_host_init()` into "return -ENODEV", which is what the wait
+  returned at every start, so the setup goes on as before, 1.1 s sooner.
+  It finds the instruction by the code around it, which must appear
+  exactly once, and only those 4 bytes differ. The kernel tree is on the
+  Windows build machine; a kernel built with the same change in its source
+  (skip the wait for this controller) can drop the option.
+- **On the restart from the flashed image,** against the one before:
+  `/init` at 0.75 s instead of 1.79 s, the switch to systemd at 3.4 s
+  instead of 4.4 s, `/boot` mounted at 7.6 s instead of 8.6 s,
+  NetworkManager up at 8.5 s instead of 9.4 s, GDM started at 8.6 s
+  instead of 9.5 s and its shell at 13.25 s instead of 14.3 s. Nothing
+  failed; the 5G modem's link came up when `x50-up` powered it, and it
+  linked to the main modem as before.
+- **Mobile data sometimes stays down for minutes after a start (seen, not
+  changed).** In four of six starts on 4 December, two of them before the
+  partition rule and the initramfs change, NetworkManager's first connect
+  failed with "Multiple PDN connection to same APN not allowed"; it gave
+  up after its retries and data stayed down (in one start until 336 s).
+  It happened each time the modem appeared to NetworkManager before about
+  40 s (22–37 s), and not when it appeared at 43 s. A connect by hand
+  afterwards works at once (`sudo nmcli connection up` with the SIM's
+  profile). Not yet looked into.
 - systemd then needs about 1 s from its start to its first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).

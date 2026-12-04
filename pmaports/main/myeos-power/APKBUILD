@@ -8,7 +8,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-power
 pkgver=1
-pkgrel=6
+pkgrel=7
 pkgdesc="MyeOS flat-battery charge hold, Low Power Mode, screen timeout, charging view, idle-priority background work"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"

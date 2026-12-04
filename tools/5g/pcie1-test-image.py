@@ -2,7 +2,7 @@
 """Make a test boot image with the second PCIe controller switched on.
 
 usage: pcie1-test-image.py [--ipa-test] [--uc-stream] [--mhi-region] [--modem-sid]
-                           [--no-pcie-iommu] [--release] /boot/boot.img out.img
+                           [--no-pcie-iommu] [--no-link-wait] [--release] /boot/boot.img out.img
 
 Takes the phone's own boot image (kernel, initramfs and device tree as built
 by mkinitfs) and changes only the device tree: pcie1 and its PHY get
@@ -41,11 +41,29 @@ this phone gives it, 0x1e7f. The device tree this kernel runs has 0x1e01.
 no myeos.testboot and the model left as it is. Use it with --uc-stream
 --mhi-region --modem-sid and without --ipa-test.
 
+--no-link-wait changes one instruction in the kernel, the only change to it
+here. While the kernel starts, it sets the second PCIe controller up and then
+waits for a link (100 ms with the reset held, then up to 10 x 90 ms): about
+1.1 s every start, since the 5G modem is still off then; x50-up powers it on
+later and rescans the bus itself. This kernel (7.4) waits in every case: no
+device tree property, interrupt or option skips it, and it does not start
+/init until the probe is done, so in three of four starts all of MyeOS's start
+waited (docs/MYEOS-ANDROID.md, "How long a switch takes"). The call to
+dw_pcie_wait_for_link() in dw_pcie_host_init() becomes "mov w0, #-19", the
+-ENODEV it returns today when no device answers ("Device not found"), so the
+setup goes on exactly as it does now, 1.1 s sooner. It is the only DesignWare
+PCIe controller this phone has switched on. The instruction is found by the
+code around it (mov x0, x20; bl; cmn w0, #0x6e; b.ne; mov w24, #-0x6e), which
+must appear exactly once in the kernel, or nothing is written: another kernel
+build needs checking first. A kernel built with the change in its source can
+drop this. The kernel is unpacked and packed again with gzip.
+
 --no-pcie-iommu takes the second PCIe controller out of the IOMMU's care
 altogether, as Android has it for the 5G modem: the controller loses its
 "iommu-map", and a kernel option lets traffic the IOMMU has no entry for
 pass, which this kernel otherwise refuses. Use with --mhi-region.
 """
+import gzip
 import struct
 import sys
 
@@ -58,6 +76,7 @@ mhi_region = "--mhi-region" in sys.argv
 no_pcie_iommu = "--no-pcie-iommu" in sys.argv
 modem_sid = "--modem-sid" in sys.argv
 release = "--release" in sys.argv
+no_link_wait = "--no-link-wait" in sys.argv
 assert not (release and ipa_test), "--release is for the installed image, --ipa-test only for test boots"
 src, dst = args[0], args[1]
 img = bytearray(open(src, "rb").read())
@@ -123,12 +142,41 @@ assert len(cmdline) < 512, "no room for the kernel options"
 img[64:576] = cmdline + b"\0" * (512 - len(cmdline))
 new = fdt.serialize(root, blob)
 
-out = bytearray(img[:dtb_off]) + new
+
+def skip_link_wait(kernel_gz):
+    """The kernel with its start-up wait for the PCIe link taken out (--no-link-wait above)."""
+    assert kernel_gz[:2] == b"\x1f\x8b", "the kernel is not gzip-compressed"
+    k = bytearray(gzip.decompress(kernel_gz))
+    before = struct.pack("<I", 0xaa1403e0)                          # mov x0, x20
+    after = struct.pack("<3I", 0x3101b81f, 0x54000061, 0x12800db8)  # cmn w0, #0x6e; b.ne; mov w24, #-0x6e
+    hits = []
+    i = k.find(before)
+    while i != -1:
+        if i % 4 == 0 and k[i + 8:i + 20] == after and k[i + 7] >> 2 == 0x25:  # a bl between them
+            hits.append(i + 4)
+        i = k.find(before, i + 1)
+    assert len(hits) == 1, ("the PCIe link wait found %d times, not once: another kernel build, or one already "
+                            "changed? Nothing written." % len(hits))
+    k[hits[0]:hits[0] + 4] = struct.pack("<I", 0x12800240)          # mov w0, #-19 (-ENODEV)
+    return gzip.compress(bytes(k), compresslevel=9, mtime=0)
+
+
+kernel = bytes(img[ps:ps + ks])
+if no_link_wait:
+    kernel = skip_link_wait(kernel)
+# Header page, kernel, then the ramdisk and what follows it as they were, then the device tree
+out = bytearray(img[:ps]) + kernel
 out += b"\0" * (page(len(out)) - len(out))
+out += img[ps + page(ks):dtb_off] + new
+out += b"\0" * (page(len(out)) - len(out))
+out[8:12] = struct.pack("<I", len(kernel))
 out[1648:1652] = struct.pack("<I", len(new))
 open(dst, "wb").write(out)
-print("wrote %s: device tree %d -> %d bytes, kernel and initramfs untouched%s" % (
-    dst, dtb_size, len(new), ("; IPA driver and main modem held back at boot" if ipa_test else "") +
+print("wrote %s: device tree %d -> %d bytes, %s%s" % (
+    dst, dtb_size, len(new),
+    "kernel's PCIe link wait at start-up skipped, initramfs untouched" if no_link_wait else
+    "kernel and initramfs untouched",
+    ("; IPA driver and main modem held back at boot" if ipa_test else "") +
     ("; IPA microcontroller IOMMU stream added" if uc_stream else "") +
     ("; 16 MB pool for the 5G modem's MHI driver" if mhi_region else "") +
     ("; 5G modem on IOMMU stream 0x1e7f" if modem_sid else "") +

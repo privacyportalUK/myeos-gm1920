@@ -14,9 +14,9 @@
 # 2.60 s with this file (the three steps 3.6 s before, 0.25 s now). With the disk's name changed for a test,
 # postmarketOS's search found it and the phone started as before. Checked by test-initramfs-functions.sh.
 #
-# boot_a is not mkinitfs's /boot/boot.img: since 2 December it carries the 5G modem's device tree changes
-# (docs/5G.md). After mkinitfs, build boot_a's image from /boot/boot.img with
-# tools/5g/pcie1-test-image.py --uc-stream --mhi-region --modem-sid --release, as in docs/MYEOS-ANDROID.md.
+# boot_a is not mkinitfs's /boot/boot.img: it carries the 5G modem's device tree changes (docs/5G.md) and a
+# kernel without its PCIe link wait. After mkinitfs, build boot_a's image from /boot/boot.img with
+# tools/5g/boot-a-image.sh, as in docs/MYEOS-ANDROID.md, "How long a switch takes".
 
 MYEOS_INITFS=${MYEOS_INITFS:-} # empty in the initramfs; test-initramfs-functions.sh points it elsewhere
 

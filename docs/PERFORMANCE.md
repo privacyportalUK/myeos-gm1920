@@ -182,3 +182,8 @@ sooner. Two parts are in `myeos-boost`:
 
 The measurements, what is still slow and how `boot_a` is built are in
 `docs/MYEOS-ANDROID.md`, "How long a switch takes".
+
+Later the same day the kernel's 1.1 s wait at start-up for the 5G modem's
+PCIe link went too (`tools/5g/pcie1-test-image.py --no-link-wait`, in
+`boot_a`): `/init` at 0.75 s after the kernel's start instead of 1.79 s,
+and the login screen's shell ready at 13.25 s instead of 14.3 s.
