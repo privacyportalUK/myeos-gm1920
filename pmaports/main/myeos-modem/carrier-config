@@ -17,6 +17,9 @@
 # network adds 5G to the 4G connection where it can, and the modem falls
 # back to 3G, then 2G, by itself. "5G preferred" means standalone 5G and the
 # modem refuses it (docs/5G.md, sixth step).
+#
+# And it brings mobile data back when NetworkManager has given up on it while the modem was still settling
+# (data_back below).
 set -u
 WANT="ROW_Commercial"
 REPLACE="UK-VoLTE-Vodafone Telefonica_UK_Commercial H3G_UK_Commercial"
@@ -36,6 +39,39 @@ list() {
 		/ID:/ { print s "|" d "|" $2 }'
 }
 
+# Mobile data after a failed start. Until the modem has settled (it picks by the SIM again late in its
+# start, and this script switches the file back), another data connection on the internet APN can come up
+# just before NetworkManager's, and the network then refuses NetworkManager's ("Multiple PDN connection to
+# same APN not allowed"). Most likely it is the one 81voltd opens when the modem's IMS stack asks for it: the
+# only other program seen asking ModemManager for a connection (docs/CELLULAR.md). On 4 December 2026 that
+# happened in 5 of 14 starts, each time the modem appeared to NetworkManager before the second switch (at
+# 22-37 s instead of about 43 s). NetworkManager spends its four tries in under a second and then leaves the profile
+# alone for 5 minutes, so data stayed down for minutes (once until 336 s); a connect by hand then works at
+# once. So, once the modem has settled, the profile NetworkManager itself last tried is connected again: only
+# when that try failed, the device is disconnected with autoconnect on, and mobile data is switched on, so
+# turning data off stays off. At most five times, 30 s apart.
+data_tries=0
+data_back() {
+	[ "$data_tries" -lt 5 ] || return 0
+	[ "$(nmcli radio wwan 2>/dev/null)" = enabled ] || return 0
+	dev=$(nmcli -t -f DEVICE,TYPE,STATE device 2>/dev/null |
+		awk -F: '$2 == "gsm" && $3 == "disconnected" { print $1; exit }')
+	[ -n "$dev" ] || return 0
+	[ "$(nmcli -g GENERAL.AUTOCONNECT device show "$dev" 2>/dev/null)" = yes ] || return 0
+	last=$(journalctl -b -u NetworkManager -o cat --no-pager 2>/dev/null |
+		grep -F "device ($dev): Activation: " | grep -E "Activation: (successful|failed)" | tail -n 1)
+	case "$last" in
+	*"Activation: failed for connection '"*"'") ;;
+	*) return 0 ;;
+	esac
+	name=${last#*failed for connection \'}
+	name=${name%\'}
+	data_tries=$((data_tries + 1))
+	echo "carrier-config: NetworkManager gave up on mobile data while the modem was settling; connecting \"$name\" again"
+	nmcli --wait 60 connection up "$name" ifname "$dev" > /dev/null 2>&1 ||
+		echo "carrier-config: \"$name\" did not connect"
+}
+
 # The modem picks by the SIM again late in its own start-up, after it first
 # answers: so keep watch for the first 10 minutes, and put WANT back each
 # time it has gone (at most three times, so that it never keeps restarting
@@ -45,6 +81,7 @@ switched=0
 moded=0
 said=
 while [ "$(date +%s)" -lt "$end" ]; do
+	switched_now=0
 	cur=$(modes_now)
 	if [ -n "$cur" ] && [ "$cur" != "$WANT_MODES" ] && [ "$moded" -lt 3 ]; then
 		echo "carrier-config: modes were \"$cur\"; setting \"$WANT_MODES\""
@@ -68,6 +105,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		echo "carrier-config: modem chose $active; using $WANT instead"
 		qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
 		switched=$((switched + 1))
+		switched_now=1
 		;;
 	"  ") ;;
 	*)
@@ -75,6 +113,8 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		said=$active
 		;;
 	esac
+	# Not straight after a switch: the modem drops its connections and attaches again first
+	[ "$switched_now" -eq 1 ] || data_back
 	sleep 30
 done
 exit 0

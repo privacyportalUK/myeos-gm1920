@@ -706,15 +706,14 @@ its kernel started. Times run from the confirm button in the tile's dialog.
   instead of 9.5 s and its shell at 13.25 s instead of 14.3 s. Nothing
   failed; the 5G modem's link came up when `x50-up` powered it, and it
   linked to the main modem as before.
-- **Mobile data sometimes stays down for minutes after a start (seen, not
-  changed).** In four of six starts on 4 December, two of them before the
-  partition rule and the initramfs change, NetworkManager's first connect
-  failed with "Multiple PDN connection to same APN not allowed"; it gave
-  up after its retries and data stayed down (in one start until 336 s).
-  It happened each time the modem appeared to NetworkManager before about
-  40 s (22–37 s), and not when it appeared at 43 s. A connect by hand
-  afterwards works at once (`sudo nmcli connection up` with the SIM's
-  profile). Not yet looked into.
+- **Mobile data sometimes stayed down for minutes after a start; fixed.**
+  In 5 of 14 starts on 4 December, some before any of these changes,
+  NetworkManager's first connect was refused ("Multiple PDN connection to
+  same APN not allowed") when the modem appeared before its carrier file
+  had settled, and NetworkManager then waited its fixed 5 minutes (once
+  data came at 336 s). `myeos-carrier-config` now connects it again once
+  the modem has settled: data at 74 s in a start with the race, 48 s
+  otherwise. `docs/CELLULAR.md`, "Mobile data while the modem settles".
 - systemd then needs about 1 s from its start to its first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).

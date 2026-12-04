@@ -32,6 +32,39 @@ are switched off, and calls go over 2G where VoLTE is not up.
 Between uses the phone sits on 4G; 5G is added while data flows, so the top
 bar goes from 4G to 5G and back as that happens.
 
+## Mobile data while the modem settles
+
+In 5 of 14 starts on 4 December 2026, mobile data stayed off for minutes
+(once until 336 s after the kernel's start). NetworkManager's first connect
+was refused by the network: "Multiple PDN connection to same APN not
+allowed". It then spent its four tries in under a second and left the
+profile alone for 5 minutes, its fixed wait; a connect by hand worked at once.
+
+It happened only when the modem appeared to NetworkManager early, at 22 to
+37 s instead of about 43 s. The modem picks a carrier file by the SIM at
+about 13 s and again at about 43 s, and `myeos-carrier-config` switches it
+back to ROW each time; ModemManager shows the modem only after its own
+start-up waits, which come in 10 s steps. In the early starts, about 0.9 s
+after the modem attached to the network, another connection on the internet
+APN came up first. ModemManager logs it only at debug level, which means it
+was asked for over D-Bus and not by NetworkManager's connect. A recording of
+every call to ModemManager during a start showed one other program asking
+for connections: `81voltd`, which opens the data connection the modem's IMS
+stack (VoLTE) asks for; in that start its call was on the `ims` APN, after
+NetworkManager's. So most likely, before the modem has settled, the IMS
+stack asks for the internet APN. A start with the race was not caught while
+recording: with debug logging on, four starts in a row were clean.
+
+`myeos-carrier-config` now brings data back once the modem has settled, on
+each 30 s round of its 10-minute watch except one where it has just switched
+the file. It connects the profile NetworkManager itself last tried, and only
+when that try failed, the modem's device is disconnected with autoconnect on,
+and mobile data is switched on, so data turned off stays off. At most five
+times. `test-data-back.sh` (in myeos-modem) checks those conditions with
+stand-ins for `nmcli` and `journalctl`. Restarted four times afterwards:
+three clean starts, data up at 48.2 s each and nothing done; one start with
+the race, data up at 74.3 s, against 5 to 10 minutes before.
+
 ## How the bars are worked out
 
 From the level of the network type shown, as ModemManager reports it
