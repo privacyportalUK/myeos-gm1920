@@ -538,6 +538,75 @@ MyeOS's animation while the other system starts.
   (OnePlus's) and says so; any other difference in a pair slot A loads from
   slot B still stops it.
 
+## How long a switch takes
+
+Measured on 4 December 2026 on the Mac's clock: the phone's own logs, MyeOS
+over SSH and Android over adb, with each system's uptime giving the moment
+its kernel started. Times run from the confirm button in the tile's dialog.
+
+| | MyeOS → Android | Android → MyeOS |
+|---|---|---|
+| The first system stops | about 16 s, then about 6.4 s | 5 s |
+| Bootloader (its unlocked warning is 5 s of it) | about 6 s | about 6 s |
+| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen |
+| In all | about 70 s, then **27.6 s** | about 34 s |
+
+- **Android waited 30 s for sensors it does not have.** Qualcomm's sensors
+  service (`sensors.ssc.so`) keeps a list of every sensor type it has ever
+  seen in `/mnt/vendor/persist/sensors/sensors_list.txt`, and at each start
+  waits up to 30 s for all of them before it registers; Android's system
+  server waits for it in turn. The list on this phone was written in October
+  2023 by an older OxygenOS, whose sensor firmware had five types the
+  firmware on slot B lacks (`als_motion`, `op_free_fall`,
+  `op_motion_detect`, `pickup`, `printf_ap`), so every start sat out the
+  full 30 s ("some mandatory sensors not available even after 30 seconds,
+  giving up" in the log). Those five lines were taken out, from Android's
+  root shell, in place (the file keeps its owner and label):
+
+  ```sh
+  f=/mnt/vendor/persist/sensors/sensors_list.txt
+  cp -p $f /data/local/tmp/sensors_list.txt.orig
+  grep -v -x -E "als_motion|op_free_fall|op_motion_detect|pickup|printf_ap" $f > /data/local/tmp/sensors_list.new
+  cat /data/local/tmp/sensors_list.new > $f
+  ```
+
+  The service now registers 3.4 s after it starts instead of 34 s, with the
+  same 26 sensors, and Android's start went from 47 s to 15.1 s (its core
+  services 2.8 s instead of 35.2 s). `persist` has no slots and is not in
+  the build, so another phone needs the same edit: the service's log names
+  the missing types. If the firmware gains a type, the service adds it to
+  the list itself. The original list is on the Mac, off the repository
+  (`myeos-recovered/persist-sensors-2026-12-04`).
+- **MyeOS stopped one thing after another.** At a restart systemd stopped
+  the GNOME session (6.5 s; the shell alone takes about 3 s to quit), then
+  the user's service manager (1.9 s, mostly the file indexer), and only then
+  the network, because user sessions are ordered after `network.target`;
+  Wi-Fi's stop then waited 3 s on the firmware (ath10k "failed to install
+  key … -110"). `myeos-quick-stop.service` (in `myeos-slot`) starts with
+  every restart, power-off or halt and sends SIGTERM at once to every
+  session and user manager, `wpa_supplicant` and NetworkManager, so they
+  quit side by side; the units' own stop steps (the 5G modem's storage
+  sync, the sound card's state, the Plymouth screen) run as before. From the
+  restart to Android's kernel went from about 22 s to 12.4 s (the journal
+  alone covered 13.7 s of MyeOS's stop before; the last steps, after the
+  journal ends, are not logged).
+- **Android stops in about 5 s** (its system server 1.3 s, the radio 1 s,
+  then init) and **starts in 15.1 s** to the lock screen: init at 2.1 s,
+  `/data` mounted at 3.5 s, zygote at 6.5 s, the system server at 8.8 s,
+  ready at 12.7 s, the animation done at 15.1 s.
+- **MyeOS starts in about 22.5 s** to the lock screen: kernel 1.9 s, the
+  initramfs 6.4 s, systemd to GDM 7.1 s, GDM's shell 7 s. About 4 s of the
+  initramfs is waiting (1.2 s for udev, 1 s at the key check, 1 s on a
+  first, failed pass over every partition for the MyeOS disk, 1.8 s
+  between opening the disk and checking its root); systemd stops logging
+  for 1.6 s before mounting `/boot` and 1.7 s between NetworkManager taking
+  its bus name and being marked started; and GDM waits for
+  NetworkManager (2.45 s), through `systemd-user-sessions` and
+  `network.target`. `myeos-5g.service` (34.6 s, bringing the 5G modem up)
+  holds back `multi-user.target` but not the screen.
+- **The bootloader's 6 s** cannot change (its warning is in the signed
+  bootloader; above).
+
 ## Ghost mode
 
 Android already has the mechanism: an ephemeral user. It is removed when

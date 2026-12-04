@@ -1,0 +1,14 @@
+[Unit]
+Description=MyeOS: stop the sessions and the network side by side at a restart or power-off
+Documentation=https://github.com/privacyportalUK/myeos-gm1920/blob/main/docs/MYEOS-ANDROID.md
+# Starts as soon as a restart or power-off begins (no ordering: it runs beside the stop jobs). See the
+# script for why.
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/myeos/myeos-quick-stop
+TimeoutStartSec=10
+
+[Install]
+WantedBy=reboot.target poweroff.target halt.target

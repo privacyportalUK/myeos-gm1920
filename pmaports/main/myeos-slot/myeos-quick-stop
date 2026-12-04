@@ -1,0 +1,18 @@
+#!/bin/sh
+# MyeOS: the first moment of a restart or power-off (myeos-quick-stop.service, wanted by reboot.target and
+# poweroff.target). Sends SIGTERM, at once, to every process of the logged-in sessions and to the network
+# services, beside systemd's own stop jobs.
+#
+# systemd stops these one after another: the user's GNOME session (its shell takes about 3 s to quit), then
+# the user's service manager (the file indexer about 2 s), and only then the network, because user sessions
+# are ordered after network.target; Wi-Fi's own stop then waits 3 s for the firmware to answer a key removal
+# that never comes. Measured on 4 December 2026 at a switch to MyeOS Android: 13.7 s from the restart to the
+# end of the journal, 12 s of it this chain. Signalled together, they quit side by side; systemd's stop jobs
+# then find them gone. Nothing else changes: each process gets the SIGTERM it would have got, only sooner,
+# and the units' own stop steps (the 5G modem's storage sync, the sound card's state, the random seed, the
+# Plymouth screen) run as before.
+#
+# systemctl reaches systemd over its private socket, so this does not depend on D-Bus still being there.
+systemctl kill --signal=SIGTERM 'session-*.scope' 'user@*.service' \
+	wpa_supplicant.service NetworkManager.service 2>/dev/null
+exit 0

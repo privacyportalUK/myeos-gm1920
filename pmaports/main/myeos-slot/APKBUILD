@@ -8,7 +8,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-slot
 pkgver=1.3.1
-pkgrel=0
+pkgrel=1
 pkgdesc="MyeOS: A/B slot control and the MyeOS Android switch tile for the OnePlus 7 Pro 5G"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -22,6 +22,8 @@ source="
 	slot.conf
 	myeos-slot-boot.service
 	myeos-switch-slot@.service
+	myeos-quick-stop
+	myeos-quick-stop.service
 	50-myeos-slot.rules
 	slot-switch-extension.js
 	slot-switch-metadata.json
@@ -39,6 +41,13 @@ package() {
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-slot-boot.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-slot-boot.service
+	install -Dm755 "$srcdir"/myeos-quick-stop -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/myeos-quick-stop.service -t "$pkgdir"/usr/lib/systemd/system
+	local t
+	for t in reboot poweroff halt; do
+		mkdir -p "$pkgdir"/usr/lib/systemd/system/$t.target.wants
+		ln -s ../myeos-quick-stop.service "$pkgdir"/usr/lib/systemd/system/$t.target.wants/myeos-quick-stop.service
+	done
 	install -Dm644 "$srcdir"/50-myeos-slot.rules -t "$pkgdir"/usr/share/polkit-1/rules.d
 	local ext="$pkgdir"/usr/share/gnome-shell/extensions/slot-switch@myeos
 	install -Dm644 "$srcdir"/slot-switch-extension.js "$ext"/extension.js
@@ -52,6 +61,8 @@ ce176d6d6a3ddbb1e57107c7105082bd90ba3b5633347a22a96f5bec91a7a1d6f07cc3551c6e4adb
 d9f9fcbae524bea4cfbbe40ae94ecb1bab3e49fe5b4a45033f297b7f247d98392eb9b5fa71fbcca56d4acfdcfe55adc0c659f6dbe3ae674e55d7b619a3575644  slot.conf
 a165f89db81e73498381d9eaef39abb23da26b2be04abfe5daea1bd2ae72e7682dbe583d349a630a30934a8b03c87b1cf3b06ad3ef64ed4dd60a30cbc800cb76  myeos-slot-boot.service
 031cfa0bad44840d6d48ca2d2f1ec35e92d1032d9fb0b7526dc61ab6454b3bad34e8a89e4375a6e61bbcb6885c7ddf95e7d62c0d17e3012da7fc00b002bfcdbd  myeos-switch-slot@.service
+d8a982542f04b86acb73b2d270344094c4ac993ef2ae4781d3d31855f1f997eedbea94a252e89bd0572d4f94f3420102f8d7f754c0006e0d26835c74498f8137  myeos-quick-stop
+f5c2d4254110437d392843cb3a0c0a41c5c5ae14bd67c6ab62b0f7fe427f57e440d9283be1f54d77229fa54c570fcc109de0c7f4e731fb65e33f8c8e2f004cbd  myeos-quick-stop.service
 eb9ec36683fa33905aa67760e7ca7df38955730a26b2ded132e047b5c68f2943e84436f37b518ec45a4537247fed678712aadec973d73c5438796de454acbdd9  50-myeos-slot.rules
 800234baf303c464502fe2d510558986179668d8192acf835ff31fe0f612665174b631b8549719bdd50880220fe4988fd0dc518bcc216c4198193f0481af7740  slot-switch-extension.js
 a3298c7570e89a6c21bd691245c2063fa270a54dbd9f2c79c8a2410a950545c5fed1a7c3972f809a1bdd6001419611dd33cd3c26f124782b0e7abfc61a2c5693  slot-switch-metadata.json
