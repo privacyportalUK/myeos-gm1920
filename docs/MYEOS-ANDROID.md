@@ -548,8 +548,8 @@ its kernel started. Times run from the confirm button in the tile's dialog.
 |---|---|---|
 | The first system stops | about 16 s, then about 6.4 s | 5 s |
 | Bootloader (its unlocked warning is 5 s of it) | about 6 s | about 6 s |
-| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen, then about 3 s less |
-| In all | about 70 s, then **27.6 s** | about 34 s, then about 31 s |
+| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen, then about 3 s less, then about 3.5 s less again |
+| In all | about 70 s, then **27.6 s** | about 34 s; about 27.5 s expected now, not yet timed as a switch |
 
 - **Android waited 30 s for sensors it does not have.** Qualcomm's sensors
   service (`sensors.ssc.so`) keeps a list of every sensor type it has ever
@@ -624,18 +624,63 @@ its kernel started. Times run from the confirm button in the tile's dialog.
   at 13 s instead of 15.4 s and its shell at 17.8 s instead of 20.9 s;
   `/`, `/boot` and `modem_b` mounted and nothing failed. systemd still
   waits 1.4 s after udev's first pass before it mounts `/boot`.
-- **The initramfs still waits about 4 s** (pmOS's `init_2nd.sh`, measured
-  in the kernel log of the same restart, 6 s from `/init` to the switch to
-  systemd): 1.3 s for udev to settle; 1 s at the key check, which polls
-  once a second even when no key is held; 1 s for a `blkid` scan and
-  `fdisk` over the 19 partitions before the MyeOS disk; and 1.7 s between
-  opening the disk and checking its root, where full `blkid` scans of
-  every block device run again (`blkid --uuid` for the root,
-  `blkid --label pmOS_install`). Hooks run in
-  their own shell and cannot change these steps, so cutting them means
-  MyeOS's own copy of pmOS's stage-2 functions in the initramfs and a new
-  `boot_a`; not done yet. systemd then needs 1.1 s from its start to its
-  first job.
+- **The initramfs took 6 s; now 2.6 s.** pmOS's `init_2nd.sh` (measured
+  in the kernel log, from `/init` to the switch to systemd) spent 3.6 s in
+  three steps: the key check, which starts the check beside the boot and
+  then sleeps a whole second before it looks (1 s with no key held);
+  finding the MyeOS disk, with a `blkid` scan of all of the phone's 145
+  block devices (0.65–0.9 s each) and then `fdisk` over about two dozen
+  partitions before it (1 s); and, once the disk is open, two more full
+  `blkid` scans, for the root's UUID and for the installer's label (1.7 s).
+  Hooks run in their own shell and cannot change these steps, so
+  `myeos-boost` now puts its own `/init_functions_2nd.sh` in the initramfs
+  (`initramfs-functions.sh`; pmOS's file is beside it and read first, so
+  every other step is pmOS's). The key check looks every 50 ms; the disk is
+  the partition named `myeos`, which the kernel names in sysfs, so no
+  device is read to find it, and only its root partition is read, for the
+  UUID; the installer check reads only the root partition's label. Each
+  step falls back to pmOS's own when anything differs: with the name
+  changed for a test image, pmOS's search found the disk and the phone
+  started as usual. The three steps take 0.25 s now.
+  `test-initramfs-functions.sh` checks them on the running phone without
+  changing anything.
+- **On the first restart from the new `boot_a`,** counted from the
+  kernel's start and set against the start before it: the switch to
+  systemd at 4.4 s instead of 7.8 s, `/boot` mounted at 8.6 s instead of
+  12.05 s, NetworkManager up at 9.4 s instead of 12.9 s, GDM started at
+  9.5 s instead of 13 s and its shell at 14.3 s instead of 17.8 s. Nothing
+  failed; the 5G modem came up and linked, and Wi-Fi and mobile data
+  connected.
+- **`boot_a` is not `/boot/boot.img`.** Since 2 December it carries the 5G
+  modem's device tree changes (`docs/5G.md`, stage 5, twelfth step), and
+  `mkinitfs` builds `/boot/boot.img` with the stock device tree: written
+  straight to `boot_a`, it would take the 5G modem away. This is how the new
+  image was made (`pcie1-test-image.py` on the old `/boot/boot.img` gives
+  the old `boot_a` byte for byte, so nothing else changes):
+
+  ```sh
+  sudo mkinitfs                     # on the phone: /boot/boot.img
+  scp myeos:/boot/boot.img .        # on the computer, then:
+  python3 tools/5g/pcie1-test-image.py --uc-stream --mhi-region --modem-sid --release boot.img boot_a.img
+  # once from memory: on the phone sudo systemctl reboot --reboot-argument=bootloader, then
+  fastboot boot boot_a.img
+  # then on the phone, as root, and read it back:
+  dd if=boot_a.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync
+  ```
+
+  The image from before is on the phone as
+  `/var/lib/boot_a-before-initramfs-quick.img`.
+- **Still in the initramfs, 2.6 s:** udev's first pass and settle 1.2 s;
+  the framebuffer, Plymouth and the charge hold 0.75 s; the root
+  filesystem's check and mount 0.3 s.
+- **Before the initramfs, about 1.1 s for the 5G modem's PCIe link.** The
+  second PCIe controller probes while the 5G modem is still off (`x50-up`
+  powers it later) and waits about 1.1 s for a link before "Device not
+  found". In three of four starts that wait came before `/init`, which
+  then ran at 1.76–1.79 s; in the fourth it came later and `/init` ran at
+  0.70 s. A device tree change might let the controller come up without
+  waiting; not tried, since it touches the 5G modem's start.
+- systemd then needs about 1 s from its start to its first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).
 

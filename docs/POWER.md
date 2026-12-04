@@ -142,11 +142,15 @@ The package has not been built. The files are on the phone at the paths in the
 APKBUILD. After changing the hook:
 
     mkinitfs
-    dd if=/boot/boot.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync
 
 `mkinitfs` builds `/boot/boot.img` but does not write it to the partition.
-The boot image from before the hook is kept on the phone as
-`/var/lib/boot_a-before-charge-hold.img`.
+Do not write `/boot/boot.img` to `boot_a` as it is: since 2 December 2026
+`boot_a` also carries the 5G modem's device tree changes, which
+`/boot/boot.img` does not have. Build `boot_a`'s image from it with
+`tools/5g/pcie1-test-image.py --release` as in `docs/MYEOS-ANDROID.md`, "How
+long a switch takes". The boot image from before the hook is kept on the
+phone as `/var/lib/boot_a-before-charge-hold.img`; it is older than the 5G
+work, so it has neither.
 
 ## Getting in when the phone will not stay up
 

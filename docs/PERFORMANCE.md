@@ -165,3 +165,20 @@ the Wayland protocol log); `tools/launcher/perf-probe.sh` and
 shell's frames for three minutes after a login). The probe loads at a
 login, because GNOME Shell keeps an extension's first code until the
 session ends.
+
+## Start-up, 4 December 2026
+
+Work on switching between MyeOS and MyeOS Android also made MyeOS start
+sooner. Two parts are in `myeos-boost`:
+
+- `99-zz-myeos-partitions.rules`: systemd no longer tracks the 114
+  partitions MyeOS does not use (1,324 device units down to 417). About 3 s
+  sooner to the login screen.
+- `initramfs-functions.sh`: MyeOS's own versions of three of
+  postmarketOS's initramfs steps (the key check's one-second sleep, and
+  three full `blkid` scans of all 145 block devices). The initramfs takes
+  2.6 s instead of 6.05 s, and the login screen's shell was ready at 14.3 s
+  after the kernel's start instead of 17.8 s.
+
+The measurements, what is still slow and how `boot_a` is built are in
+`docs/MYEOS-ANDROID.md`, "How long a switch takes".

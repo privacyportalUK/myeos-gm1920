@@ -1,20 +1,26 @@
 # MyeOS touch boost: the CPU and GPU clocks' floor goes up while the screen is
 # touched, so what a touch starts runs at speed from its first moment. A small
-# Rust daemon, standard library only. Also the udev rule that keeps systemd from tracking the phone's
-# partitions MyeOS does not use (99-zz-myeos-partitions.rules). See docs/PERFORMANCE.md.
+# Rust daemon, standard library only. Also, for a quicker start: the udev rule that keeps systemd from
+# tracking the phone's partitions MyeOS does not use (99-zz-myeos-partitions.rules), and MyeOS's own
+# versions of three slow steps of postmarketOS's initramfs (initramfs-functions.sh, with
+# 50-myeos-boost.files putting it in the initramfs; test-initramfs-functions.sh is run by hand). See
+# docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
-# hand at the paths below (2 December 2026).
+# hand at the paths below (2 December 2026; the initramfs files on 4 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
-pkgrel=1
-pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched"
+pkgrel=2
+pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched; a quicker start"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
 license="MIT"
+# postmarketos-initramfs: initramfs-functions.sh reads its stage-2 functions
+depends="postmarketos-initramfs"
 makedepends="cargo"
-options="!check"
+install="$pkgname.post-install"
+options="!check" # test-initramfs-functions.sh is run by hand on the phone
 source="
 	Cargo.toml
 	Cargo.lock
@@ -23,6 +29,8 @@ source="
 	boost-reset
 	myeos-boost.service
 	99-zz-myeos-partitions.rules
+	initramfs-functions.sh
+	50-myeos-boost.files
 "
 
 build() {
@@ -35,6 +43,9 @@ package() {
 	install -Dm644 "$srcdir"/boost.conf -t "$pkgdir"/etc/myeos
 	install -Dm644 "$srcdir"/myeos-boost.service -t "$pkgdir"/usr/lib/systemd/system
 	install -Dm644 "$srcdir"/99-zz-myeos-partitions.rules -t "$pkgdir"/usr/lib/udev/rules.d
+	install -Dm755 "$srcdir"/initramfs-functions.sh \
+		"$pkgdir"/usr/share/myeos/initramfs/init_functions_2nd.sh
+	install -Dm644 "$srcdir"/50-myeos-boost.files -t "$pkgdir"/usr/share/mkinitfs/files-extra
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-boost.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
@@ -48,4 +59,6 @@ beca056259f9396eaad5139fd93a6f85059b9c0cd08414606941ed8d093976c68da8ce303c5764f4
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
 ec4a1c06cab6a2a2394fc763a7118bbe4d356e3d200040fdb6385a3ae930888262c9958ce58e872afabb244d4eba7cd78718aaea5b2064f62cdb861752610aa3  99-zz-myeos-partitions.rules
+00d4e398a95a4496ff9f0d3c56cf5a22600a9da67565123ba0e9da62b9913a0e003fbb7cbdc1e1963284b6bd03e647d7690c396f306af6f11ad2dffeadab95f0  initramfs-functions.sh
+b5a03e5a44a500cf875b388435fdb692b1619102416e417aef66794ee893320968b23eb1d8d6f52b301188ea9c01f1692a33a848c235984ba725541d297be75a  50-myeos-boost.files
 "
