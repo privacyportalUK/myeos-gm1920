@@ -12,6 +12,11 @@
 # and the units' own stop steps (the 5G modem's storage sync, the sound card's state, the random seed, the
 # Plymouth screen) run as before.
 #
+# The Wi-Fi wait stays, now beside the rest: the phone's Wi-Fi firmware never confirms a key removal, at any
+# disconnect, not only here (nmcli device disconnect wlan0 takes 3.4 s, ath10k "failed to install key ... -110").
+# SIGKILL for wpa_supplicant does not help: the kernel then removes the keys itself and waits the same 3 s
+# (tried on 4 December 2026). Only a change in the Wi-Fi driver would take it away.
+#
 # systemctl reaches systemd over its private socket, so this does not depend on D-Bus still being there.
 systemctl kill --signal=SIGTERM 'session-*.scope' 'user@*.service' \
 	wpa_supplicant.service NetworkManager.service 2>/dev/null

@@ -1,0 +1,16 @@
+# MyeOS: no systemd device units for the phone's own partitions that MyeOS does not use.
+#
+# The phone's storage has 118 partitions (Android's, the firmware's, both slots), and udev gives each about ten
+# names (by-partlabel, by-partuuid, by-diskseq, four by-path, ...). systemd made a device unit for every one of
+# them: 1,324 units, and about 0.9 s of systemd's CPU for each pass of events over the block devices, several
+# passes at every start. On 4 December 2026 that showed as systemd standing still for about 1.6 s at a time
+# while MyeOS started (the /boot mount and network.target each waited that long with nothing left to wait for).
+#
+# Only these stay: myeos (the MyeOS disk, root and /boot inside it), persist
+# (tqftpserv-populate-readwrite.service requires its device unit) and modem_a and modem_b (x50-up mounts
+# modem_b). Everything else keeps its /dev node and every /dev/disk link (udev still makes those: rmtfs,
+# myeos-slot, the installer and the 5G tools open partitions by path); only systemd stops tracking it. A
+# partition mounted by hand still mounts. To give one back, add its GPT name to the list.
+#
+# After 99-systemd.rules, which tags every block device.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", KERNEL=="sd[a-f]*", ENV{ID_PART_ENTRY_NAME}!="myeos|persist|modem_a|modem_b", TAG-="systemd"

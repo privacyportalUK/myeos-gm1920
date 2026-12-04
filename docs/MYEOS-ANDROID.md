@@ -548,8 +548,8 @@ its kernel started. Times run from the confirm button in the tile's dialog.
 |---|---|---|
 | The first system stops | about 16 s, then about 6.4 s | 5 s |
 | Bootloader (its unlocked warning is 5 s of it) | about 6 s | about 6 s |
-| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen |
-| In all | about 70 s, then **27.6 s** | about 34 s |
+| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen, then about 3 s less |
+| In all | about 70 s, then **27.6 s** | about 34 s, then about 31 s |
 
 - **Android waited 30 s for sensors it does not have.** Qualcomm's sensors
   service (`sensors.ssc.so`) keeps a list of every sensor type it has ever
@@ -586,24 +586,56 @@ its kernel started. Times run from the confirm button in the tile's dialog.
   every restart, power-off or halt and sends SIGTERM at once to every
   session and user manager, `wpa_supplicant` and NetworkManager, so they
   quit side by side; the units' own stop steps (the 5G modem's storage
-  sync, the sound card's state, the Plymouth screen) run as before. From the
-  restart to Android's kernel went from about 22 s to 12.4 s (the journal
-  alone covered 13.7 s of MyeOS's stop before; the last steps, after the
-  journal ends, are not logged).
+  sync, the sound card's state, the Plymouth screen) run as before. The
+  journal now covers 5.3 s of MyeOS's stop instead of 13.7 s, and from the
+  restart to the next kernel went from about 22 s to 12.3–12.4 s (the last
+  steps, after the journal ends, are not logged). Right after a login it
+  is 5.9 s, because the file indexer is still busy and takes 3.3 s to quit.
+- **Wi-Fi's 3 s is now the longest part of MyeOS's stop.** The phone's Wi-Fi
+  firmware never confirms a key removal, at any disconnect, not only at a
+  restart: `nmcli device disconnect wlan0` takes 3.4 s, with the same
+  "-110". While it waits, the kernel holds the network locks, so
+  NetworkManager, the USB network's stop and then `rmtfs` wait too.
+  SIGKILL for `wpa_supplicant` does not help: the kernel then removes the
+  keys itself and waits the same 3 s (tried on 4 December). Only a change
+  in the Wi-Fi driver (ath10k) would take it away, and it would take 3 s
+  off every Wi-Fi disconnect as well.
 - **Android stops in about 5 s** (its system server 1.3 s, the radio 1 s,
   then init) and **starts in 15.1 s** to the lock screen: init at 2.1 s,
   `/data` mounted at 3.5 s, zygote at 6.5 s, the system server at 8.8 s,
   ready at 12.7 s, the animation done at 15.1 s.
-- **MyeOS starts in about 22.5 s** to the lock screen: kernel 1.9 s, the
-  initramfs 6.4 s, systemd to GDM 7.1 s, GDM's shell 7 s. About 4 s of the
-  initramfs is waiting (1.2 s for udev, 1 s at the key check, 1 s on a
-  first, failed pass over every partition for the MyeOS disk, 1.8 s
-  between opening the disk and checking its root); systemd stops logging
-  for 1.6 s before mounting `/boot` and 1.7 s between NetworkManager taking
-  its bus name and being marked started; and GDM waits for
-  NetworkManager (2.45 s), through `systemd-user-sessions` and
-  `network.target`. `myeos-5g.service` (34.6 s, bringing the 5G modem up)
-  holds back `multi-user.target` but not the screen.
+- **MyeOS started in about 22.5 s** to the lock screen: kernel 1.9 s, the
+  initramfs 6.4 s, systemd to GDM 7.1 s, GDM's shell 7 s. GDM waits for
+  NetworkManager (through `systemd-user-sessions` and `network.target`),
+  and `myeos-5g.service` (34.6 s, bringing the 5G modem up) holds back
+  `multi-user.target` but not the screen.
+- **systemd no longer tracks Android's partitions.** The phone's storage
+  has 118 partitions and udev gives each about ten names, so systemd kept
+  1,324 device units, and each pass of events over the block devices cost
+  it about 0.9 s of CPU: it stood still for about 1.6 s at a time during
+  the start (before mounting `/boot`, and between NetworkManager taking its
+  bus name and being marked started). `99-zz-myeos-partitions.rules` (in
+  `myeos-boost`) drops systemd's tag from every partition except `myeos`,
+  `persist`, `modem_a` and `modem_b`; their `/dev` nodes and `/dev/disk`
+  links stay, so everything that opens a partition by path works as
+  before. 417 device units now. On the next restart, counted from the
+  kernel's start and set against the start before (which came from
+  Android), NetworkManager was up at 12.9 s instead of 15.4 s, GDM started
+  at 13 s instead of 15.4 s and its shell at 17.8 s instead of 20.9 s;
+  `/`, `/boot` and `modem_b` mounted and nothing failed. systemd still
+  waits 1.4 s after udev's first pass before it mounts `/boot`.
+- **The initramfs still waits about 4 s** (pmOS's `init_2nd.sh`, measured
+  in the kernel log of the same restart, 6 s from `/init` to the switch to
+  systemd): 1.3 s for udev to settle; 1 s at the key check, which polls
+  once a second even when no key is held; 1 s for a `blkid` scan and
+  `fdisk` over the 19 partitions before the MyeOS disk; and 1.7 s between
+  opening the disk and checking its root, where full `blkid` scans of
+  every block device run again (`blkid --uuid` for the root,
+  `blkid --label pmOS_install`). Hooks run in
+  their own shell and cannot change these steps, so cutting them means
+  MyeOS's own copy of pmOS's stage-2 functions in the initramfs and a new
+  `boot_a`; not done yet. systemd then needs 1.1 s from its start to its
+  first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).
 
