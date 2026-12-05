@@ -550,8 +550,8 @@ dialog to the other system's lock screen.
 |---|---|---|
 | The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December | about 5.3 s |
 | Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s |
-| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening |
-| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening |
+| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it) | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening |
+| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening |
 
 MyeOS's own start after the changes of 5 December: the login screen's shell
 ready 11.7 s after the kernel's start on a restart, 12.3 s when coming from
@@ -801,8 +801,8 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   stack, Bluetooth and ten other services out of the start; the lock screen
   came no sooner (11.33 s against 11.31 s with the login screen, 13.8 to
   14.1 s against 13.5 s with automatic login), and Wi-Fi came later.
-- **Still the longest parts:** Android's own start (17.4 to 17.7 s, the
-  screen enabled at 16.3 s), the bootloader, and MyeOS's stop. In the
+- **Still the longest parts:** Android's own start (15.1 s with the SAR
+  fix, the screen enabled at 13.7 s), the bootloader, and MyeOS's stop. In the
   evening run MyeOS's stop was 7.4 s: Wi-Fi's 3 s wait for the firmware
   (above) held up NetworkManager, the modem's remotefs service waited for
   it, and the user's GNOME Shell exited only after NetworkManager (5.5 s
@@ -811,6 +811,76 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
 - systemd then needs about 1 s from its start to its first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).
+- **Android's system server waited about 3 s for the sensors service at
+  every start on 5 December; fixed** (DeviceStateManagerService, 2.9 to
+  3.0 s, then the window manager's own wait for it): the sensors service
+  was waiting for a SAR sensor that was not really there, because of a
+  wrong setting for the SAR chip (next section). With the fix, in two
+  switches the same morning: Android's activity manager ready at 12.8 s
+  instead of 14.8 s, the screen enabled at 13.7 s instead of 15.6 s, and
+  the lock screen at 15.1 s instead of 16.9 s after Android's kernel
+  started. The whole switch was 30.5 s against 31.3 s: MyeOS had been
+  running for an hour that time, and its stop and the bootloader took
+  15.4 s against 14.4 s.
+- **Not worth changing:** skipping the sensor service in
+  DeviceStateManagerService (the window manager waits for it right after),
+  and the end of the boot animation (16.3 to 17.7 s is SystemUI drawing the
+  lock screen and the wallpaper; the fade itself is about 0.1 s). On
+  5 December Android's kernel also took 1 s longer in the fuel gauge's
+  driver (it waited 18 times instead of 2 for the gauge to leave its
+  configuration mode), which depends on the battery's state.
+
+## Android's SAR sensor
+
+The SAR sensor (a Semtech SX932X) tells the modem when the phone is against
+the body, so that it can lower its transmit power. Until 5 December 2026
+MyeOS Android had none.
+
+- **Found** with `tools/sensors/ssc-lookup`, which asks the sensor DSP which
+  sensors it has, read-only. On MyeOS Linux: one SAR sensor, `SX932X_SAR`
+  (Semtech), answering in 1 ms. In Android: none, once started. During
+  Android's start one appeared for a moment, so the sensors service
+  (`sensors.ssc.so`) sometimes found it and then waited 3 s for an answer
+  that never came ("timeout while waiting for attributes, pending = 1",
+  "failed to create sensor sar"): in all three starts on 5 December, not on
+  4 December.
+- **Why.** Both systems run the same sensor DSP firmware
+  (`SLPI.HY.2.2-00083`). MyeOS Linux gives it the phone's own stock sensor
+  files (`firmware-oneplus-guacamoleg`), where the chip is at I2C address
+  0x2C with IRQ 87 and two supplies. MyeOS Android's vendor files are the
+  4G model's (`vendor/oneplus/guacamole`), whose `msmnile_sx932x.json` is
+  Qualcomm's reference: address 0x28, IRQ 119, one supply. The 4G files do
+  have the GM1920's values, in `msmnile_sx932x_op.json` under the name
+  `sx932x_op_0_platform`, but this firmware only reads
+  `sx932x_0_platform`. The sensor DSP keeps what it read in its registry on
+  `persist` (`sensors/registry/registry/sx932x_0_platform.config`), where
+  the reference values had been since an earlier system (the files are
+  dated 1970, written before that system had the time).
+- **Fix.** `tools/android/sar-config.py`, run by `build.sh`, writes
+  `msmnile_sx932x.json` from the `_op` file with the group's name changed:
+  then it is the stock file, value for value. The five settings that differ
+  get version 1 instead of 0, so that the sensor DSP replaces what it
+  stored on `persist` (its registry keeps an item until a config brings a
+  higher version). Nothing from the vendor files is in this repository.
+  The `persist` sensor files before the change are on the Mac, off the
+  repository (`myeos-recovered/persist-sensors-registry-2026-12-05`).
+- **Checked on 5 December 2026** (package `myeos-android-20261205`,
+  installed with `--update`; only that file differs from the build before).
+  At the first start the sensor DSP rewrote the stored entry itself (the
+  five settings at version 1 with the stock values), so `persist` needed no
+  editing by hand. `ssc-lookup sar` in Android: one sensor, `SX932X_SAR`
+  (Semtech), answering in 1 ms, as on MyeOS Linux. Android lists 27
+  sensors instead of 26: `SX932X_SAR` (`qti.sensor.sar`) is new beside the
+  `SX9324_SAR` entry (`qti.sensor.sars`) it already had. The sensors
+  service was ready 3.7 s after it started instead of 6.5 s, with no
+  timeout, and DeviceStateManagerService took 4 ms instead of 3,018 ms.
+  MyeOS Linux's SAR sensor is unchanged (it reads its own copy of the
+  registry).
+- **Not seen from here:** whether the modem now lowers its power near the
+  body. Android shows the sensor but does not switch it on itself
+  (`dumpsys sensorservice` lists it inactive); the modem would read it
+  inside the sensor DSP, as presumably on stock OxygenOS and on MyeOS
+  Linux.
 
 ## Ghost mode
 

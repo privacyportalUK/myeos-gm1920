@@ -6,7 +6,8 @@
 #      or made active from Android; the device tree includes vendor/extra/BoardConfigExtra.mk
 #   3. vendor/extra from vendor-extra/: myeos-slot for the vendor partition, the MyeOS app (switch and ghost
 #      tiles, in place of the Updater) and its overlays and SELinux policy
-#   4. vendor/oneplus/guacamoleg from the phone's own slot B images (radio-from-backup.sh), if not made yet
+#   4. vendor/oneplus/guacamoleg from the phone's own slot B images (radio-from-backup.sh), if not made yet;
+#      the SAR sensor's settings in the 4G model's vendor files made the GM1920's (sar-config.py)
 #   5. breakfast guacamoleg && m bacon (or the modules named in MODULES, for a quicker check)
 set -eo pipefail
 TOP=${1:-$HOME/lineage}
@@ -47,6 +48,8 @@ done
 rsync -a --delete "$HERE/vendor-extra/" "$TOP/vendor/extra/"
 
 [ -s vendor/oneplus/guacamoleg/guacamoleg-vendor.mk ] || "$HERE/radio-from-backup.sh" "$IMG" "$TOP" b
+# The GM1920's SAR sensor settings in place of the 4G model's reference ones (sar-config.py says why)
+python3 "$HERE/sar-config.py" "$TOP/vendor/oneplus/guacamole/proprietary/vendor/etc/sensors/config"
 
 # envsetup and breakfast are not written for set -e
 set +e
