@@ -1,0 +1,47 @@
+From 42a698d20b2898a61bca53e2c702c62365ecd1a5 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Sat, 5 Dec 2026 05:15:18 +0000
+Subject: [PATCH] wifi: ath10k: snoc: Don't wait for a pairwise key's removal
+
+A pairwise key is removed by installing cipher "none" in its place, and
+ath10k_install_key() then waits up to 3 s for the firmware's security
+indication. The WCN3990 firmware on the OnePlus 7 Pro 5G never sends one
+for a removal, so every disconnect logged
+
+  failed to install key for vdev 0 peer <bssid>: -110
+
+3.1 s after the deauthentication, and for those 3 s conf_mutex and the
+RTNL were held: NetworkManager, the USB network's stop and the modem's
+remotefs service waited behind it at every power-off and restart, and
+`nmcli device disconnect wlan0` took 3.4 s.
+
+Return once the removal is sent, for pairwise keys on the snoc bus. The
+firmware processes WMI commands in order, so nothing sent afterwards can
+overtake the removal. Group keys, which are replaced with junk rather
+than removed, still wait.
+---
+ drivers/net/wireless/ath/ath10k/mac.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index f5822b7..8e21065 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -324,6 +324,17 @@ static int ath10k_install_key(struct ath10k_vif *arvif,
+ 	if (ret)
+ 		return ret;
+ 
++	/* A pairwise key is removed by installing cipher "none" in its place.
++	 * The WCN3990 firmware (snoc) does not answer that with a security
++	 * indication, so the wait below ran out at every disconnect: 3 s with
++	 * conf_mutex and the RTNL held, which also stalled the rest of the
++	 * network stack. The firmware handles WMI commands in the order they
++	 * are sent, so nothing sent after the removal can overtake it.
++	 */
++	if (cmd == DISABLE_KEY && !(flags & WMI_KEY_GROUP) &&
++	    ar->hif.bus == ATH10K_BUS_SNOC)
++		return 0;
++
+ 	time_left = wait_for_completion_timeout(&ar->install_key_done, 3 * HZ);
+ 	if (time_left == 0)
+ 		return -ETIMEDOUT;

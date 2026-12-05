@@ -608,7 +608,11 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   SIGKILL for `wpa_supplicant` does not help: the kernel then removes the
   keys itself and waits the same 3 s (tried on 4 December). Only a change
   in the Wi-Fi driver (ath10k) would take it away, and it would take 3 s
-  off every Wi-Fi disconnect as well.
+  off every Wi-Fi disconnect as well. **Changed on 5 December:** kernel
+  patch 0052 returns once a pairwise key's removal is sent, on this phone's
+  Wi-Fi bus only; built as a module and installed in `updates/` until the
+  kernel is rebuilt (`tools/wifi/ath10k/README.md`). `nmcli device
+  disconnect wlan0` now takes 0.52 s instead of 3.53 s.
 - **Android stops in about 5 s** (its system server 1.3 s, the radio 1 s,
   then init) and **starts in 15.1 s** to the lock screen: init at 2.1 s,
   `/data` mounted at 3.5 s, zygote at 6.5 s, the system server at 8.8 s,
@@ -806,8 +810,8 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   evening run MyeOS's stop was 7.4 s: Wi-Fi's 3 s wait for the firmware
   (above) held up NetworkManager, the modem's remotefs service waited for
   it, and the user's GNOME Shell exited only after NetworkManager (5.5 s
-  after the tap; the file indexer at 6.8 s). A Wi-Fi driver that does not
-  wait for the key removal would take about 3 s off.
+  after the tap; the file indexer at 6.8 s). The Wi-Fi driver no longer
+  waits for the key removal since 5 December (above).
 - systemd then needs about 1 s from its start to its first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).
