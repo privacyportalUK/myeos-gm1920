@@ -1,0 +1,10 @@
+[Unit]
+Description=MyeOS: make sure a session from automatic login is locked
+After=org.gnome.Shell@wayland.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/myeos/start-locked check
+
+[Install]
+WantedBy=graphical-session.target

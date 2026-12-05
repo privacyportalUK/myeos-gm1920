@@ -194,3 +194,10 @@ because a udev tag stays once set; the sensor DSP's 3,630-line log flood
 kept systemd waiting on journald; and the PMIC clock driver set the clock to
 1970 in mid-start, so journald rotated its journal. The login screen's shell
 is now ready 11.7 s after the kernel's start (15.3 s that morning).
+
+Later on 5 December: udev's coldplug replays devices only (0.4 s), and the
+phone starts straight into the owner's session behind its lock screen
+(`docs/SECURITY.md`, "Automatic login, started locked"). The lock screen
+then shows at 13.5 to 14.3 s and the desktop is there at once after the
+PIN. The session's GNOME Shell needs about 2.3 s more than the login
+screen's before it shows anything; that is the next thing to look at.

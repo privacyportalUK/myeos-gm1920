@@ -1,0 +1,8 @@
+{
+  "uuid": "autolock@myeos",
+  "name": "MyeOS: start locked",
+  "description": "Locks a session that GDM started by automatic login before the desktop is ever drawn, and notes the first unlock for auto-reboot.",
+  "shell-version": ["48"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/privacyportalUK/myeos-gm1920"
+}

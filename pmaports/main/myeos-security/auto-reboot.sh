@@ -8,7 +8,13 @@
 # more exposed "after first unlock" state for as long as it has power.
 #
 # The clock starts when the session locks and is cleared by any unlock. With
-# nobody logged in there is nothing to protect, so nothing happens. A reboot
+# nobody logged in there is nothing to protect, so nothing happens. Like
+# GrapheneOS, it only runs once the phone has been unlocked since it started:
+# with automatic login (myeos-autologin) the session starts locked, and a
+# phone nobody has unlocked is already as it would be after a reboot. An
+# unlock counts when seen here or when autolock@myeos has noted it
+# (/run/user/*/myeos-unlocked-once), so a quick unlock between two polls is
+# not missed. A reboot
 # is put off while an answered call is in progress, for at most
 # CALL_GRACE_SECONDS in total: ringing does not count, and nobody can hold the
 # reboot off for good by keeping a call open.
@@ -37,6 +43,12 @@ session_state() {
 	echo "$found"
 }
 
+unlocked_since_start() {
+	[ -n "$seen_unlocked" ] && return 0
+	for f in /run/user/*/myeos-unlocked-once; do [ -e "$f" ] && return 0; done
+	return 1
+}
+
 call_in_progress() {
 	command -v mmcli >/dev/null 2>&1 || return 1
 	mmcli -m any --voice-list-calls 2>/dev/null | grep -qE "\((active|held)\)"
@@ -54,10 +66,13 @@ limit=$((TIMEOUT_HOURS * 3600))
 [ -n "$TIMEOUT_SECONDS_FOR_TESTING" ] && limit=$TIMEOUT_SECONDS_FOR_TESTING
 mkdir -p "$STATE"
 rm -f "$STATE/locked-since"
-echo "auto-reboot: will reboot after ${limit}s locked"
+seen_unlocked=
+echo "auto-reboot: will reboot after ${limit}s locked, once unlocked since the start"
 
 while :; do
-	if [ "$(session_state)" = locked ]; then
+	state=$(session_state)
+	[ "$state" = unlocked ] && seen_unlocked=1
+	if [ "$state" = locked ] && unlocked_since_start; then
 		[ -e "$STATE/locked-since" ] || now > "$STATE/locked-since"
 		locked_for=$(($(now) - $(cat "$STATE/locked-since")))
 		if [ "$locked_for" -ge "$limit" ]; then

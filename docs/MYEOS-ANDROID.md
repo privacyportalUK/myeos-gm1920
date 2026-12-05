@@ -768,6 +768,20 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   (`udev-trigger-devices.conf`). 1,039 events instead of about 2,530: the
   login screen's shell ready at 11.3 s instead of 11.7 s, and every mount,
   sound card, video device, sensor and radio as before.
+- **Starting straight into the owner's session, locked** (automatic
+  login, `docs/SECURITY.md`): GNOME Shell starts once instead of twice (the
+  login screen's, then the session's after the PIN). The lock screen now
+  shows 13.5 to 14.3 s after the kernel's start instead of 11.3 s, and the
+  desktop is there at once after the PIN instead of 2.3 to 3.6 s later, so
+  the time to a usable desktop is about the same. The session's GNOME Shell
+  does about 2.3 s more work than the login screen's before it shows
+  anything, and only shows the screen once its main loop is idle (its own
+  start-up, not the services around it: holding those back changed nothing).
+- **Starting services after the lock screen was tried and dropped.** A
+  target started once the shell was showing took networking, the phone
+  stack, Bluetooth and ten other services out of the start; the lock screen
+  came no sooner (11.33 s against 11.31 s with the login screen, 13.8 to
+  14.1 s against 13.5 s with automatic login), and Wi-Fi came later.
 - **Still the longest parts:** Android's own start (17.4 to 17.7 s, the
   screen enabled at 16.3 s), the bootloader, and MyeOS's stop. In the
   evening run MyeOS's stop was 7.4 s: Wi-Fi's 3 s wait for the firmware

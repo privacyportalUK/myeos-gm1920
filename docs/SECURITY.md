@@ -1,4 +1,4 @@
-# Auto-reboot and duress credential
+# Auto-reboot, duress credential and starting locked
 
 Two features modelled on GrapheneOS, adapted to what a Linux phone without a
 secure element can and cannot do. Package: `pmaports/main/myeos-security`.
@@ -52,6 +52,12 @@ Apple's iOS 18.1 "inactivity reboot" (72 hours) is the same idea.
 - Watches the graphical session's lock state through logind once a minute.
 - The clock starts when the session locks; an unlock clears it. With nobody
   logged in it does nothing.
+- Since 5 December 2026 it only runs once the phone has been unlocked since
+  it started, as GrapheneOS's does: with automatic login (below) the session
+  starts locked, and a phone nobody has unlocked is already as it would be
+  after a reboot. An unlock counts when the service sees it or when
+  `autolock@myeos` has noted it (`/run/user/*/myeos-unlocked-once`), so an
+  unlock and lock between two polls is not missed.
 - After `TIMEOUT_HOURS` (default 18, `/etc/myeos/auto-reboot.conf`, 0 = off)
   it reboots. An answered call can put it off, for at most 30 minutes;
   ringing does not, so nobody can hold the reboot off by calling the phone.
@@ -125,6 +131,56 @@ Limits, stated plainly:
 - **Not deniable.** A wiped phone looks wiped.
 - **Legal risk.** Destroying data during a lawful seizure can itself be an
   offence in many places. This is not legal advice.
+
+## Automatic login, started locked (`myeos-autologin`)
+
+Since 5 December 2026 the phone starts straight into the owner's session,
+locked, as Android does, instead of at GDM's login screen. After the PIN the
+desktop is there at once, with everything already running.
+
+- `myeos-autologin on [user]` sets GDM's automatic login
+  (`/etc/gdm/custom.conf`, `AutomaticLoginEnable`, `AutomaticLogin`); `off`
+  returns to the login screen from the next start; `status` shows it. The
+  package does not turn it on by itself.
+- Before the session's GNOME Shell starts, `myeos-start-locked.service` (a
+  user unit) checks that the session came from automatic login (PAM service
+  `gdm-autologin`) and, only then, sets `$XDG_RUNTIME_DIR/myeos-start-locked`
+  and GNOME Shell's own "was locked" flag. A session started from the login
+  screen is never locked a second time.
+- The `autolock@myeos` extension (first in the enabled list) locks when the
+  shell's layout is prepared (`startup-prepared`), before the start-up
+  animation that reveals the desktop. GNOME Shell shows nothing before that
+  point: it only shows the screen once its main loop is idle, and it blocks
+  all input with a cover until the animation ends. GNOME's own flag would
+  lock only at the end of the animation, so it is the second line, and
+  `myeos-lock-check.service` the third: after the shell has started it locks
+  through `org.gnome.ScreenSaver` if the extension's flag is still there.
+- The lock screen authenticates through GDM's `gdm-password` stack, so the
+  duress check (above) applies as before. GNOME's keyring stays locked until
+  the first unlock, which unlocks it ("gkr-pam: unlocked login keyring").
+
+Checked on 5 December 2026: in every start the session (`gdm-autologin`)
+was locked at `startup-prepared` (logind `LockedHint=yes`,
+`org.gnome.ScreenSaver` active) and the third line had nothing to do; the
+owner's PIN unlocked the screen and the keyring; the first unlock was noted
+for auto-reboot; no unit failed.
+
+What it costs:
+
+- The owner's session, and the apps it starts, run before anyone has
+  authenticated, protected by the lock screen alone. Without disk encryption
+  that changes little, since the disk is readable anyway. With LUKS2 the
+  disk passphrase asked for in the initramfs stays the barrier before first
+  unlock, and the keyring stays locked until the PIN.
+- It is not quicker in all: the lock screen shows 13.5 to 14.3 s after the
+  kernel's start, against 11.3 s for GDM's login screen, because the
+  session's GNOME Shell does about 2.3 s more work before it shows anything;
+  after the PIN the desktop is there at once instead of 2.3 to 3.6 s later.
+  Holding the session's other services back until the shell had started, and
+  starting networking, the phone stack and Bluetooth only after the lock
+  screen, were both tried and changed nothing measurable, so neither is in.
+
+To undo: `sudo myeos-autologin off`, then restart.
 
 ## Not done yet
 

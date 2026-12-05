@@ -1,14 +1,16 @@
-# MyeOS security features: auto-reboot and the duress credential.
+# MyeOS security features: auto-reboot, the duress credential, and starting
+# straight into the owner's session locked (automatic login: myeos-autologin,
+# the autolock@myeos extension, start-locked and its two user units).
 # Design and threat model: docs/SECURITY.md in the repository.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-security
 pkgver=1
-pkgrel=2
-pkgdesc="MyeOS auto-reboot and duress credential"
+pkgrel=3
+pkgdesc="MyeOS auto-reboot, duress credential and locked automatic login"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
-depends="busybox cryptsetup util-linux-misc blkid lsblk findmnt linux-pam"
+depends="busybox cryptsetup util-linux-misc blkid lsblk findmnt linux-pam gdm gnome-shell"
 options="!check"
 source="
 	auto-reboot.sh
@@ -19,6 +21,12 @@ source="
 	duress-wipe.sh
 	myeos-duress.sh
 	base-auth.pam
+	myeos-autologin.sh
+	start-locked.sh
+	myeos-start-locked.service
+	myeos-lock-check.service
+	autolock-extension.js
+	autolock-metadata.json
 "
 
 package() {
@@ -31,10 +39,25 @@ package() {
 	install -Dm700 "$srcdir"/duress-wipe.sh "$pkgdir"/usr/libexec/myeos/duress-wipe
 	install -Dm755 "$srcdir"/myeos-duress.sh "$pkgdir"/usr/sbin/myeos-duress
 	install -Dm644 "$srcdir"/base-auth.pam "$pkgdir"/etc/pam.d/base-auth
+
+	# Automatic login, started locked (off until myeos-autologin on)
+	install -Dm755 "$srcdir"/myeos-autologin.sh "$pkgdir"/usr/sbin/myeos-autologin
+	install -Dm755 "$srcdir"/start-locked.sh "$pkgdir"/usr/libexec/myeos/start-locked
+	install -Dm644 "$srcdir"/myeos-start-locked.service "$srcdir"/myeos-lock-check.service \
+		-t "$pkgdir"/usr/lib/systemd/user
+	mkdir -p "$pkgdir"/usr/lib/systemd/user/graphical-session-pre.target.wants \
+		"$pkgdir"/usr/lib/systemd/user/graphical-session.target.wants
+	ln -s ../myeos-start-locked.service \
+		"$pkgdir"/usr/lib/systemd/user/graphical-session-pre.target.wants/myeos-start-locked.service
+	ln -s ../myeos-lock-check.service \
+		"$pkgdir"/usr/lib/systemd/user/graphical-session.target.wants/myeos-lock-check.service
+	local ext="$pkgdir"/usr/share/gnome-shell/extensions/autolock@myeos
+	install -Dm644 "$srcdir"/autolock-extension.js "$ext"/extension.js
+	install -Dm644 "$srcdir"/autolock-metadata.json "$ext"/metadata.json
 }
 
 sha512sums="
-c27a62f31b2d63c7205ae1d907d82d9d5c82b6eedfc5fc9babdcded5ada5f4b0e950db90a1546963621cc3494c020d0b144fafddd426dedd9f751d87ecfe896a  auto-reboot.sh
+c11b2b691cc80902901c53527650c9090f897fdeec416b452f8370fb8b3c1a3f786abab66fb55dd0d411f872cb3dbcd340889a7d9bf25594808615ab23f5c505  auto-reboot.sh
 837df6ce96d212564d877cdce08145a6869784c5e06b1ec6b799f55518eabf7b32103123991dd044a1235ee17138826b18e7ec2ac5fc4d57f2cdfecceaf08059  auto-reboot.conf
 97c7db114ddf8bdc37db2a75615f56551cbd8ec0513eb11868454a9b8c960656694544daf6a9946ae9f73aeb46cbac90b97e7c4133a47627ef96d6f8c5eb6e42  myeos-auto-reboot.service
 b842049718de4e0340cce84151532bc6aa7ad591ac6fe77ddb8de01122de17f3e85e6e5188d3b743208d6b6afd958598464ba414ef1c2c7ca37b69774676af1b  duress-lib.sh
@@ -42,4 +65,10 @@ ef68e778d334c08ea50473b1ff596973cf6b54289ed2163718a1daa6544494c5a89df834afad50d3
 3af27910e01052cc3fe1c4c50c764e56968abb0318056acf5447aba56a7a5f5180880e1387d6f7ece2fe748109040a77490ef3c59122e6d11f0950a018b121b0  duress-wipe.sh
 e64b101d785c99d91107d36fed5e26ccd09e4224ce73441a50c44ad5d54ccfc1a70b53bd294fe97b80ecb7f4b7f756f27c5eed22a117ea0232e82d5cc9361a36  myeos-duress.sh
 e38ec9e96ed80f4ab820d2fecb172bfa65b293e578816f641dcf4135e2dc2cfa45508b5f9b6f9bda4f77efbe5f0aa43fa5365d545fd9b7af9cc945b869c69eb8  base-auth.pam
+20f7d73f54e15a2537c444969eefa0f565366cb177f90ac8176f2106b72e55d992aa9a15e65f525b507286c559f35e69bf172c8d252ab8770c892292973e834f  myeos-autologin.sh
+33b7f5f9403a57754158c9084975026cd6bf071521aa52eaec0dc9890c5246d484801085cc7f5d2f4dd3da3d9af1f6403f3ca13c6b0265c14745888f0d12104e  start-locked.sh
+4aae86213aadc1466c23f28583aee6e06514df7f953aab1500524af1c850a91f159db3e7ee21316b76f32eca759e3f582288632454849e2637ca9be5960e04d1  myeos-start-locked.service
+bbccd0a90aad3da31d6afe653948312e9075792b998dd3b1857495a2db3cd33b82b15a4a21901bd1f60a045c969aafc59a39a9027108f7a7262b99571a9504ed  myeos-lock-check.service
+a16e5a1f37b61f610eea95e62fc097d9d1c73768a9ade05f7ab48a376b53b26af59bbd064f60c2abcbb4405dbce6aa266cb6ca40029f080345a2d810a3c19b2d  autolock-extension.js
+d33b5e1d352138b414ae6221e83c73ab45bbc525a5500df2f072bff4e79842ec2b24e33e16d54d1ce9ac3006aba34352336e54d4cf666d8260f2edfa73386d66  autolock-metadata.json
 "
