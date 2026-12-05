@@ -1,0 +1,18 @@
+# MyeOS: PulseAudio, started with the session.
+#
+# GNOME Shell connects to PulseAudio while it starts. With no PulseAudio running, libpulse started one
+# itself ("autospawn") and waited until it had finished starting, which blocked the shell's main loop for
+# 0.25 to 1 s and held back the lock screen (5 December 2026). Started here, as soon as the user's service
+# manager is, it has its socket up seconds before the shell connects, and if it ever is not, autospawn still
+# starts one as before. This PulseAudio has no systemd notification or socket activation (and no journal
+# log target), so it is a plain service logging to syslog, as autospawn runs it.
+[Unit]
+Description=MyeOS: sound server
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/bin/pulseaudio --daemonize=no --log-target=syslog
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

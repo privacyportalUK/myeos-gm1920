@@ -201,3 +201,9 @@ phone starts straight into the owner's session behind its lock screen
 then shows at 13.5 to 14.3 s and the desktop is there at once after the
 PIN. The session's GNOME Shell needs about 2.3 s more than the login
 screen's before it shows anything; that is the next thing to look at.
+
+Profiling the session's GNOME Shell (5 December, `strace` and `/proc`
+sampling; GJS here has no profiler): it blocked for 0.25 to 1 s while
+libpulse autospawned PulseAudio. `myeos-pulseaudio.service` starts
+PulseAudio with the session; the lock screen shows at 13.0 to 13.2 s
+instead of 13.5 to 14.3 s.

@@ -777,6 +777,25 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   does about 2.3 s more work than the login screen's before it shows
   anything, and only shows the screen once its main loop is idle (its own
   start-up, not the services around it: holding those back changed nothing).
+- **The session's GNOME Shell waited for PulseAudio; fixed.** Profiled on
+  5 December with what the phone has (GJS here is built without its
+  profiler, and neither perf nor Sysprof is installed): `strace` on the
+  shell for file opens and program starts, and the main thread's state and
+  CPU time every 10 ms from `/proc`. The volume control connects to
+  PulseAudio as the shell starts; nothing had started PulseAudio, so
+  libpulse started it itself ("autospawn") and waited until it was ready,
+  with the shell's main loop blocked (`wait4`). A cold PulseAudio start
+  takes 0.25 to 1 s here. `myeos-pulseaudio.service` (in `myeos-boost`; the
+  package ships no unit of its own, and this build has no systemd
+  notification or socket activation) starts it with the user's service
+  manager, about 8.2 s after the kernel's start, and the shell just
+  connects. The lock screen now shows at 13.0 and 13.2 s, against 13.5 to
+  14.3 s (13.9 on average over six starts). The trace also showed mutter's
+  input thread opening about 7,000 paths while the main thread waited, but
+  that was almost all strace's own cost per open (systemd's path resolver
+  opening each directory of about 700 sysfs paths), not a delay without
+  it. What is left in the shell before it shows anything is its own
+  JavaScript start-up, which needs a JavaScript profiler to break down.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

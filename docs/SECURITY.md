@@ -172,10 +172,11 @@ What it costs:
   that changes little, since the disk is readable anyway. With LUKS2 the
   disk passphrase asked for in the initramfs stays the barrier before first
   unlock, and the keyring stays locked until the PIN.
-- It is not quicker in all: the lock screen shows 13.5 to 14.3 s after the
-  kernel's start, against 11.3 s for GDM's login screen, because the
-  session's GNOME Shell does about 2.3 s more work before it shows anything;
-  after the PIN the desktop is there at once instead of 2.3 to 3.6 s later.
+- The lock screen shows 13.0 to 13.2 s after the kernel's start (13.5 to
+  14.3 s before PulseAudio was started with the session, see
+  `docs/MYEOS-ANDROID.md`), against 11.3 s for GDM's login screen, because
+  the session's GNOME Shell does more work before it shows anything; after
+  the PIN the desktop is there at once instead of 2.3 to 3.6 s later.
   Holding the session's other services back until the shell had started, and
   starting networking, the phone stack and Bluetooth only after the lock
   screen, were both tried and changed nothing measurable, so neither is in.
