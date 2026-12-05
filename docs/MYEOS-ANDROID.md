@@ -805,7 +805,12 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   longest stall was GVfs's volume monitors being started one by one while
   the shell waited (0.37 s); `myeos-gvfs-early.service` starts them with
   the session, and over nine restarts the lock screen came at 12.73 s
-  after the kernel's start on average instead of 13.44 s.
+  after the kernel's start on average instead of 13.44 s. Five
+  gnome-shell patches (0013 to 0017: calendar, search, on-screen keyboard,
+  extension order, autorun and automount; run on the phone with
+  `tools/shell/fixes.sh` until the shell package is rebuilt) took the
+  calendar, search, keyboard and GVfs work out of the start and enabled
+  `autolock@myeos` first: 12.38 s on average over six restarts.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

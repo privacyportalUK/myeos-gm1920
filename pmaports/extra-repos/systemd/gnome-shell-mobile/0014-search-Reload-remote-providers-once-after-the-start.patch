@@ -1,0 +1,91 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] search: Reload remote providers once after the start
+
+SearchResultsView reloads the remote search providers (reads their .ini
+files and builds each one) when it is built, inside the shell's start, and
+again when the parental controls deliver their first app filter, shortly
+after. On a phone those reloads held up the start by 0.05 to 0.16 s.
+While the layout is starting up, put reloads off until "startup-complete"
+and do them once; a search started before then (none can be) reloads first.
+---
+diff --git a/js/ui/search.js b/js/ui/search.js
+--- a/js/ui/search.js
++++ b/js/ui/search.js
+@@ -565,7 +565,7 @@
+         });
+ 
+         this._parentalControlsManager = ParentalControlsManager.getDefault();
+-        this._parentalControlsManager.connect('app-filter-changed', this._reloadRemoteProviders.bind(this));
++        this._parentalControlsManager.connect('app-filter-changed', this._queueReloadRemoteProviders.bind(this));
+ 
+         this._content = new MaxWidthBox({
+             name: 'searchResultsContent',
+@@ -617,10 +617,10 @@
+         this._highlighter = new Highlighter();
+ 
+         this._searchSettings = new Gio.Settings({schema_id: SEARCH_PROVIDERS_SCHEMA});
+-        this._searchSettings.connect('changed::disabled', this._reloadRemoteProviders.bind(this));
+-        this._searchSettings.connect('changed::enabled', this._reloadRemoteProviders.bind(this));
+-        this._searchSettings.connect('changed::disable-external', this._reloadRemoteProviders.bind(this));
+-        this._searchSettings.connect('changed::sort-order', this._reloadRemoteProviders.bind(this));
++        this._searchSettings.connect('changed::disabled', this._queueReloadRemoteProviders.bind(this));
++        this._searchSettings.connect('changed::enabled', this._queueReloadRemoteProviders.bind(this));
++        this._searchSettings.connect('changed::disable-external', this._queueReloadRemoteProviders.bind(this));
++        this._searchSettings.connect('changed::sort-order', this._queueReloadRemoteProviders.bind(this));
+ 
+         this._searchTimeoutId = 0;
+         this._cancellable = new Gio.Cancellable();
+@@ -628,14 +628,42 @@
+         this._registerProvider(new AppDisplay.AppSearchProvider());
+ 
+         let appSystem = Shell.AppSystem.get_default();
+-        appSystem.connect('installed-changed', this._reloadRemoteProviders.bind(this));
+-        this._reloadRemoteProviders();
++        appSystem.connect('installed-changed', this._queueReloadRemoteProviders.bind(this));
++        this._queueReloadRemoteProviders();
+     }
+ 
+     get terms() {
+         return this._terms;
++    }
++
++    // While the shell starts, put off reloading the remote search providers (reading their files
++    // and building each one) until the start is complete, and reload once for every reason that
++    // came up meanwhile: the first load, the parental controls' first app filter, the app list.
++    // These reloads held up the start by 0.05 to 0.16 s on a phone, and no search can run before.
++    _queueReloadRemoteProviders() {
++        const layoutManager = Main.layoutManager;
++        if (!layoutManager?._startingUp) {
++            this._reloadRemoteProviders();
++            return;
++        }
++
++        if (this._startupReloadId)
++            return;
++
++        this._startupReloadId = layoutManager.connect('startup-complete', () => {
++            this._flushProvidersReload();
++        });
+     }
+ 
++    _flushProvidersReload() {
++        if (!this._startupReloadId)
++            return;
++
++        Main.layoutManager.disconnect(this._startupReloadId);
++        this._startupReloadId = 0;
++        this._reloadRemoteProviders();
++    }
++
+     _reloadRemoteProviders() {
+         let remoteProviders = this._providers.filter(p => p.isRemoteProvider);
+         remoteProviders.forEach(provider => {
+@@ -725,6 +753,8 @@
+     }
+ 
+     setTerms(terms) {
++        this._flushProvidersReload();
++
+         // Check for the case of making a duplicate previous search before
+         // setting state of the current search or cancelling the search.
+         // This will prevent incorrect state being as a result of a duplicate

@@ -80,3 +80,52 @@ Not slow: synchronous D-Bus calls from the shell's JavaScript (two over
 started); the autostart applications (the welcome app, voicemail, the
 second polkit agent, `mpris-proxy`) and the file indexer: with all of them
 off, the shell's own start took the same 3.70 s.
+
+## gnome-shell patches 0013 to 0017 (5 December 2026, later)
+
+What the breakdown above found in the shell's own code is patched in
+`pmaports/extra-repos/systemd/gnome-shell-mobile` (pkgrel 20), all in its
+JavaScript:
+
+| Patch | Before the lock screen, until now | Now |
+|---|---|---|
+| 0013 calendar | every change of the event source destroyed and rebuilt all 42 day buttons (twice while starting, 0.1 to 0.2 s each) | the days' event marks are updated in place |
+| 0014 search | the remote search providers were reloaded when the search was built and again on the parental controls' first app filter (0.05 to 0.16 s) | reloaded once, at `startup-complete` |
+| 0015 keyboard | the on-screen keyboard was built inside `_initializeUI()` (0.25 s) | built at `startup-complete` (0.14 to 0.16 s then), or as soon as the input method asks for it; `KeyboardManager.whenKeyboardBuilt()` for code that needs it |
+| 0016 extensionSystem | extensions loaded in the order the file system lists their folders: `autolock@myeos` third, behind a 1 s import | loaded in the order of `enabled-extensions`: `autolock@myeos` first |
+| 0017 components | the autorun and automount components asked GVfs's volume monitors whether they are supported, synchronously (0.25 to 0.35 s even with the monitors started early) | enabled at `startup-complete`, or at the first unlock when the session starts locked |
+
+The shell package is built on another machine, so until a build with them
+is installed, `fixes.sh install` runs them on the phone: it copies the five
+files out of the installed shell, applies the patches on the Mac (the phone
+has no `patch`), installs the results in `/usr/local/share/myeos/shell-fixes`
+and adds `~/.config/systemd/user/org.gnome.Shell@.service.d/40-myeos-shell-fixes.conf`,
+which loads them through `G_RESOURCE_OVERLAYS` from the shell's next start.
+A guard there switches it off if the shell crashes or fails within a minute
+of its start. `fixes.sh remove` takes it all away; do that once the package
+is installed. (`launcher.sh try` sets `G_RESOURCE_OVERLAYS` too, in a drop-in
+read after this one: while it is on, these patches are not loaded.)
+
+With the timing overlay on top of the patches (one start each), the shell's
+UI build took 0.54 s instead of 0.77 s, `autolock@myeos` was enabled at
+11.30 s after the kernel's start instead of after every other extension
+(13.6 to 13.8 s), and the stage was shown at 11.99 to 12.06 s instead of
+13.64 to 13.87 s.
+
+Without it, over six restarts against the nine with GVfs started early: the
+lock screen came at 12.38 s after the kernel's start on average (12.00 to
+12.84 s) instead of 12.73 s (12.29 to 13.23 s). Measured from mutter's
+"Running GNOME Shell" line, which comes before any of the shell's
+JavaScript and so leaves out how soon systemd and mutter got there, the
+shell took 3.33 s on average to the lock (median 3.19 s, 3.15 to 3.83 s)
+instead of 3.48 s (median 3.46 s, 3.33 to 3.65 s).
+
+That is less than the work taken out of the start, because the main loop
+stays busy until about the same time with the rest of the shell's start-up:
+blocks of 50 to 150 ms in which no timed callback, signal handler or
+synchronous call was slow, most likely the continuations of its
+asynchronous set-up (`await` of D-Bus proxies, NetworkManager's client and
+the like), which these log lines cannot see. The stage is shown within
+40 ms of the last extension being enabled. Going further needs a sampling
+profiler (`perf`, with debug symbols for mutter, GJS and SpiderMonkey),
+which the phone does not have.

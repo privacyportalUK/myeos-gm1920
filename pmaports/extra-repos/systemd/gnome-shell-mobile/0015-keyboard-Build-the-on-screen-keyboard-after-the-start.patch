@@ -1,0 +1,126 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] keyboard: Build the on-screen keyboard after the start
+
+Building the on-screen keyboard took 0.25 s of the shell's start on a phone,
+inside _initializeUI(), and nothing can type before the start is complete:
+the session's cover blocks input during the start-up animation, and the
+lock screen uses the PIN pad in portrait. Build it at "startup-complete"
+instead, or earlier if the input method asks for the input panel or
+something opens the keyboard. Code that needs the keyboard object when it
+exists can use KeyboardManager.whenKeyboardBuilt(); search uses it to link
+its pan gesture with the keyboard's.
+---
+diff --git a/js/ui/keyboard.js b/js/ui/keyboard.js
+--- a/js/ui/keyboard.js
++++ b/js/ui/keyboard.js
+@@ -1402,6 +1402,9 @@
+         super();
+ 
+         this._keyboard = null;
++        this._builtCallbacks = [];
++        this._startupCompleteId = 0;
++        this._buildNow = false;
+         this._a11yApplicationsSettings = new Gio.Settings({schema_id: A11Y_APPLICATIONS_SCHEMA});
+         this._a11yApplicationsSettings.connect('changed', this._syncEnabled.bind(this));
+ 
+@@ -1477,17 +1480,68 @@
+             return;
+ 
+         if (enabled && !this._keyboard) {
+-            this._keyboard = new Keyboard();
+-            this._keyboard.setSuggestionsVisible(this._suggestionsVisible);
+-            this._keyboard.connect('visibility-changed', () => {
+-                this.emit('visibility-changed');
+-            });
++            // Building the keyboard takes 0.25 s on a phone, and nothing can type before the
++            // shell's start is complete (portrait lock screens use the PIN pad): build it then,
++            // unless the input method asks for it first.
++            if (Main.layoutManager._startingUp && !this._buildNow) {
++                this._buildAfterStartup();
++                return;
++            }
++            this._buildKeyboard();
+         } else if (!enabled && this._keyboard) {
+             this._keyboard.destroy();
+             this._keyboard = null;
+         }
+     }
+ 
++    _buildAfterStartup() {
++        if (this._startupCompleteId)
++            return;
++
++        this._startupCompleteId = Main.layoutManager.connect('startup-complete',
++            () => this._buildPendingKeyboard());
++        Main.inputMethod.connectObject('input-panel-state', (_im, state) => {
++            if (state === Clutter.InputPanelState.OFF)
++                return;
++            this._buildPendingKeyboard();
++            this._keyboard?._onKeyboardStateChanged(null, state);
++        }, this);
++    }
++
++    _buildPendingKeyboard() {
++        if (!this._startupCompleteId)
++            return;
++
++        Main.layoutManager.disconnect(this._startupCompleteId);
++        this._startupCompleteId = 0;
++        Main.inputMethod.disconnectObject(this);
++        this._buildNow = true;
++        this._syncEnabled();
++
++        // Catch up with a text field the shell focused meanwhile
++        if (this._keyboard && global.stage.key_focus instanceof Clutter.Text)
++            this._keyboard._onKeyFocusChanged();
++    }
++
++    _buildKeyboard() {
++        this._keyboard = new Keyboard();
++        this._keyboard.setSuggestionsVisible(this._suggestionsVisible);
++        this._keyboard.connect('visibility-changed', () => {
++            this.emit('visibility-changed');
++        });
++
++        const callbacks = this._builtCallbacks;
++        this._builtCallbacks = [];
++        callbacks.forEach(callback => callback(this._keyboard));
++    }
++
++    whenKeyboardBuilt(callback) {
++        if (this._keyboard)
++            callback(this._keyboard);
++        else
++            this._builtCallbacks.push(callback);
++    }
++
+     get keyboardActor() {
+         return this._keyboard;
+     }
+@@ -1499,6 +1553,7 @@
+     open(monitor) {
+         Main.layoutManager.keyboardIndex = monitor;
+ 
++        this._buildPendingKeyboard();
+         if (this._keyboard)
+             this._keyboard.open();
+     }
+diff --git a/js/ui/search.js b/js/ui/search.js
+--- a/js/ui/search.js
++++ b/js/ui/search.js
+@@ -586,10 +586,11 @@
+         panGesture.connect('pan-update', this._onPanUpdate.bind(this));
+         this._scrollView.add_action(panGesture);
+ 
+-        if (Main.keyboard._keyboard) {
+-            Main.keyboard._keyboard._panGesture.can_not_cancel(panGesture);
+-            panGesture.can_not_cancel(Main.keyboard._keyboard._panGesture);
+-        }
++        // The on-screen keyboard is built after the shell's start (keyboard.js)
++        Main.keyboard?.whenKeyboardBuilt(keyboard => {
++            keyboard._panGesture.can_not_cancel(panGesture);
++            panGesture.can_not_cancel(keyboard._panGesture);
++        });
+ 
+         this.add_child(this._scrollView);
+ 

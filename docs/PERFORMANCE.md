@@ -244,3 +244,37 @@ shutdowns, and GNOME then switched all extensions off
 MyeOS's extensions (it still locked at start, through
 `myeos-lock-check`). Restored the same evening; the tools' README says to
 check it after any such experiment.
+
+## gnome-shell patches for its start, 5 December 2026 (night)
+
+The stalls in the shell's own code that the evening's breakdown found are
+now patched in `gnome-shell-mobile` (pkgrel 20, patches 0013 to 0017, all
+JavaScript; `tools/shell/README.md` has the table):
+
+- 0013: the date menu's calendar updates its days' event marks in place
+  when the events change, instead of rebuilding all 42 day buttons (twice
+  during every start, 0.1 to 0.2 s each).
+- 0014: the search reloads its remote providers once, at
+  `startup-complete`, instead of while the shell starts (0.05 to 0.16 s).
+- 0015: the on-screen keyboard is built at `startup-complete` (or as soon
+  as the input method asks for it) instead of inside `_initializeUI()`
+  (0.25 s). The shell's UI build went from 0.77 s to 0.54 s.
+- 0016: extensions load in the order of `enabled-extensions` instead of the
+  file system's, so `autolock@myeos` is enabled first (11.3 s after the
+  kernel's start instead of after all the others, 13.6 to 13.8 s).
+- 0017: the autorun and automount components, which ask GVfs's volume
+  monitors synchronously (0.25 to 0.35 s even with the monitors started
+  early), are enabled at `startup-complete`, or at the first unlock when
+  the session starts locked.
+
+The shell package is built on the Windows PC, so `tools/shell/fixes.sh`
+runs the five patched files on the phone through `G_RESOURCE_OVERLAYS`
+until it is rebuilt (with a guard that switches them off if the shell
+crashes soon after starting). Over six restarts the lock screen came at
+12.38 s after the kernel's start on average (12.00 to 12.84 s), against
+12.73 s over the nine before; from mutter's "Running GNOME Shell" line to
+the lock, 3.33 s on average (median 3.19 s) instead of 3.48 s (median
+3.46 s). Less than the work taken out: the main loop stays busy until
+about the same time with the rest of the shell's asynchronous set-up,
+which the logging method cannot attribute. A sampling profiler (`perf`
+and debug symbols, not on the phone) is the next tool for it.

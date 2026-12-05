@@ -5,7 +5,7 @@ maintainer="Stefan Hansson <newbyte@postmarketos.org>"
 pkgname=gnome-shell-mobile
 _pkgver=48.0
 pkgver=9999$_pkgver
-pkgrel=19
+pkgrel=20
 pkgdesc="GNOME shell mobile"
 url="https://wiki.gnome.org/Projects/GnomeShell"
 # armhf: mutter-mobile, gjs
@@ -93,6 +93,11 @@ source="gnome-shell-mobile-$_commit.tar.gz::https://gitlab.gnome.org/verdre/gnom
 	0010-keyboard-Haptic-feedback-on-key-and-PIN-pad-presses.patch
 	0011-authPrompt-Use-the-keyboard-instead-of-the-PIN-pad-in-landscape.patch
 	0012-overview-Optional-text-launcher-without-icons.patch
+	0013-calendar-Update-event-marks-in-place-when-events-change.patch
+	0014-search-Reload-remote-providers-once-after-the-start.patch
+	0015-keyboard-Build-the-on-screen-keyboard-after-the-start.patch
+	0016-extensionSystem-Load-extensions-in-their-enabled-order.patch
+	0017-components-Enable-autorun-and-automount-after-the-start.patch
 	"
 builddir="$srcdir/gnome-shell-mobile-$_commit"
 options="!check" # Tests have circular dependency 'gnome-shell <-> gdm'
@@ -170,4 +175,9 @@ df9693e0bd6ca7d8157a69b0849882958d552d28334fe4bea2e6794cc0b65c43b6c318a1b5168963
 14e9a893ce62e6d3e13324c51b4c575f442f90a4d5efd2fe45e06afda268613ac2e82e45fc0685f199b5483e60a6b2114a1c9cee322e6118500cc84423fdecaf  0010-keyboard-Haptic-feedback-on-key-and-PIN-pad-presses.patch
 202acdea395bffa965415e9facf7662194e5307f36ffc30cbc7e1cd49139ec5c9b660bca56cebd8ed89ccd35902da70f16be066cdaf8b9a144735e983238ff96  0011-authPrompt-Use-the-keyboard-instead-of-the-PIN-pad-in-landscape.patch
 100302977898098bc97082be2a79118fd71f32758c1821d58c30bf4ded5a3789a411f35b60feb26456a61086c4975eb98a583bd73aa623bc1c64b6aada6a39d9  0012-overview-Optional-text-launcher-without-icons.patch
+6239f6aa727f7c66e63130afbd65066a3612b96ec692e6e426f542ab68ee83aa086e5543c162e98f63276827a2256f920329eacfb0d40f4fe37fc470d3460d71  0013-calendar-Update-event-marks-in-place-when-events-change.patch
+fd373c912277e294dc3b1bf1efb45501c677ba479e9475a04011be6d00a2a2a6b6e99c1a055412553354f4b359eb51bca7ec9953c8a7ef28fd68095d85a2eef1  0014-search-Reload-remote-providers-once-after-the-start.patch
+3d7c45f63dd52ee56a8e6b2c7ce65b5477d8c28218158639e786e694c2619f359e93306b6dd88b533ef583381e2a7fc29a2d87a1d839c0fb162c0efe01865743  0015-keyboard-Build-the-on-screen-keyboard-after-the-start.patch
+b84fd68fcab036d01a65986a74d9f871f135d1e9ff83c11fbb7e80c126c9da97a843e15dac21bd42c0a1b6b5abf2dbf3adaf18e7c368b35e00085886029228cb  0016-extensionSystem-Load-extensions-in-their-enabled-order.patch
+47735027594bdd6ba1c05ac0420b4ef0943adaac066569d2d75683075df2902dae6e22f1bac3a5f166886097ce1598fecc4734422397a57221942627534f233d  0017-components-Enable-autorun-and-automount-after-the-start.patch
 "

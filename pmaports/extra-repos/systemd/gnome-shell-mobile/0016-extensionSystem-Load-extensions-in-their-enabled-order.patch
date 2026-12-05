@@ -1,0 +1,33 @@
+From: A Root Guy <privacyportal@mail.com>
+Subject: [PATCH] extensionSystem: Load extensions in their enabled order
+
+Extensions are imported and enabled one after another, in the order the
+file system lists their folders. On a phone that locks itself at start
+from an extension, the lock had to wait for every extension listed before
+it (one took 1 s to import while the shell was busy starting), and could
+miss "startup-prepared". Load them in the order of "enabled-extensions"
+after the existing session-modes order, so the first one listed is ready
+first.
+---
+diff --git a/js/ui/extensionSystem.js b/js/ui/extensionSystem.js
+--- a/js/ui/extensionSystem.js
++++ b/js/ui/extensionSystem.js
+@@ -678,7 +678,17 @@
+     _compareExtensions(a, b) {
+         const modesA = a?.sessionModes ?? [];
+         const modesB = b?.sessionModes ?? [];
+-        return modesB.length - modesA.length;
++        if (modesA.length !== modesB.length)
++            return modesB.length - modesA.length;
++
++        // Then in the order they are enabled, rather than the order the file system lists their
++        // folders in: each one is imported and enabled before the next is read, so the first in
++        // 'enabled-extensions' (on a phone, the one that locks the screen at start) is ready first.
++        const order = uuid => {
++            const i = this._enabledExtensions.indexOf(uuid);
++            return i < 0 ? this._enabledExtensions.length : i;
++        };
++        return order(a?.uuid) - order(b?.uuid);
+     }
+ 
+     async _loadExtensions() {
