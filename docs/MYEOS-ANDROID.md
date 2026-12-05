@@ -800,8 +800,12 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   input thread opening about 7,000 paths while the main thread waited, but
   that was almost all strace's own cost per open (systemd's path resolver
   opening each directory of about 700 sysfs paths), not a delay without
-  it. What is left in the shell before it shows anything is its own
-  JavaScript start-up, which needs a JavaScript profiler to break down.
+  it. What is left in the shell before it shows anything was broken down
+  the same evening without a profiler (`tools/shell/README.md`): its
+  longest stall was GVfs's volume monitors being started one by one while
+  the shell waited (0.37 s); `myeos-gvfs-early.service` starts them with
+  the session, and over nine restarts the lock screen came at 12.73 s
+  after the kernel's start on average instead of 13.44 s.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

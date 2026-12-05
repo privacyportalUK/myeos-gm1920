@@ -1,0 +1,21 @@
+# MyeOS: GVfs's volume monitors and metadata service, started with the session.
+#
+# GNOME Shell's autorun component calls Gio.VolumeMonitor.get() while the shell starts. The first call asks
+# each of GVfs's five volume monitors (disks, MTP, cameras, Apple devices, online accounts) whether it is
+# supported, one after another and synchronously, and D-Bus starts each monitor only then: the shell's main
+# loop stood still for 367 ms, and the lock screen waited (5 December 2026). Started here, in parallel, as
+# soon as the user's service manager is, they are running when the shell asks: 128 ms, and the shell's own
+# start (its unit to the lock screen) 3.70 s instead of 4.38 s over three restarts each. They are the same
+# services D-Bus would start a few seconds later anyway.
+[Unit]
+Description=MyeOS: start GVfs's volume monitors with the session
+ConditionUser=!@system
+Wants=gvfs-metadata.service gvfs-udisks2-volume-monitor.service gvfs-mtp-volume-monitor.service gvfs-gphoto2-volume-monitor.service gvfs-afc-volume-monitor.service gvfs-goa-volume-monitor.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+
+[Install]
+WantedBy=default.target

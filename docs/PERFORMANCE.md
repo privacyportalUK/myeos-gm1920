@@ -207,3 +207,40 @@ sampling; GJS here has no profiler): it blocked for 0.25 to 1 s while
 libpulse autospawned PulseAudio. `myeos-pulseaudio.service` starts
 PulseAudio with the session; the lock screen shows at 13.0 to 13.2 s
 instead of 13.5 to 14.3 s.
+
+## GNOME Shell's start, 5 December 2026 (evening)
+
+Timed from inside the shell, without a profiler: its JavaScript copied out
+of `libshell`, changed copies with timestamped log lines loaded through
+`G_RESOURCE_OVERLAYS`, a heartbeat that logs when the main loop stands
+still, and `dbus-monitor` on both buses (`tools/shell/README.md`, with the
+full breakdown). The lock screen comes when the shell's main loop first goes
+idle after its start, and in the last 1.3 s before that it stood still for
+0.1 to 0.6 s at a time.
+
+The largest single stall was `Gio.VolumeMonitor.get()`, called by the
+shell's autorun component: 0.37 s, because GIO asks each of GVfs's five
+volume monitors whether it is supported, synchronously, and D-Bus started
+each one only then, one after another. `myeos-gvfs-early.service` (in
+`myeos-boost`) starts them with the session, as `myeos-pulseaudio.service`
+does PulseAudio; the call then takes 0.13 s. Over three restarts each, the
+shell's own start (its unit to the lock screen) went from 4.26 to 4.56 s to
+3.69 to 3.93 s; over nine restarts with it, the lock screen came at 12.73 s
+after the kernel's start on average, against 13.44 s.
+
+Looked at and left: the autostart applications and the file indexer (all
+off, the shell's start took the same 3.70 s), the image loaders (glycin's
+sandboxed loaders are reused), synchronous D-Bus from the shell's
+JavaScript (two calls over 10 ms). Still in the shell's own code: the date
+menu's calendar rebuilding on its first event change (0.15 to 0.3 s), the
+search reloading on the parental controls' first app filter (0.05 to
+0.16 s), building the lock screen (0.12 to 0.29 s), and about 1 s of mutter
+and GJS before the shell's first JavaScript; changing those means patching
+gnome-shell itself.
+
+While measuring, a diagnostic preloaded into the shell made it crash at two
+shutdowns, and GNOME then switched all extensions off
+(`disable-user-extensions`), so for about 25 minutes the phone ran without
+MyeOS's extensions (it still locked at start, through
+`myeos-lock-check`). Restored the same evening; the tools' README says to
+check it after any such experiment.
