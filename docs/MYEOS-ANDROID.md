@@ -612,7 +612,9 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   patch 0052 returns once a pairwise key's removal is sent, on this phone's
   Wi-Fi bus only; built as a module and installed in `updates/` until the
   kernel is rebuilt (`tools/wifi/ath10k/README.md`). `nmcli device
-  disconnect wlan0` now takes 0.52 s instead of 3.53 s.
+  disconnect wlan0` now takes 0.52 s instead of 3.53 s, and a restart
+  from `systemctl reboot` to the next kernel 9.7 s instead of 12.3 to
+  12.4 s (the journal covers 2.5 s of the stop instead of 5.3 s).
 - **Android stops in about 5 s** (its system server 1.3 s, the radio 1 s,
   then init) and **starts in 15.1 s** to the lock screen: init at 2.1 s,
   `/data` mounted at 3.5 s, zygote at 6.5 s, the system server at 8.8 s,

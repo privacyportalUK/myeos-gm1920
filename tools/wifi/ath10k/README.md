@@ -65,3 +65,9 @@ back: remove the two files from `updates/`, `depmod -a`, reload or restart.
   before with the shipped driver on the same network; no "failed to
   install key"; reconnected in under 3 s each time, the router and the
   internet answering pings.
+- **A restart** (MyeOS up half an hour, on Wi-Fi): from `systemctl reboot`
+  to the next kernel's start 9.7 s, against 12.3 to 12.4 s on 4 December;
+  the journal covers 2.5 s of the stop instead of 5.3 s, NetworkManager
+  exited 0.7 s after the deauthentication, and no key timeout was logged.
+  After the start the module in `updates/` was loaded, Wi-Fi connected
+  with no ath10k errors, no unit failed, and the modem connected.
