@@ -1,0 +1,8 @@
+# MyeOS: start the sensor DSP's FastRPC server (hexagonrpcd-sdsp) when its device appears.
+#
+# The service only starts if /dev/fastrpc-sdsp exists when systemd reaches it. Since MyeOS starts sooner
+# (5 December 2026), systemd gets there at about 7.0 s after the kernel's start, before the sensor DSP has
+# booted and the device appears (7.4 s), so the service was skipped and the phone had no sensors. Started
+# from the device instead, it runs whenever the DSP is up. The ADSP variants stay as they are: they are
+# for phones without a sensor DSP and must not run on this one.
+SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hexagonrpcd-sdsp.service"

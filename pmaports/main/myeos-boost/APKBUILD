@@ -3,15 +3,19 @@
 # Rust daemon, standard library only. Also, for a quicker start: the udev rule that keeps systemd from
 # tracking the phone's partitions MyeOS does not use (99-zz-myeos-partitions.rules), and MyeOS's own
 # versions of three slow steps of postmarketOS's initramfs (initramfs-functions.sh, with
-# 50-myeos-boost.files putting it in the initramfs; test-initramfs-functions.sh is run by hand). See
-# docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
+# 50-myeos-boost.files putting it in the initramfs; test-initramfs-functions.sh is run by hand); and, from
+# 5 December 2026, systemd kept from the Android partitions' events altogether (98-myeos-partitions.rules
+# with MyeOS's copy of 99-systemd.rules, written by myeos-udev-systemd-rules), the PMIC clock driver in
+# the initramfs and the time set once per start (50-myeos-boost.modules, swclock-once.conf), the sensor
+# DSP's log flood rate-limited (hexagonrpcd-quiet.conf) and its FastRPC server started by its device
+# (99-myeos-fastrpc.rules). See docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
 # hand at the paths below (2 December 2026; the initramfs files on 4 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
-pkgrel=3
+pkgrel=4
 pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched; a quicker start"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -20,6 +24,7 @@ license="MIT"
 depends="postmarketos-initramfs"
 makedepends="cargo"
 install="$pkgname.post-install"
+triggers="$pkgname.trigger=/usr/lib/udev/rules.d"
 options="!check" # test-initramfs-functions.sh is run by hand on the phone
 source="
 	Cargo.toml
@@ -31,6 +36,12 @@ source="
 	99-zz-myeos-partitions.rules
 	initramfs-functions.sh
 	50-myeos-boost.files
+	50-myeos-boost.modules
+	98-myeos-partitions.rules
+	99-myeos-fastrpc.rules
+	myeos-udev-systemd-rules
+	hexagonrpcd-quiet.conf
+	swclock-once.conf
 "
 
 build() {
@@ -46,6 +57,14 @@ package() {
 	install -Dm755 "$srcdir"/initramfs-functions.sh \
 		"$pkgdir"/usr/share/myeos/initramfs/init_functions_2nd.sh
 	install -Dm644 "$srcdir"/50-myeos-boost.files -t "$pkgdir"/usr/share/mkinitfs/files-extra
+	install -Dm644 "$srcdir"/50-myeos-boost.modules -t "$pkgdir"/usr/share/mkinitfs/modules
+	install -Dm644 "$srcdir"/98-myeos-partitions.rules -t "$pkgdir"/usr/lib/udev/rules.d
+	install -Dm644 "$srcdir"/99-myeos-fastrpc.rules -t "$pkgdir"/usr/lib/udev/rules.d
+	install -Dm755 "$srcdir"/myeos-udev-systemd-rules -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/hexagonrpcd-quiet.conf \
+		"$pkgdir"/usr/lib/systemd/system/hexagonrpcd-sdsp.service.d/50-myeos-quiet.conf
+	install -Dm644 "$srcdir"/swclock-once.conf \
+		"$pkgdir"/usr/lib/systemd/system/swclock-offset-boot.service.d/50-myeos-once.conf
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-boost.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
@@ -58,7 +77,13 @@ beca056259f9396eaad5139fd93a6f85059b9c0cd08414606941ed8d093976c68da8ce303c5764f4
 60ab70bd3409612a1a52c0b9057889e2005f4a0206b8fc781fa878230d594e896a70d728abf1242c5fff3c9524690cc6486543084bef5b51ed8ab4ef76e856bb  boost.conf
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
-ec4a1c06cab6a2a2394fc763a7118bbe4d356e3d200040fdb6385a3ae930888262c9958ce58e872afabb244d4eba7cd78718aaea5b2064f62cdb861752610aa3  99-zz-myeos-partitions.rules
+d773abba5fbfa5dc4bc7f890a3249a5e0a977c061ed2713d248a1a47455480841123b9d7f48b18865d8a1f9f65e749245a063f68dc933ac87e06520a2ab980d6  99-zz-myeos-partitions.rules
 6f3700360efad9c57dfc90b28ed25a9deac16dee4568861881c5736f5a15fc3049e04c385b2868568f942ed02e22bbb6e65671eae41e12222410782392a0b5cf  initramfs-functions.sh
 b5a03e5a44a500cf875b388435fdb692b1619102416e417aef66794ee893320968b23eb1d8d6f52b301188ea9c01f1692a33a848c235984ba725541d297be75a  50-myeos-boost.files
+b5a1b4899dc8746a692a5b776c813c6a5eef9b9aad1bb050eb515fcbb0164f6a3a323df9f6a88dff6ba706091d514284e4b0f66e55f700bf1e74987290aa30b0  50-myeos-boost.modules
+720306833ea8af9473b52e77156e0edbbb239924b4ef55510886d22be4decc6d60712e848030675e634f006c056ec7b7bac8637daab1f2f49d7dded864434a23  98-myeos-partitions.rules
+df3dec80680db1b2bf851d844de3f63e76400cfa7013e4ca6e33d0cd5c7070b92ef0da7365521ed1d3082a24c791febe6ca82f7871f5818025420859f7b816ff  99-myeos-fastrpc.rules
+5ac66fd6b3bbafb303d713cf249c84a00e30162f5756e02f86d3f33a9e586e4feb59f735b2a41376e5870a042490f87a25d78136b473e8ad4587c95262bbf078  myeos-udev-systemd-rules
+294dc0c322b654fb0b73b9a918a3d310fd13b567ff407de63fa3135971765596153fd21c2fc94ef5ab18d67575e60f6b3734e210d7661f38732800dfec7ecb0a  hexagonrpcd-quiet.conf
+057dfefd9dc17623dc555ec10a757824d673a1436b056ace05735054158c963f74256da1062ef378364b2c444abe3d1138cb4fcbaa0a3b8467af7f8f380d0688  swclock-once.conf
 "

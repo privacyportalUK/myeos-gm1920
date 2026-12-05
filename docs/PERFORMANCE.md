@@ -187,3 +187,10 @@ Later the same day the kernel's 1.1 s wait at start-up for the 5G modem's
 PCIe link went too (`tools/5g/pcie1-test-image.py --no-link-wait`, in
 `boot_a`): `/init` at 0.75 s after the kernel's start instead of 1.79 s,
 and the login screen's shell ready at 13.25 s instead of 14.3 s.
+
+On 5 December three more stalls went from MyeOS's start (all in
+`myeos-boost`): systemd still received every Android partition's events,
+because a udev tag stays once set; the sensor DSP's 3,630-line log flood
+kept systemd waiting on journald; and the PMIC clock driver set the clock to
+1970 in mid-start, so journald rotated its journal. The login screen's shell
+is now ready 11.7 s after the kernel's start (15.3 s that morning).

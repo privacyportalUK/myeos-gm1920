@@ -1,0 +1,24 @@
+#!/bin/sh
+# MyeOS: write /etc/udev/rules.d/99-systemd.rules, systemd's own rules file with one line changed, so that
+# block devices marked MYEOS_UNTRACKED by 98-myeos-partitions.rules are never tagged "systemd" (see there).
+# A file of the same name in /etc/udev/rules.d replaces the one in /usr/lib/udev/rules.d. Run at install
+# and whenever /usr/lib/udev/rules.d changes (myeos-boost.trigger), so that the copy follows systemd's
+# file. If the line is not there exactly once, the copy is removed and systemd's own file applies.
+set -eu
+src=/usr/lib/udev/rules.d/99-systemd.rules
+dst=/etc/udev/rules.d/99-systemd.rules
+line='SUBSYSTEM=="block", TAG+="systemd"'
+new='SUBSYSTEM=="block", ENV{MYEOS_UNTRACKED}!="1", TAG+="systemd"'
+
+if [ ! -r "$src" ] || [ "$(grep -cxF "$line" "$src")" != 1 ]; then
+	echo "myeos-udev-systemd-rules: $src is not as expected; systemd's own rules apply" >&2
+	rm -f "$dst"
+	exit 0
+fi
+mkdir -p "${dst%/*}"
+{
+	echo "# Written by /usr/libexec/myeos/myeos-udev-systemd-rules from $src (myeos-boost):"
+	echo "# the same, except that block devices marked MYEOS_UNTRACKED are not tagged \"systemd\"."
+	awk -v l="$line" -v n="$new" '$0 == l { print n; next } { print }' "$src"
+} > "$dst.new"
+mv "$dst.new" "$dst"

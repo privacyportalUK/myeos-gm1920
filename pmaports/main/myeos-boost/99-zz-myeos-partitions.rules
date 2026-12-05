@@ -12,5 +12,7 @@
 # myeos-slot, the installer and the 5G tools open partitions by path); only systemd stops tracking it. A
 # partition mounted by hand still mounts. To give one back, add its GPT name to the list.
 #
-# After 99-systemd.rules, which tags every block device.
+# After 99-systemd.rules, which tags every block device. Since 5 December 2026 98-myeos-partitions.rules
+# and MyeOS's copy of 99-systemd.rules keep the tag from being set at all (a tag stays once set, so systemd
+# still received every event); this rule stays for when that copy is missing.
 SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", KERNEL=="sd[a-f]*", ENV{ID_PART_ENTRY_NAME}!="myeos|persist|modem_a|modem_b", TAG-="systemd"

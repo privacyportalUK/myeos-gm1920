@@ -1,0 +1,13 @@
+# MyeOS: mark the phone's own partitions that MyeOS does not use, before systemd's rules tag them.
+#
+# systemd's 99-systemd.rules tags every block device "systemd", and a udev tag stays on a device for the
+# rest of the start once set, even if a later rule removes it (99-zz-myeos-partitions.rules does). So
+# systemd still received every event for all 118 partitions and checked each of their names: at every start
+# it spent 1.35 s on nothing else (118 events, 959 checks, 6.28 s to 7.62 s after the kernel's start on
+# 5 December 2026), and /boot, and with it everything after, waited. MyeOS's copy of 99-systemd.rules
+# (/etc/udev/rules.d, written by myeos-udev-systemd-rules) leaves out what is marked here, so systemd is
+# never sent their events at all.
+#
+# Kept, as in 99-zz-myeos-partitions.rules: myeos (the MyeOS disk), persist, modem_a and modem_b. Every
+# partition keeps its /dev node and its /dev/disk links.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", KERNEL=="sd[a-f]*", ENV{ID_PART_ENTRY_NAME}!="myeos|persist|modem_a|modem_b", ENV{MYEOS_UNTRACKED}="1"

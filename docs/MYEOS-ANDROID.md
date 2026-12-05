@@ -541,16 +541,24 @@ MyeOS's animation while the other system starts.
 
 ## How long a switch takes
 
-Measured on 4 December 2026 on the Mac's clock: the phone's own logs, MyeOS
-over SSH and Android over adb, with each system's uptime giving the moment
-its kernel started. Times run from the confirm button in the tile's dialog.
+Measured on 4 and 5 December 2026 on the Mac's clock: the phone's own logs,
+MyeOS over SSH and Android over adb, with each system's uptime giving the
+moment its kernel started. Times run from the confirm button in the tile's
+dialog to the other system's lock screen.
 
 | | MyeOS → Android | Android → MyeOS |
 |---|---|---|
-| The first system stops | about 16 s, then about 6.4 s | 5 s |
-| Bootloader (its unlocked warning is 5 s of it) | about 6 s | about 6 s |
-| The second system starts | 47 s, then 15.1 s | 22.5 s to the lock screen, then about 3 s less, then about 3.5 s less, then about 1 s less |
-| In all | about 70 s, then **27.6 s** | about 34 s; about 26.5 s expected now, not yet timed as a switch |
+| The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December | about 5.3 s |
+| Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s |
+| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening |
+| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening |
+
+MyeOS's own start after the changes of 5 December: the login screen's shell
+ready 11.7 s after the kernel's start on a restart, 12.3 s when coming from
+Android. MyeOS's stop was 7.4 s in the evening run, 2.3 s longer than in the
+morning: a session that had been open a while, and Wi-Fi (below). In the
+evening run the tap in Android came before the timer reached Android, so
+that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
 
 - **Android waited 30 s for sensors it does not have.** Qualcomm's sensors
   service (`sensors.ssc.so`) keeps a list of every sensor type it has ever
@@ -714,6 +722,48 @@ its kernel started. Times run from the confirm button in the tile's dialog.
   data came at 336 s). `myeos-carrier-config` now connects it again once
   the modem has settled: data at 74 s in a start with the race, 48 s
   otherwise. `docs/CELLULAR.md`, "Mobile data while the modem settles".
+- **systemd still received every Android partition's events; fixed.**
+  `99-zz-myeos-partitions.rules` removed systemd's tag, but a udev tag
+  stays on a device for the rest of the start once set, and
+  `99-systemd.rules` sets it on every block device. So systemd was still
+  sent all 118 partitions' events and checked each of their names: from
+  6.28 s to 7.62 s after the kernel's start it did nothing else (118
+  events, 959 checks, seen with its debug log), and `/boot` and everything
+  after waited. `98-myeos-partitions.rules` now marks the unused
+  partitions first, and MyeOS's copy of `99-systemd.rules` in
+  `/etc/udev/rules.d` leaves them untagged (`myeos-udev-systemd-rules`
+  writes it from systemd's file with that one line changed, at install and
+  whenever `/usr/lib/udev/rules.d` changes; if the line ever changes, it
+  removes the copy). systemd tracks 186 devices instead of 417, and `/boot`
+  was mounted at 6.3 s instead of 7.6 s.
+- **The sensor DSP's log flood stood systemd still for up to 2 s; fixed.**
+  At every start the sensor DSP tries to write its sensor registry about
+  2,000 times a second for 2 s, and `hexagonrpcd`, which serves it files
+  read-only, logged each refusal: 3,630 identical lines. While journald
+  stored them, systemd's own log writes waited (up to 10 ms each); in the
+  morning start NetworkManager had its bus name at 8.7 s but was marked
+  started at 10.5 s, and the login screen waited for that. journald now
+  keeps the first 50 lines of a burst from `hexagonrpcd-sdsp`.
+- **The clock went back to 1970 in mid-start; fixed.** The PMIC's clock
+  says 1970 (the real time is kept as an offset, `swclock-offset`), and
+  its driver set the system clock to that as it loaded, at about 7 s;
+  journald then rotated its 709 MB journal ("Time jumped backwards"). The
+  driver now loads in the initramfs (`50-myeos-boost.modules`), before
+  journald, and `swclock-offset-boot` sets the time once per start
+  (`swclock-once.conf`; it ran a second time when udev replayed the clock
+  device, after `systemd-timesyncd` had moved the clock a little forward).
+- **The quicker start lost the sensors; fixed.** `hexagonrpcd-sdsp` starts
+  only if `/dev/fastrpc-sdsp` exists when systemd reaches it, which is now
+  before the sensor DSP has booted (7.0 s against 7.4 s), so the phone
+  had no accelerometer, light or proximity sensor. `99-myeos-fastrpc.rules`
+  starts it when the device appears.
+- **Still the longest parts:** Android's own start (17.4 to 17.7 s, the
+  screen enabled at 16.3 s), the bootloader, and MyeOS's stop. In the
+  evening run MyeOS's stop was 7.4 s: Wi-Fi's 3 s wait for the firmware
+  (above) held up NetworkManager, the modem's remotefs service waited for
+  it, and the user's GNOME Shell exited only after NetworkManager (5.5 s
+  after the tap; the file indexer at 6.8 s). A Wi-Fi driver that does not
+  wait for the key removal would take about 3 s off.
 - systemd then needs about 1 s from its start to its first job.
 - **The bootloader's 6 s** cannot change (its warning is in the signed
   bootloader; above).
