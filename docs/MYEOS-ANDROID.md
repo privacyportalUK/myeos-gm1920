@@ -757,6 +757,17 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   before the sensor DSP has booted (7.0 s against 7.4 s), so the phone
   had no accelerometer, light or proximity sensor. `99-myeos-fastrpc.rules`
   starts it when the device appears.
+- **udev's coldplug replays devices only.** systemd's default replays about
+  2,530 events: 1,345 devices, 607 driver objects and 580 kernel modules
+  (sent first; most are drivers built into this kernel for other Qualcomm
+  chips). udev's workers used 7.8 CPU-seconds between systemd's start and
+  the lock screen, measured per service while GNOME Shell started for the
+  login screen. No rule here acts on driver objects or on the kernel's
+  "devlink" devices (333); of the module events only fuse, configfs and
+  block are used, and those three are replayed by name
+  (`udev-trigger-devices.conf`). 1,039 events instead of about 2,530: the
+  login screen's shell ready at 11.3 s instead of 11.7 s, and every mount,
+  sound card, video device, sensor and radio as before.
 - **Still the longest parts:** Android's own start (17.4 to 17.7 s, the
   screen enabled at 16.3 s), the bootloader, and MyeOS's stop. In the
   evening run MyeOS's stop was 7.4 s: Wi-Fi's 3 s wait for the firmware

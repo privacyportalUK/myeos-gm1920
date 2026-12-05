@@ -8,14 +8,14 @@
 # with MyeOS's copy of 99-systemd.rules, written by myeos-udev-systemd-rules), the PMIC clock driver in
 # the initramfs and the time set once per start (50-myeos-boost.modules, swclock-once.conf), the sensor
 # DSP's log flood rate-limited (hexagonrpcd-quiet.conf) and its FastRPC server started by its device
-# (99-myeos-fastrpc.rules). See docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
+# (99-myeos-fastrpc.rules); and udev's coldplug replaying devices only (udev-trigger-devices.conf). See docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
 # hand at the paths below (2 December 2026; the initramfs files on 4 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched; a quicker start"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -42,6 +42,7 @@ source="
 	myeos-udev-systemd-rules
 	hexagonrpcd-quiet.conf
 	swclock-once.conf
+	udev-trigger-devices.conf
 "
 
 build() {
@@ -65,6 +66,8 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system/hexagonrpcd-sdsp.service.d/50-myeos-quiet.conf
 	install -Dm644 "$srcdir"/swclock-once.conf \
 		"$pkgdir"/usr/lib/systemd/system/swclock-offset-boot.service.d/50-myeos-once.conf
+	install -Dm644 "$srcdir"/udev-trigger-devices.conf \
+		"$pkgdir"/usr/lib/systemd/system/systemd-udev-trigger.service.d/50-myeos-devices-only.conf
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-boost.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
@@ -86,4 +89,5 @@ df3dec80680db1b2bf851d844de3f63e76400cfa7013e4ca6e33d0cd5c7070b92ef0da7365521ed1
 5ac66fd6b3bbafb303d713cf249c84a00e30162f5756e02f86d3f33a9e586e4feb59f735b2a41376e5870a042490f87a25d78136b473e8ad4587c95262bbf078  myeos-udev-systemd-rules
 294dc0c322b654fb0b73b9a918a3d310fd13b567ff407de63fa3135971765596153fd21c2fc94ef5ab18d67575e60f6b3734e210d7661f38732800dfec7ecb0a  hexagonrpcd-quiet.conf
 057dfefd9dc17623dc555ec10a757824d673a1436b056ace05735054158c963f74256da1062ef378364b2c444abe3d1138cb4fcbaa0a3b8467af7f8f380d0688  swclock-once.conf
+da5797ca6d20f718d93581fe233fa29e1f31b9a2d09bd1c5f042495650833fbc9edfc00fe2868e2db950be31de9d7dae3f02161854e84e01a308705b02c7990f  udev-trigger-devices.conf
 "
