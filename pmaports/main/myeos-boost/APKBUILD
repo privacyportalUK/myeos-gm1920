@@ -19,7 +19,9 @@
 # (myeos-xdg-config.conf, polkit-gnome-hidden.desktop); and, for the start before the shell, Flatpak's
 # environment generators replaced by a fixed line (masked in /etc/systemd/*-environment-generators,
 # myeos-flatpak.conf), and GDM no longer waiting for NetworkManager nor sysinit.target for the core dump
-# service (myeos-unit-order, a systemd generator). See
+# service, and local-fs.target no longer waiting out systemd's mount rate limit for /tmp, /boot and an
+# absent container image (myeos-unit-order, a systemd generator; /boot "nofail" in /etc/fstab, added by
+# the install scripts). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
@@ -36,7 +38,7 @@ license="MIT"
 # postmarketos-initramfs: initramfs-functions.sh reads its stage-2 functions
 depends="postmarketos-initramfs"
 makedepends="cargo"
-install="$pkgname.post-install"
+install="$pkgname.post-install $pkgname.post-upgrade"
 triggers="$pkgname.trigger=/usr/lib/udev/rules.d"
 options="!check" # test-initramfs-functions.sh is run by hand on the phone
 source="
@@ -144,6 +146,6 @@ aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e0
 e985b0deb9f4f9d74f16b92b4566b793440568d4d8c218e45cd33c687b19f869c22c474c097ac92c0bbb694d594349c196e0de942f7e066962eaa6d1d297a467  myeos-warm.service
 38dfdde2a25b5b160db6bb1a2c3fc4c5154a44a150464ffeeac0c18b4e0f98d3ebb123a69a4dd6a6f2aee267aa6806884912c471413099680cced01b442f1864  myeos-xdg-config.conf
 f5619389af5d64c755e304a5691246ab08b6d4f49bba7da94b10d2ed78dbbab8ad4be10e82f42535741200674eb33b498076f93bdeeb2b8a515927f3abf8718c  polkit-gnome-hidden.desktop
-3a12d904d6fa5e34e4a350e34e28b8fb7c785f7f322833b3f44d61ced5fea46945316294f7820442fa58b0c476360c607c8090e8f8a8a57aa5d9c1e8b0166663  myeos-unit-order
+10b9317a1a6aa28ceb271bad8a1a19d219239d5a4185b013c32399d2ab3bcfdd0d9d3fffac32fe50cc20a5c8acf3052fa458c6a1a2849ffe5ecd70cac63af777  myeos-unit-order
 bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe64348b7ff3ea80450cf1bc91dd4ae74861bfc3212b2ac402f89  myeos-flatpak.conf
 "

@@ -1,4 +1,10 @@
 #!/bin/sh
+# /boot (kernel and initramfs updates only) mounted without holding up local-fs.target and so the start:
+# "nofail" added to its options in /etc/fstab, once. See myeos-unit-order.
+if awk '$2 == "/boot" && $4 !~ /(^|,)nofail(,|$)/ { f = 1 } END { exit !f }' /etc/fstab 2>/dev/null; then
+	awk '$2 == "/boot" && $4 !~ /(^|,)nofail(,|$)/ { $4 = $4 ",nofail" } { print }' /etc/fstab > /etc/fstab.myeos &&
+		mv -f /etc/fstab.myeos /etc/fstab
+fi
 cat <<MSG
 *
 * myeos-boost: part of it is in the initramfs. Regenerate it with mkinitfs,

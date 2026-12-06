@@ -394,3 +394,19 @@ turn, the shell's unit started at 8.32 s instead of 8.84 s and the lock screen
 showed at 11.05 s instead of 11.50 s. Still open: udev's replay of the devices
 at start, about 6 s of CPU while everything else starts, and systemd's unit
 loading. `tools/boot/README.md` has the details.
+
+## systemd's mount rate limit, 6 December 2026
+
+systemd handles at most five changes of the mount table per second and starts
+no mount unit while past that; its own mounts at the start pass it within a
+quarter of a second, so `/tmp`, `/boot` and systemd-machined's (absent)
+container image each waited about a second, and local-fs.target with them.
+Found with systemd's debug log for one boot ("held back, waiting for:
+var-lib-machines.mount"). `myeos-unit-order` now writes `tmp.mount` without
+its wait for the swap, so `/tmp` is mounted before the limit applies, and
+masks `var-lib-machines.mount` when there is no image; `/boot` has `nofail`
+in `/etc/fstab`. Over twelve restarts local-fs.target came at 4.84 s instead
+of 5.80 s, the shell's unit started at 8.02 s instead of 8.24 s and the lock
+screen showed at 10.82 s instead of 11.10 s. The rest of the gain is lost to
+the CPU, full with udev's replay of the devices from 5.3 s to 7.4 s.
+`tools/boot/README.md` has the details.

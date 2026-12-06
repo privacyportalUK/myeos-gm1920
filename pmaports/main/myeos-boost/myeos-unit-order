@@ -11,6 +11,14 @@
 #   systemd-coredump-register       its requirements check) held up sysinit.target and everything after it.
 #   .service                        It still starts with the system, alongside; a program that crashes in
 #                                   the first moments of the start leaves no core dump.
+#   tmp.mount                       After=swap.target: systemd stops starting mount units for up to a second
+#                                   once the mount table changes more than five times in a second, which its
+#                                   own API filesystem mounts do at the start. /tmp, waiting for the zram
+#                                   swap, came inside that second; without the wait it is mounted in the
+#                                   same pass as those filesystems, before the limit applies.
+# and, when there is no /var/lib/machines.raw, masks var-lib-machines.mount (systemd-machined's container
+# image, wanted by machines.target): its condition would fail, but only once the same limit had passed,
+# and local-fs.target, so everything after it, waited for it.
 out=${1:-/run/systemd/generator}
 
 # copy UNIT SED-SCRIPT
@@ -33,4 +41,7 @@ drop() {
 copy systemd-user-sessions.service "$(drop After 'network\.target')"
 copy systemd-coredumpd.service "$(drop Before 'sysinit\.target')"
 copy systemd-coredump-register.service "$(drop Before 'sysinit\.target')"
+copy tmp.mount "$(drop After 'swap\.target')"
+[ -e /var/lib/machines.raw ] || [ -e /etc/systemd/system/var-lib-machines.mount ] ||
+	ln -sf /dev/null "$out/var-lib-machines.mount"
 exit 0

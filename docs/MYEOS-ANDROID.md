@@ -822,7 +822,11 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   Flatpak's environment generators, GDM no longer waits for NetworkManager,
   nor sysinit.target for the core dump service; the shell's unit starts at
   8.32 s instead of 8.84 s and the lock screen shows at 11.05 s instead of
-  11.50 s, over twelve restarts.
+  11.50 s, over twelve restarts. local-fs.target no longer waits out
+  systemd's mount rate limit (`/tmp` mounted before it applies, `/boot`
+  `nofail`, the absent container image's mount masked): 4.84 s instead of
+  5.80 s; the shell's unit at 8.02 s instead of 8.24 s, the lock screen at
+  10.82 s instead of 11.10 s.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

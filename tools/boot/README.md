@@ -101,9 +101,56 @@ Over twelve restarts, the changes off and on in turn:
 No unit failed in any of them; GDM now starts before NetworkManager is up, and
 mobile data and Wi-Fi came up as before.
 
+## systemd's mount rate limit (6 December 2026)
+
+A boot with systemd's debug log (`--log-level=debug`, from the one-boot init
+script) showed local-fs.target "held back, waiting for:
+var-lib-machines.mount", until "mount-monitor-dispatch left rate limit
+state". systemd handles at most five changes of the mount table per second;
+past that it stops starting mount units until the second is over. Its own
+mounts at the start (binfmt_misc's automount, hugepages, mqueue, debugfs,
+tracefs, FUSE's control filesystem, the remount of `/`, credential
+directories) pass five within a quarter of a second, so every mount unit due
+in that second waited about a second:
+
+- `/tmp`, which waited for the zram swap and so came just after;
+- `/boot`, whose loop partition udev reports in that second;
+- `var-lib-machines.mount`, systemd-machined's container image, wanted by
+  machines.target, whose condition (`/var/lib/machines.raw` exists) would fail
+  at once, but systemd checks the rate limit first.
+
+local-fs.target waited for all three, and sysinit.target, basic.target and
+GDM for it. Mounting `/tmp` and `/boot` before systemd (in the one-boot init
+script, as the initramfs could) did not help alone, which is how
+`var-lib-machines.mount` came up. Now:
+
+- `myeos-unit-order` also writes `tmp.mount` without its wait for the swap, so
+  `/tmp` is mounted in the same pass as the API filesystems, before the limit
+  applies, and masks `var-lib-machines.mount` when there is no
+  `/var/lib/machines.raw`.
+- `/boot` has `nofail` in `/etc/fstab` (added by `myeos-boost`'s install
+  scripts), so local-fs.target does not wait for it; it is mounted as soon as
+  the limit allows, about a second later. Nothing in the start uses it.
+
+Over twelve restarts, against the changes above:
+
+| | before | after |
+|---|---|---|
+| local-fs.target | 5.80 s | 4.84 s |
+| sysinit.target | 6.02 s | 5.67 s |
+| GDM starts | 6.42 s | 6.08 s |
+| GNOME Shell's unit starts | 8.24 s | 8.02 s |
+| lock screen | 11.10 s | 10.82 s |
+
+The gain shrinks along the chain: from 5.3 s to 7.4 s every core is busy,
+mostly with udev's replay of the devices.
+
 ## Still open
 
 - udev's replay of the devices at start (about 6 s of CPU across the cores);
   the initramfs replays them too (its udev settle, 1.2 s).
 - systemd's and the user manager's unit loading (about 0.55 s and 0.3 s).
+- sysinit.target now waits for units udev's replay starts late (the
+  backlight's) and for the journal's flush to `/var` through
+  `systemd-tmpfiles-setup`.
 - accountsservice's timer before GDM's session.

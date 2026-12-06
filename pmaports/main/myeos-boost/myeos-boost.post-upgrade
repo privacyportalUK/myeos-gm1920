@@ -1,0 +1,19 @@
+#!/bin/sh
+# /boot (kernel and initramfs updates only) mounted without holding up local-fs.target and so the start:
+# "nofail" added to its options in /etc/fstab, once. See myeos-unit-order.
+if awk '$2 == "/boot" && $4 !~ /(^|,)nofail(,|$)/ { f = 1 } END { exit !f }' /etc/fstab 2>/dev/null; then
+	awk '$2 == "/boot" && $4 !~ /(^|,)nofail(,|$)/ { $4 = $4 ",nofail" } { print }' /etc/fstab > /etc/fstab.myeos &&
+		mv -f /etc/fstab.myeos /etc/fstab
+fi
+cat <<MSG
+*
+* myeos-boost: part of it is in the initramfs. Regenerate it with mkinitfs,
+* then build boot_a's image on the computer: boot_a carries the 5G modem's
+* device tree changes and a kernel without its PCIe link wait, which
+* /boot/boot.img does not have, so do not write /boot/boot.img to boot_a as
+* it is. See docs/MYEOS-ANDROID.md in the repository, "How long a switch
+* takes":
+*   tools/5g/boot-a-image.sh boot.img boot_a.img
+*
+MSG
+exit 0
