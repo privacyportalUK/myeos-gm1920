@@ -319,3 +319,26 @@ waits went from 495 ms to 7 ms.
 about 0.2 s later, because the reads competed with the rest of the boot.
 `tools/shell/README.md` has the measurements. Next on the list: the shell
 still spends 0.27 s of its start on the A55 cores.
+
+## The shell's start on the big cores, 6 December 2026
+
+A correction to the perf profile above: the session's CPU floor does reach
+GNOME Shell before its start, and keeps it through the start. In all 167
+boots in the phone's journal, `myeos-boost` never had to put it back before
+76 s into the boot. The shell's 0.27 s on the A55 cores came from the
+cores all being busy: at 11 to 12 s the rest of the session starts beside
+the shell, and all eight cores were 75 to 90 % busy. With no big core free,
+the scheduler wakes a task on an idle little core, floor or not.
+
+`myeos-boost` now gives the shell the big cores while it starts. It sees
+the shell about 20 ms after systemd starts it. Until the shell goes quiet,
+about 1 s after the lock screen, the shell's threads may run only on CPUs 4
+to 7, at nice -10. Then everything is put back, and so is ibus, which the
+shell starts meanwhile. The settings are `START_*` in
+`/etc/myeos/boost.conf`.
+
+Over twelve restarts, the boost off and on in turn, the lock screen came at
+11.40 s after the kernel's start with it and 11.65 s without (2.57 s and
+2.92 s from the shell's unit start). In a boot recorded with perf, the
+shell's main thread spent no time on the A55 cores. `tools/shell/README.md`
+has the details.

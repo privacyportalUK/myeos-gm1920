@@ -12,15 +12,17 @@
 # PulseAudio started with the session, so GNOME Shell does not wait for it (myeos-pulseaudio.service);
 # and GVfs's volume monitors started with the session for the same reason (myeos-gvfs-early.service); and,
 # from 6 December 2026, the files GNOME Shell reads at its start read into the page cache early in the
-# boot (myeos-warm, a second small Rust program, and myeos-warm.service). See docs/PERFORMANCE.md and
-# docs/MYEOS-ANDROID.md, "How long a switch takes".
+# boot (myeos-warm, a second small Rust program, and myeos-warm.service); and GNOME Shell kept on the big
+# cores, at nice -10, while it starts (myeos-boost's start boost, START_* in boost.conf). See
+# docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
-# hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm on 6 December).
+# hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm and the
+# start boost on 6 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
-pkgrel=8
+pkgrel=9
 pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched; a quicker start"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -97,8 +99,8 @@ package() {
 sha512sums="
 741d299aa7bbb0f9f468ae8b9d2bb1b3eda8ced6eba943100773bc00e70f603a0d4dcd3b6b77d5d0783bdbe2e33c16e2c75b5b1ed19b190514ea3e0b6c337815  Cargo.toml
 4aa23faa6c8dd6af6d162d254cd724b0f416f0cdd50905a99af6d175a6bc402f69649bc6bb0dfd1c53f137d5b632cffafdf1a16b3aac2cd21bf6328a6dfb4033  Cargo.lock
-beca056259f9396eaad5139fd93a6f85059b9c0cd08414606941ed8d093976c68da8ce303c5764f497bdf30ef8969fe0e64787c3427eabca9352c288003f48eb  main.rs
-60ab70bd3409612a1a52c0b9057889e2005f4a0206b8fc781fa878230d594e896a70d728abf1242c5fff3c9524690cc6486543084bef5b51ed8ab4ef76e856bb  boost.conf
+8b45400e3a7ad92940bc8a163d997e0c352e9c81a376dd77b7bb23db0fe99248d3acd8a4b9f83492b394d9599d593fb2620e8a6e0a651951f28a0aa6eb29e399  main.rs
+620942b89457891a6af6806591ddd949805fa2dc98d994f5b1229201150b26ca5fa467dc8c10609756e8ae493af66a4059cc5bb1d0c834a8e50f2bfc0d37bebe  boost.conf
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
 d773abba5fbfa5dc4bc7f890a3249a5e0a977c061ed2713d248a1a47455480841123b9d7f48b18865d8a1f9f65e749245a063f68dc933ac87e06520a2ab980d6  99-zz-myeos-partitions.rules

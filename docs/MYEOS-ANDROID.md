@@ -813,7 +813,10 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   `autolock@myeos` first: 12.38 s on average over six restarts. Then perf
   (6 December) showed the shell still waiting for the disk for 0.5 s;
   `myeos-warm` (in `myeos-boost`) reads the 190 MB of files it needs from
-  about 5 s at idle priority: 11.66 s on average over six restarts.
+  about 5 s at idle priority: 11.66 s on average over six restarts. With
+  the shell kept on the big cores at nice -10 for its start (`myeos-boost`,
+  6 December), 11.40 s against 11.65 s over twelve restarts, off and on in
+  turn.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

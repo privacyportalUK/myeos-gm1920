@@ -175,9 +175,12 @@ the lock (12.67 s; perf's own load made it about 0.3 s later than usual):
   udev's device data and compiles the XKB keymap from cold files, and for
   each touch device libwacom queries udev for a whole subsystem.
 - **Slow cores:** 128 ms on the Cortex-A55 cores and about 400 ms on the
-  A76 cores below their top clock. The session's `uclamp.min` floor (307,
-  which keeps a task off the A55 cores) reaches the shell's threads only
-  when `myeos-boost` applies it again, every 10 s, after the start.
+  A76 cores below their top clock. The shell already has the session's
+  `uclamp.min` floor (307, which keeps a task off the A55 cores while the
+  big ones have room) during its start: it loses it only later, about a
+  minute into the boot. The A55 time comes from every core being busy as
+  the rest of the session starts; see "The shell's start on the big cores"
+  below.
 - **Waiting for a CPU, 0.3 s:** kernel workers, a GJS program and
   `mmsdtng` started with the session, systemd, and the shell's own threads.
 - **Synchronous D-Bus calls:** the accessibility bus's address (51 ms, the
@@ -238,7 +241,7 @@ thread for 132 ms instead of 231 ms. libwacom's tablet database cost
 2.74 s, against 3.58 s in the earlier recorded boot.
 
 What is left in the shell's start, from that boot:
-- 0.27 s on the A55 cores: the CPU-floor item above, not yet done.
+- 0.27 s on the A55 cores: done next, see below.
 - 0.25 s waiting for a CPU.
 - Synchronous D-Bus calls: logind 48 ms, the accessibility bus 54 ms, polkit 15 ms.
 - The JavaScript itself, about 1.3 s.
@@ -246,3 +249,40 @@ What is left in the shell's start, from that boot:
 `myeos-warm status` shows the list. The record boot is slower, because
 every file open in the system passes through fanotify; it happens once
 after each update.
+
+## The shell's start on the big cores (6 December 2026)
+
+In the boot recorded after `myeos-warm`, the shell's main thread ran on the
+prime core until about 10.75 s, then 0.27 s on the A55 cores at 11.0 to
+11.5 s. That is when the session's other parts start (the GNOME Settings
+Daemon plugins, ibus, the welcome app, Chatty, the voicemail player,
+WirePlumber, the shell's GJS D-Bus services): all eight cores were 75 to
+90 % busy. The session floor does not help then: with no big core free,
+the scheduler wakes a task on an idle little core rather than wait. The
+floor itself was there all along. In all 167 boots in the phone's journal,
+`myeos-boost` never had to put it back before 76 s into the boot.
+
+`myeos-boost` now has a start boost. During the boot it watches for the
+session shell's systemd unit (a directory listing every 20 ms, for 2
+minutes at most) and sees the shell about 20 ms after systemd starts it.
+From then until the main thread goes quiet (under 20 % of a CPU for 0.5 s,
+about 1 s after the lock screen), the shell's threads may run only on CPUs
+4 to 7, at nice -10. The threads the shell starts meanwhile inherit that.
+The processes it starts (ibus and its helpers) are put back to normal as
+they appear, and at the end every thread is. Threads that set their own
+priority keep it: the KMS thread stays at nice -15 from rtkit. The settings
+are `START_*` in `/etc/myeos/boost.conf`; `START_MS=0` turns it off.
+
+Twelve restarts, the boost off and on in turn, lock screen in seconds
+after the kernel's start:
+
+| Start boost | Lock screen | Shell unit start to lock |
+|---|---|---|
+| Off (6 restarts) | 11.65 (11.48 to 11.98) | 2.92 |
+| On (6 restarts) | **11.40** (11.22 to 11.75) | **2.57** |
+
+Five of the six pairs were faster with it. In a boot recorded with perf and
+the boost on, the main thread ran 0 ms on the A55 cores (270 ms before):
+1.57 s on the prime core and 0.39 s on the other A76 cores. It waited for a
+CPU 0.20 s (0.25 s before); its own GDBus thread, now at the same
+priority, takes most of that.
