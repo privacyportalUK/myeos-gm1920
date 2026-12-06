@@ -145,10 +145,59 @@ Over twelve restarts, against the changes above:
 The gain shrinks along the chain: from 5.3 s to 7.4 s every core is busy,
 mostly with udev's replay of the devices.
 
+## udev's replay of the devices (6 December 2026)
+
+perf during a boot (`trace-boot.sh arm perf`) put udev's workers at 6.1 s of
+CPU between 5 s and 8 s: reading sysfs attributes and walking up parent
+devices for rule matches (1.6 to 1.9 s), looking each device's module alias
+up in the module index (0.73 s) before loading any module, loading modules
+(0.27 s), blkid (0.29 s). They ran 34 programs in all, so the cost is the
+rules themselves: about 130 rules files, among them about 30 with parent
+matches no subsystem test guards (ModemManager's USB modem files, udisks2,
+libfido2's YubiKey rule), which every device pays once per event.
+
+Two changes, both in `myeos-boost`:
+
+- **384 of the 1,024 replayed devices left out.** Of each device class, every
+  device was run through the rules with `udevadm test`: regulator, power
+  domains, dma, bdi, thermal, hwmon, workqueue, wakeup, coresight, scsi_device,
+  clock events and fourteen smaller classes came out with no database entry,
+  link, tag, program or attribute write, and have no module alias, so their
+  replay had no effect. The amba devices' only effect was loading the CoreSight
+  trace modules, which nothing uses. The 32 legacy BSD ptys are used by
+  nothing; their replay made 32 systemd device units and marked each as a
+  candidate port for ModemManager. vtconsole stays: its rule restarts
+  `systemd-vconsole-setup`. Re-adding these classes at runtime cost 1 to 7 ms
+  of udev CPU per device.
+- **No module lookup for a device that already has a driver.** MyeOS's copy
+  of `80-drivers.rules` (written by `myeos-udev-systemd-rules`, like its copy of
+  `99-systemd.rules`) adds `DRIVER!="?*"` to the `kmod load` line. For all 206
+  bound devices with an alias, every module the alias names is the device's
+  own driver or built into the kernel, so the lookup loaded nothing. A device
+  without a driver, as at a real hot-plug, gets its modules as before.
+
+Checked after a restart: the udev database, `/dev` and systemd's device units
+differ only by the CoreSight modules and their `cs_etm` device, the 32 pty
+units, and numbering that changes from boot to boot. ModemManager found the
+modem; mobile data came up at 59 s after the known "Multiple PDN connection"
+race at the start, through `myeos-carrier-config`'s reconnect
+(`docs/CELLULAR.md`).
+
+udev's CPU in the first 42 s of a boot (its cgroup, workers included): 9.4 s
+before, 8.1 s after (two and three boots). Over twelve restarts:
+
+| | before | after |
+|---|---|---|
+| GDM starts | 6.46 s | 6.28 s |
+| GNOME Shell's unit starts | 8.29 s ± 0.25 | 8.05 s ± 0.11 |
+| lock screen | 11.12 s ± 0.33 | 10.91 s ± 0.10 |
+
 ## Still open
 
-- udev's replay of the devices at start (about 6 s of CPU across the cores);
-  the initramfs replays them too (its udev settle, 1.2 s).
+- udev still uses about 8 s of CPU in the first 42 s: the 640 devices it
+  replays (151 of them block devices, 118 Android partitions among them) and
+  the devices that appear as modules load, each through the whole rule set.
+  The initramfs replays the devices too (its udev settle, 1.2 s).
 - systemd's and the user manager's unit loading (about 0.55 s and 0.3 s).
 - sysinit.target now waits for units udev's replay starts late (the
   backlight's) and for the journal's flush to `/var` through

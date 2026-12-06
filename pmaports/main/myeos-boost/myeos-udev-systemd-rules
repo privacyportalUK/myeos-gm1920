@@ -1,24 +1,42 @@
 #!/bin/sh
-# MyeOS: write /etc/udev/rules.d/99-systemd.rules, systemd's own rules file with one line changed, so that
-# block devices marked MYEOS_UNTRACKED by 98-myeos-partitions.rules are never tagged "systemd" (see there).
-# A file of the same name in /etc/udev/rules.d replaces the one in /usr/lib/udev/rules.d. Run at install
-# and whenever /usr/lib/udev/rules.d changes (myeos-boost.trigger), so that the copy follows systemd's
-# file. If the line is not there exactly once, the copy is removed and systemd's own file applies.
+# MyeOS: write copies of two of systemd's udev rules files into /etc/udev/rules.d, each with one line
+# changed (a file of the same name there replaces the one in /usr/lib/udev/rules.d):
+#
+#   99-systemd.rules   block devices marked MYEOS_UNTRACKED by 98-myeos-partitions.rules are never tagged
+#                      "systemd" (see there).
+#   80-drivers.rules   a device that already has a driver gets no kernel-module lookup. udev's coldplug
+#                      replays every device at each start, and looking each one's alias up in the module
+#                      index cost about 0.7 s of CPU then, for some 200 devices bound long before; every
+#                      module those aliases name is the device's own driver or built in (checked on
+#                      6 December 2026). A device without a driver, as at a real hot-plug, gets its
+#                      modules as before.
+#
+# Run at install and whenever /usr/lib/udev/rules.d changes (myeos-boost.trigger), so that the copies
+# follow systemd's files. If a line is not there exactly once, that copy is removed and systemd's own file
+# applies.
 set -eu
-src=/usr/lib/udev/rules.d/99-systemd.rules
-dst=/etc/udev/rules.d/99-systemd.rules
-line='SUBSYSTEM=="block", TAG+="systemd"'
-new='SUBSYSTEM=="block", ENV{MYEOS_UNTRACKED}!="1", TAG+="systemd"'
 
-if [ ! -r "$src" ] || [ "$(grep -cxF "$line" "$src")" != 1 ]; then
-	echo "myeos-udev-systemd-rules: $src is not as expected; systemd's own rules apply" >&2
-	rm -f "$dst"
-	exit 0
-fi
-mkdir -p "${dst%/*}"
-{
-	echo "# Written by /usr/libexec/myeos/myeos-udev-systemd-rules from $src (myeos-boost):"
-	echo "# the same, except that block devices marked MYEOS_UNTRACKED are not tagged \"systemd\"."
-	awk -v l="$line" -v n="$new" '$0 == l { print n; next } { print }' "$src"
-} > "$dst.new"
-mv "$dst.new" "$dst"
+# copy NAME LINE NEW WHAT-CHANGED
+copy() {
+	src=/usr/lib/udev/rules.d/$1
+	dst=/etc/udev/rules.d/$1
+	if [ ! -r "$src" ] || [ "$(grep -cxF "$2" "$src")" != 1 ]; then
+		echo "myeos-udev-systemd-rules: $src is not as expected; systemd's own $1 applies" >&2
+		rm -f "$dst"
+		return 0
+	fi
+	mkdir -p "${dst%/*}"
+	{
+		echo "# Written by /usr/libexec/myeos/myeos-udev-systemd-rules from $src (myeos-boost):"
+		echo "# the same, except that $4."
+		awk -v l="$2" -v n="$3" '$0 == l { print n; next } { print }' "$src"
+	} > "$dst.new"
+	mv "$dst.new" "$dst"
+}
+
+copy 99-systemd.rules 'SUBSYSTEM=="block", TAG+="systemd"' \
+	'SUBSYSTEM=="block", ENV{MYEOS_UNTRACKED}!="1", TAG+="systemd"' \
+	'block devices marked MYEOS_UNTRACKED are not tagged "systemd"'
+copy 80-drivers.rules 'ENV{MODALIAS}=="?*", RUN{builtin}+="kmod load"' \
+	'ENV{MODALIAS}=="?*", DRIVER!="?*", RUN{builtin}+="kmod load"' \
+	'a device that already has a driver gets no kernel-module lookup'

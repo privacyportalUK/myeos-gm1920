@@ -410,3 +410,20 @@ of 5.80 s, the shell's unit started at 8.02 s instead of 8.24 s and the lock
 screen showed at 10.82 s instead of 11.10 s. The rest of the gain is lost to
 the CPU, full with udev's replay of the devices from 5.3 s to 7.4 s.
 `tools/boot/README.md` has the details.
+
+## udev's replay of the devices, 6 December 2026
+
+At each start udev replays every device through its rules (its "coldplug").
+perf put its workers at 6.1 s of CPU from 5 s to 8 s, while everything else
+starts: the rules themselves (attribute reads and parent-device walks), and
+0.73 s looking up module aliases for devices that already had a driver. Of
+the 1,024 devices replayed, 384 are now left out: classes whose devices came
+out of `udevadm test` with no effect at all (regulator, power domains, dma,
+bdi, thermal, hwmon and others), the amba devices (only the unused CoreSight
+modules), and the 32 legacy ptys. MyeOS's copy of `80-drivers.rules` skips
+the module lookup for a device that already has a driver; for every such
+device the alias named only its own driver or a built-in one. udev's CPU in
+the first 42 s went from 9.4 s to 8.1 s; over twelve restarts the shell's
+unit started at 8.05 s instead of 8.29 s and the lock screen showed at
+10.91 s instead of 11.12 s, both with half the spread. `tools/boot/README.md`
+has the details.

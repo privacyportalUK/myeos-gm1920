@@ -21,7 +21,9 @@
 # myeos-flatpak.conf), and GDM no longer waiting for NetworkManager nor sysinit.target for the core dump
 # service, and local-fs.target no longer waiting out systemd's mount rate limit for /tmp, /boot and an
 # absent container image (myeos-unit-order, a systemd generator; /boot "nofail" in /etc/fstab, added by
-# the install scripts). See
+# the install scripts); and udev's coldplug trimmed to the devices whose replay has an effect, with no
+# module lookup for devices that already have a driver (udev-trigger-devices.conf, and 80-drivers.rules
+# written by myeos-udev-systemd-rules). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
@@ -136,10 +138,10 @@ b5a03e5a44a500cf875b388435fdb692b1619102416e417aef66794ee893320968b23eb1d8d6f52b
 b5a1b4899dc8746a692a5b776c813c6a5eef9b9aad1bb050eb515fcbb0164f6a3a323df9f6a88dff6ba706091d514284e4b0f66e55f700bf1e74987290aa30b0  50-myeos-boost.modules
 720306833ea8af9473b52e77156e0edbbb239924b4ef55510886d22be4decc6d60712e848030675e634f006c056ec7b7bac8637daab1f2f49d7dded864434a23  98-myeos-partitions.rules
 df3dec80680db1b2bf851d844de3f63e76400cfa7013e4ca6e33d0cd5c7070b92ef0da7365521ed1d3082a24c791febe6ca82f7871f5818025420859f7b816ff  99-myeos-fastrpc.rules
-5ac66fd6b3bbafb303d713cf249c84a00e30162f5756e02f86d3f33a9e586e4feb59f735b2a41376e5870a042490f87a25d78136b473e8ad4587c95262bbf078  myeos-udev-systemd-rules
+33a7b3cadd83d37c88a676d40731862c2a7c945171110a219f546bdd5247379a9b50fed112f90b79760df51c6caeb5e956dda580fef4e6c20a8777922805fbec  myeos-udev-systemd-rules
 294dc0c322b654fb0b73b9a918a3d310fd13b567ff407de63fa3135971765596153fd21c2fc94ef5ab18d67575e60f6b3734e210d7661f38732800dfec7ecb0a  hexagonrpcd-quiet.conf
 057dfefd9dc17623dc555ec10a757824d673a1436b056ace05735054158c963f74256da1062ef378364b2c444abe3d1138cb4fcbaa0a3b8467af7f8f380d0688  swclock-once.conf
-da5797ca6d20f718d93581fe233fa29e1f31b9a2d09bd1c5f042495650833fbc9edfc00fe2868e2db950be31de9d7dae3f02161854e84e01a308705b02c7990f  udev-trigger-devices.conf
+6fceee936c740db9ac4d4f9656d4374cd88d56399b7e1a3df1ceafffd3f469d73149522bb0c01d6d20662d13ac8170ed72f3fe6bfc422221762c1c98adee76b1  udev-trigger-devices.conf
 e82524044dfc39d264bd318e4a4a849c94968280137006d62dc8b15fae8b3a3606040b30f0c13775ea5a4f85699921d15b8ae5bcd2ae217d5b96465a753c4042  myeos-pulseaudio.service
 dcb9c74c97c6716734aded9d48911cba6c467b02a76226c6ee92dc0d6694cc6aa1fa79a609128bd58fd55f9ded4a4c14b2948ca40a4860e5f63992de2269cded  myeos-gvfs-early.service
 aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e019fa08ce5bd0113ed8fd781073c116f24741fbae2b5b3592  warm.rs
