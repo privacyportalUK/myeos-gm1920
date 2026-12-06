@@ -1,0 +1,36 @@
+#!/bin/sh
+# MyeOS (myeos-boost): a systemd generator that takes two waits out of the start, so the session starts sooner.
+# It writes copies of three of systemd's units, each with one ordering removed, into the generator
+# directory, where they take the place of the units in /usr/lib/systemd/system (a unit of the same name in
+# /etc/systemd/system still wins). Copies are made at every start and daemon-reload from the installed
+# units, so they follow systemd's updates; when an ordering is no longer there, no copy is written.
+#
+#   systemd-user-sessions.service   After=network.target: GDM, and so the session, waited for NetworkManager
+#                                   (about 0.35 s) only to have /run/nologin removed.
+#   systemd-coredumpd.service and   Before=sysinit.target: the core dump service (about 0.3 s, most of it
+#   systemd-coredump-register       its requirements check) held up sysinit.target and everything after it.
+#   .service                        It still starts with the system, alongside; a program that crashes in
+#                                   the first moments of the start leaves no core dump.
+out=${1:-/run/systemd/generator}
+
+# copy UNIT SED-SCRIPT
+copy() {
+	src=/usr/lib/systemd/system/$1
+	[ -f "$src" ] && [ ! -e "/etc/systemd/system/$1" ] || return 0
+	sed "$2" "$src" > "$out/.$1" || { rm -f "$out/.$1"; return 0; }
+	if cmp -s "$src" "$out/.$1"; then
+		rm -f "$out/.$1"
+	else
+		mv -f "$out/.$1" "$out/$1"
+	fi
+}
+
+# remove a name from a dependency line: drop KEY NAME
+drop() {
+	echo "/^$1=/{s/ $2 / /;s/=$2 /=/;s/ $2\$//;s/=$2\$/=/}"
+}
+
+copy systemd-user-sessions.service "$(drop After 'network\.target')"
+copy systemd-coredumpd.service "$(drop Before 'sysinit\.target')"
+copy systemd-coredump-register.service "$(drop Before 'sysinit\.target')"
+exit 0

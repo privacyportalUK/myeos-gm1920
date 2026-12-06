@@ -16,12 +16,15 @@
 # cores, at nice -10, while it starts (myeos-boost's start boost, START_* in boost.conf); and, for the
 # shell's synchronous D-Bus calls at its start, the accessibility bus started with the session (the
 # default.target.wants link) and polkit-gnome's needless agent kept out of the session
-# (myeos-xdg-config.conf, polkit-gnome-hidden.desktop). See
+# (myeos-xdg-config.conf, polkit-gnome-hidden.desktop); and, for the start before the shell, Flatpak's
+# environment generators replaced by a fixed line (masked in /etc/systemd/*-environment-generators,
+# myeos-flatpak.conf), and GDM no longer waiting for NetworkManager nor sysinit.target for the core dump
+# service (myeos-unit-order, a systemd generator). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
 # hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm, the
-# start boost and the D-Bus changes on 6 December).
+# start boost, the D-Bus changes and the start-order changes on 6 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
@@ -59,6 +62,8 @@ source="
 	myeos-warm.service
 	myeos-xdg-config.conf
 	polkit-gnome-hidden.desktop
+	myeos-unit-order
+	myeos-flatpak.conf
 "
 
 build() {
@@ -103,6 +108,14 @@ package() {
 		"$pkgdir"/usr/lib/environment.d/60-myeos-xdg-config.conf
 	install -Dm644 "$srcdir"/polkit-gnome-hidden.desktop \
 		"$pkgdir"/usr/share/myeos/xdg/autostart/polkit-gnome-authentication-agent-1.desktop
+	# the start before the shell: see myeos-unit-order and myeos-flatpak.conf
+	install -Dm755 "$srcdir"/myeos-unit-order -t "$pkgdir"/usr/lib/systemd/system-generators
+	install -Dm644 "$srcdir"/myeos-flatpak.conf \
+		"$pkgdir"/usr/lib/environment.d/61-myeos-flatpak.conf
+	mkdir -p "$pkgdir"/etc/systemd/system-environment-generators \
+		"$pkgdir"/etc/systemd/user-environment-generators
+	ln -s /dev/null "$pkgdir"/etc/systemd/system-environment-generators/60-flatpak-system-only
+	ln -s /dev/null "$pkgdir"/etc/systemd/user-environment-generators/60-flatpak
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-boost.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
@@ -131,4 +144,6 @@ aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e0
 e985b0deb9f4f9d74f16b92b4566b793440568d4d8c218e45cd33c687b19f869c22c474c097ac92c0bbb694d594349c196e0de942f7e066962eaa6d1d297a467  myeos-warm.service
 38dfdde2a25b5b160db6bb1a2c3fc4c5154a44a150464ffeeac0c18b4e0f98d3ebb123a69a4dd6a6f2aee267aa6806884912c471413099680cced01b442f1864  myeos-xdg-config.conf
 f5619389af5d64c755e304a5691246ab08b6d4f49bba7da94b10d2ed78dbbab8ad4be10e82f42535741200674eb33b498076f93bdeeb2b8a515927f3abf8718c  polkit-gnome-hidden.desktop
+3a12d904d6fa5e34e4a350e34e28b8fb7c785f7f322833b3f44d61ced5fea46945316294f7820442fa58b0c476360c607c8090e8f8a8a57aa5d9c1e8b0166663  myeos-unit-order
+bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe64348b7ff3ea80450cf1bc91dd4ae74861bfc3212b2ac402f89  myeos-flatpak.conf
 "

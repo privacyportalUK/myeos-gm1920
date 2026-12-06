@@ -818,6 +818,11 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   6 December), 11.40 s against 11.65 s over twelve restarts, off and on in
   turn. The accessibility bus started with the session and polkit-gnome's
   needless agent kept out took the shell's own start from 2.57 s to 2.49 s.
+  Before the shell (`tools/boot`, 6 December): systemd no longer waits for
+  Flatpak's environment generators, GDM no longer waits for NetworkManager,
+  nor sysinit.target for the core dump service; the shell's unit starts at
+  8.32 s instead of 8.84 s and the lock screen shows at 11.05 s instead of
+  11.50 s, over twelve restarts.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

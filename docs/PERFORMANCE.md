@@ -373,3 +373,24 @@ the changes and 2.57 s without. The rest of the wait is mutter's own: about
 `OnExternalPower`, and about 15 ms publishing its environment. Those need a
 mutter patch; MyeOS does not carry that package. `tools/shell/README.md`
 has the details.
+
+## The start before the session shell, 6 December 2026
+
+`tools/boot/trace-boot.sh` traces one boot with the kernel's own tracing from
+the moment the root filesystem's `/sbin/init` runs, before systemd. In an
+ordinary boot GNOME Shell's unit started 8.7 s after the kernel's start: the
+initramfs 2.6 s, systemd's own start 1.4 s, then the units. Three waits on
+the way were needless:
+- systemd waited 0.22 s, before running anything else, for Flatpak's
+  environment generator, and the user manager 50 ms for its user one. Both are
+  masked; a line in `environment.d` sets the same data directories.
+- `systemd-user-sessions`, which GDM waits for, waited for NetworkManager's
+  start (0.35 s) only to remove `/run/nologin`.
+- The core dump service (0.32 s) held up sysinit.target.
+
+A systemd generator in `myeos-boost`, `myeos-unit-order`, writes copies of
+those units without the two orderings. Over twelve restarts, off and on in
+turn, the shell's unit started at 8.32 s instead of 8.84 s and the lock screen
+showed at 11.05 s instead of 11.50 s. Still open: udev's replay of the devices
+at start, about 6 s of CPU while everything else starts, and systemd's unit
+loading. `tools/boot/README.md` has the details.
