@@ -10,15 +10,17 @@
 # DSP's log flood rate-limited (hexagonrpcd-quiet.conf) and its FastRPC server started by its device
 # (99-myeos-fastrpc.rules); udev's coldplug replaying devices only (udev-trigger-devices.conf); and
 # PulseAudio started with the session, so GNOME Shell does not wait for it (myeos-pulseaudio.service);
-# and GVfs's volume monitors started with the session for the same reason (myeos-gvfs-early.service). See
-# docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
+# and GVfs's volume monitors started with the session for the same reason (myeos-gvfs-early.service); and,
+# from 6 December 2026, the files GNOME Shell reads at its start read into the page cache early in the
+# boot (myeos-warm, a second small Rust program, and myeos-warm.service). See docs/PERFORMANCE.md and
+# docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
-# hand at the paths below (2 December 2026; the initramfs files on 4 December).
+# hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm on 6 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
-pkgrel=7
+pkgrel=8
 pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched; a quicker start"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -48,6 +50,8 @@ source="
 	udev-trigger-devices.conf
 	myeos-pulseaudio.service
 	myeos-gvfs-early.service
+	warm.rs
+	myeos-warm.service
 "
 
 build() {
@@ -80,13 +84,18 @@ package() {
 	install -Dm644 "$srcdir"/myeos-gvfs-early.service -t "$pkgdir"/usr/lib/systemd/user
 	ln -s ../myeos-gvfs-early.service \
 		"$pkgdir"/usr/lib/systemd/user/default.target.wants/myeos-gvfs-early.service
+	install -Dm755 "$srcdir"/target/release/myeos-warm -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/myeos-warm.service -t "$pkgdir"/usr/lib/systemd/system
+	mkdir -p "$pkgdir"/usr/lib/systemd/system/sysinit.target.wants
+	ln -s ../myeos-warm.service \
+		"$pkgdir"/usr/lib/systemd/system/sysinit.target.wants/myeos-warm.service
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-boost.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
 }
 
 sha512sums="
-d55cde8fea18ae7b98382b387dffd964cc65d04cec5fe9c4ac0417e4f97e0e198e2841af3d0317ac5aaf2e38bf04bef1da7d88841aad0f3a894e742f227c84a7  Cargo.toml
+741d299aa7bbb0f9f468ae8b9d2bb1b3eda8ced6eba943100773bc00e70f603a0d4dcd3b6b77d5d0783bdbe2e33c16e2c75b5b1ed19b190514ea3e0b6c337815  Cargo.toml
 4aa23faa6c8dd6af6d162d254cd724b0f416f0cdd50905a99af6d175a6bc402f69649bc6bb0dfd1c53f137d5b632cffafdf1a16b3aac2cd21bf6328a6dfb4033  Cargo.lock
 beca056259f9396eaad5139fd93a6f85059b9c0cd08414606941ed8d093976c68da8ce303c5764f497bdf30ef8969fe0e64787c3427eabca9352c288003f48eb  main.rs
 60ab70bd3409612a1a52c0b9057889e2005f4a0206b8fc781fa878230d594e896a70d728abf1242c5fff3c9524690cc6486543084bef5b51ed8ab4ef76e856bb  boost.conf
@@ -104,4 +113,6 @@ df3dec80680db1b2bf851d844de3f63e76400cfa7013e4ca6e33d0cd5c7070b92ef0da7365521ed1
 da5797ca6d20f718d93581fe233fa29e1f31b9a2d09bd1c5f042495650833fbc9edfc00fe2868e2db950be31de9d7dae3f02161854e84e01a308705b02c7990f  udev-trigger-devices.conf
 e82524044dfc39d264bd318e4a4a849c94968280137006d62dc8b15fae8b3a3606040b30f0c13775ea5a4f85699921d15b8ae5bcd2ae217d5b96465a753c4042  myeos-pulseaudio.service
 dcb9c74c97c6716734aded9d48911cba6c467b02a76226c6ee92dc0d6694cc6aa1fa79a609128bd58fd55f9ded4a4c14b2948ca40a4860e5f63992de2269cded  myeos-gvfs-early.service
+aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e019fa08ce5bd0113ed8fd781073c116f24741fbae2b5b3592  warm.rs
+e985b0deb9f4f9d74f16b92b4566b793440568d4d8c218e45cd33c687b19f869c22c474c097ac92c0bbb694d594349c196e0de942f7e066962eaa6d1d297a467  myeos-warm.service
 "

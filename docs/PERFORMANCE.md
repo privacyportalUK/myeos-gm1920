@@ -302,3 +302,20 @@ What can still come out of it:
 
 Garbage collection is not a factor (about 10 ms); the 1.1 s of
 SpiderMonkey time cannot be broken down further without its symbols.
+
+## The shell's start-up files read in early, 6 December 2026
+
+`myeos-warm` (in `myeos-boost`, with `myeos-warm.service`) records once
+which files GNOME Shell reads at its start, and which parts of them (about
+1,300 files, 190 MB, mostly libraries). On every later boot it reads them
+in from about 5 s after the kernel's start, at idle disk priority, ahead of
+the shell's start at about 8.8 s. Over six restarts the lock screen came at
+11.66 s after the kernel's start on average, against 12.38 s with the
+gnome-shell patches alone. In a boot recorded with perf, the shell's disk
+waits went from 495 ms to 7 ms.
+
+`POSIX_FADV_WILLNEED` was not enough: on this kernel it reads at most about
+1.25 MB per call. Reading at normal priority made systemd start the shell
+about 0.2 s later, because the reads competed with the rest of the boot.
+`tools/shell/README.md` has the measurements. Next on the list: the shell
+still spends 0.27 s of its start on the A55 cores.

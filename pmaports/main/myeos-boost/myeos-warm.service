@@ -1,0 +1,28 @@
+# MyeOS: GNOME Shell's start-up files read into the page cache early in the boot.
+#
+# The session's shell starts about 9 s after the kernel and waited for the disk for about 0.5 s while
+# starting (perf, 6 December 2026): files read for the first time in the boot. myeos-warm reads them in
+# from about 5 s (about 190 MB, done by about 9 s at idle priority). On the first boot, and on the boot
+# after a system file in the list has changed (or after `myeos-warm again`), it records the list instead:
+# what the shell opens and which parts of those files are in the page cache once it has started
+# (/var/lib/myeos-warm). Over six restarts each the lock screen came at 11.66 s after the kernel's start
+# instead of 12.38 s.
+[Unit]
+Description=MyeOS: read GNOME Shell's start-up files in early
+DefaultDependencies=no
+# Only reads files, from the root file system, which the initramfs has mounted: no need to wait for
+# local-fs.target (about 0.8 s later).
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+# once per boot: a later start job for sysinit.target's units would otherwise run it again
+RemainAfterExit=yes
+# after the boot's own reads and work, which go first
+IOSchedulingClass=idle
+Nice=10
+ExecStart=/usr/libexec/myeos/myeos-warm boot
+
+[Install]
+WantedBy=sysinit.target

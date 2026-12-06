@@ -191,3 +191,58 @@ the lock (12.67 s; perf's own load made it about 0.3 s later than usual):
 
 The shell's other threads: the GDBus worker 209 ms on CPU, the input thread
 156 ms, a thread pool 83 ms, SpiderMonkey's helper thread 47 ms.
+
+## The shell's files read in early: myeos-warm (6 December 2026)
+
+The 0.5 s of disk waits above are now gone. `myeos-warm` (a second small
+Rust program in `pmaports/main/myeos-boost`, with `myeos-warm.service`)
+reads the files the shell needs into the page cache from about 5 s after
+the kernel's start, about 4 s before the shell starts:
+
+- **Recording**, on the first boot and whenever a system file in the list
+  has changed (after an update; or after `myeos-warm again`): fanotify
+  notes every file opened on the root file system until 15 s after the
+  shell appears. Then `mincore()` gives which parts of the shell's files
+  are in the page cache, which goes to `/var/lib/myeos-warm/shell.list`
+  in the order the shell opened them. That came to 1,303 files and 190 MB:
+  mostly libraries (LLVM 43 MB, Mesa 17 MB, SpiderMonkey 12 MB, GTK 9 MB),
+  then typelibs, udev's hardware database, the wallpaper, ICU's data,
+  libwacom's files and the shell's own state. 140 MB of it is first opened
+  in the shell's first half-second, and nearly all of it before the lock.
+- **Warming**, on every other boot: plain reads of those parts, one
+  request at a time, at idle disk priority and `Nice=10`. The shell's
+  state and caches in the home folder change at every start and are read
+  as they are.
+
+`POSIX_FADV_WILLNEED` and `readahead()` were tried first. Here they read
+at most about 1.25 MB per call (the loop device's largest request), so
+most of a large library was still read when the shell needed it. Reading
+earlier also made systemd start the shell later, because the reads
+competed with the rest of the boot; at idle priority they don't.
+
+Over six restarts each, seconds after the kernel's start:
+
+| | Lock screen | Shell unit started | Unit start to lock |
+|---|---|---|---|
+| Before (patches 0013 to 0017 only) | 12.38 (12.00 to 12.84) | 8.76 | 3.62 |
+| `WILLNEED` from about 6.1 s (four restarts) | 11.78 | 8.96 | 2.82 |
+| `WILLNEED` from about 5.2 s | 12.09 | 9.05 | 3.04 |
+| Plain reads from about 5.2 s | 11.74 (11.50 to 12.10) | 8.94 | 2.80 |
+| Plain reads, idle priority (kept) | **11.66** (11.27 to 12.08) | 8.79 | 2.87 |
+
+The reads take until about 8.4 to 9.1 s at idle priority (about 1.5 s at
+normal priority). In a boot recorded with perf, the shell's main thread
+waited for the disk for 7 ms instead of 495 ms, and for mutter's input
+thread for 132 ms instead of 231 ms. libwacom's tablet database cost
+0.05 s instead of 0.28 s. From the shell's unit start to the lock took
+2.74 s, against 3.58 s in the earlier recorded boot.
+
+What is left in the shell's start, from that boot:
+- 0.27 s on the A55 cores: the CPU-floor item above, not yet done.
+- 0.25 s waiting for a CPU.
+- Synchronous D-Bus calls: logind 48 ms, the accessibility bus 54 ms, polkit 15 ms.
+- The JavaScript itself, about 1.3 s.
+
+`myeos-warm status` shows the list. The record boot is slower, because
+every file open in the system passes through fanotify; it happens once
+after each update.
