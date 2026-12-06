@@ -250,15 +250,31 @@ partitions is written (it had no use for the news: MyeOS's tools that write
 them read the partition directly with `blkid`). `udevadm trigger` on the
 partition does it by hand.
 
+## fwupd no longer starts with the session (6 December 2026)
+
+GNOME Software's fwupd plugin asked for the firmware update daemon as GNOME
+Software started, about 2 s into the session. fwupd then took 8 to 12 s to
+start at its idle priority and about 9 s of CPU, a few seconds after the lock
+screen, to list one device, the UFS drive, with no update for it (its
+catalogue from LVFS had never been fetched on this phone). The owner chose to
+stop it. A drop-in for GNOME Software's user unit
+(`gnome-software.service.d/60-myeos-no-fwupd.conf` in `myeos-boost`) sets
+`GNOME_SOFTWARE_PLUGINS_BLOCKLIST=fwupd`; the unit is also what D-Bus starts
+GNOME Software through. fwupd itself is untouched: `fwupdmgr`, or anything
+else that asks for it, still starts it. GNOME Software loses its firmware
+updates.
+
+Checked: with GNOME Software restarted by hand, and then over a restart of the
+phone, fwupd had not started 75 s into the boot; GNOME Software was running,
+no unit had failed. It changes nothing before the lock screen; it takes about
+9 s of CPU and fwupd's 24 MB out of the first half minute after it.
+
 ## Still open
 
 - udev still uses about 4.3 s of CPU in a boot: the 526 devices it replays
   and the devices that appear as modules load. The initramfs replays the
   devices too (its udev settle, 1.2 s), the 114 unused partitions among them;
   changing that needs a new `boot_a`.
-- fwupd starts with the session and takes about 8 to 12 s to start at its
-  idle priority (10 s of CPU when restarted by hand), for one device, the UFS
-  drive.
 - systemd's and the user manager's unit loading (about 0.55 s and 0.3 s).
 - sysinit.target now waits for units udev's replay starts late (the
   backlight's) and for the journal's flush to `/var` through

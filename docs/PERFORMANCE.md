@@ -448,3 +448,15 @@ own. All 118 partitions keep the same links and properties. Over twelve
 restarts udev's CPU in a boot went from 8.1 s to 4.3 s, the shell's unit
 started at 7.69 s instead of 7.91 s and the lock screen showed at 10.54 s
 instead of 10.72 s. `tools/boot/README.md` has the details.
+
+## fwupd no longer starts with the session, 6 December 2026
+
+GNOME Software's fwupd plugin started the firmware update daemon about 2 s
+into every session. fwupd took 8 to 12 s to start at its idle priority and
+about 9 s of CPU, a few seconds after the lock screen, to list one device,
+the UFS drive, with no update for it. At the owner's choice GNOME Software
+now runs without that plugin (a drop-in in `myeos-boost` sets
+`GNOME_SOFTWARE_PLUGINS_BLOCKLIST=fwupd` for its unit) and loses its firmware
+updates; `fwupdmgr` still starts fwupd on demand. Over a restart fwupd had
+not started 75 s into the boot. Nothing changes before the lock screen; the
+half minute after it is about 9 s of CPU lighter.
