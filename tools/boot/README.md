@@ -269,12 +269,73 @@ phone, fwupd had not started 75 s into the boot; GNOME Software was running,
 no unit had failed. It changes nothing before the lock screen; it takes about
 9 s of CPU and fwupd's 24 MB out of the first half minute after it.
 
+## The initramfs (6 December 2026)
+
+The trace tools above start with systemd; for the initramfs, a test image
+with marks in the kernel log and `udevadm monitor` writing to `/run` (which
+the root filesystem keeps) was started from memory with `fastboot boot`.
+From `/init` at 0.71 s to the switch at 3.48 s:
+
+| step | took |
+|---|---|
+| udevd, then `udevadm trigger` for every device | 0.93 s |
+| `udevadm settle` | 0.35 s |
+| USB network, framebuffer mode | 0.26 s |
+| plymouthd and its first message | 0.55 s |
+| charge hold, key check, the MyeOS disk's loop device | 0.19 s |
+| filesystem check and mount | 0.39 s |
+
+`udevadm trigger` listed the 1,357 devices for 0.65 s before it sent the first
+event; udev then handled 1,390 events (the block devices twice in that boot:
+the UFS drive's units appeared just after udevd started, and were replayed
+again). The other steps waited for all of it and for plymouthd's answer, with
+most cores idle.
+
+`initramfs-functions.sh` (`myeos-boost`) now has its own `setup_udev`,
+`setup_framebuffer` and `splash_set_message`:
+
+- udev replays the input devices and the screen first (the key check reads
+  the keys' event nodes, which need the evdev module); the block devices and
+  the platform, i2c and spmi buses (whose devices load the touchscreen's and
+  the PMIC clock's modules) are replayed beside the boot.
+- `hooks-cleanup/90-myeos-udev-settle.sh` waits for udev just before udevd is
+  stopped for the switch, and logs how long: 0.00 to 0.04 s in twenty starts.
+  If the replay never finished it replays everything, as postmarketOS does.
+  As a second net, the root filesystem's udev step replays any block device
+  udev has not set up (`--initialized-nomatch`; none so far).
+- The splash's message is sent beside the boot. The charge hold's hook
+  (`myeos-power`) waits for it to land before showing its own.
+- The screen's step waits until `fb0` is no longer the kernel's simple
+  framebuffer. Without that, one start in four lost about a second: the step
+  came just before the display driver took the screen over (about 0.95 s).
+
+Twelve starts from memory, the old image and the new in turn:
+
+| | before | after |
+|---|---|---|
+| `/init` to the switch to systemd | 2.67 s ± 0.08 | 1.30 s ± 0.05 |
+| GNOME Shell's unit starts | 7.70 s ± 0.08 | 6.31 s ± 0.04 |
+| lock screen | 10.51 s ± 0.09 | 9.16 s ± 0.07 |
+
+Then written to `boot_a`; eight ordinary restarts: the lock screen at 9.22 s on
+average (8.95 to 9.59), no unit failed, 119 partition labels each time. Every
+device's udev properties and links are as before (151 block devices and 960
+others compared). The charge hold was tried with a pretend 2 % battery
+(`/etc/myeos/charge-hold.test` in a test image): it held from 1.2 s, showed
+its message after "Loading", and went on after the test's 4 s.
+
+Not tried: the rescue shell with a key really held (the key check now comes
+about 1.3 s after the kernel's start instead of 3 s); and the screen was not
+looked at during these starts.
+
 ## Still open
 
 - udev still uses about 4.3 s of CPU in a boot: the 526 devices it replays
-  and the devices that appear as modules load. The initramfs replays the
-  devices too (its udev settle, 1.2 s), the 114 unused partitions among them;
-  changing that needs a new `boot_a`.
+  and the devices that appear as modules load.
+- In the initramfs (1.3 s): the filesystem check and mount (0.4 to 0.7 s
+  beside udev), the framebuffer's mode and the wait for the display driver.
+- The kernel reaches `/init` at 0.72 s in most starts and at 1.1 to 1.2 s in
+  some.
 - systemd's and the user manager's unit loading (about 0.55 s and 0.3 s).
 - sysinit.target now waits for units udev's replay starts late (the
   backlight's) and for the journal's flush to `/var` through

@@ -460,3 +460,22 @@ now runs without that plugin (a drop-in in `myeos-boost` sets
 updates; `fwupdmgr` still starts fwupd on demand. Over a restart fwupd had
 not started 75 s into the boot. Nothing changes before the lock screen; the
 half minute after it is about 9 s of CPU lighter.
+
+## The initramfs, 6 December 2026
+
+The initramfs took 2.67 s. It replayed all 1,357 devices through udev and
+waited for the last one before doing anything else (`udevadm trigger` alone
+took 0.9 s, most of it listing the devices), then waited 0.55 s for plymouthd
+to put "Loading" on the splash, with most cores idle throughout. Now udev
+replays the keys and the screen first and the rest beside the boot; a hook
+waits for udev just before the switch to the root filesystem (it never had
+to wait more than 0.04 s); the message is sent beside the boot; and the
+screen's step waits for the display driver proper, without which one start
+in four lost a second. Over twelve starts from memory, the old image and the
+new in turn, the initramfs took 1.30 s, GNOME Shell's unit started at 6.31 s
+instead of 7.70 s and the lock screen showed at 9.16 s instead of 10.51 s.
+Written to `boot_a`, eight ordinary restarts gave 9.22 s on average. Every
+device has the same udev properties and links as before; the charge hold
+was tried with a pretend 2 % battery. Not tried: the rescue shell with a key
+held, and the screen was not looked at. `tools/boot/README.md` has the
+details.

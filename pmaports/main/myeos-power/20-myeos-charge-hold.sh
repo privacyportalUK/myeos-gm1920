@@ -45,6 +45,14 @@ say() {
 	[ "$1" = "$last_message" ] && return
 	last_message=$1
 	log "screen: $(echo "$1" | tr '\n' ' ')"
+	# The initramfs puts its own "Loading" on the splash beside the boot, without waiting for plymouthd
+	# (splash_set_message in myeos-boost's init_functions_2nd.sh). Let that reach the screen first, so
+	# that it cannot replace this message a moment later. At most three seconds.
+	pending=0
+	while ls /tmp/myeos-splash-pending.* > /dev/null 2>&1 && [ "$pending" -lt 30 ]; do
+		sleep 0.1
+		pending=$((pending + 1))
+	done
 	if plymouth --ping 2>/dev/null; then
 		plymouth display-message --text "$1" 2>/dev/null || true
 	fi

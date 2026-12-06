@@ -8,7 +8,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-power
 pkgver=1
-pkgrel=8
+pkgrel=9
 pkgdesc="MyeOS flat-battery charge hold, Low Power Mode, screen timeout, charging view, idle-priority background work"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -91,7 +91,7 @@ package() {
 }
 
 sha512sums="
-fcb59ec38efe0b3eb297b35618a52a5e45fd2157801874f2df28f1a49f9433233162ee7fa231a686cb70c5b7949b73ceb906e6a7641b6aaa298a207a8829ed33  20-myeos-charge-hold.sh
+82824056cc7379d9dcb3df2699bc830f32753d682f804533541985ed5f4aaf78265c7b1e46b9eced5e75af9933872b4e008246a0597f361a49305f3c71ff36b5  20-myeos-charge-hold.sh
 bcb93c1e03d8a480944efe9445c3ec5b2bdf7825cd98799e7849bcaaa815df89fbb4e586582adeec6a67f93fc72b1299362526bfba96d97a0deba83b3b739fc0  30-myeos-charge-hold.files
 4220d793b854c65cdb7669a4149d20f9bd530e7f94575caed9d7d7630c7f60b27ca1c6ba7ae4c79a2c90074837d0a430a9f83637d8742885c01d23777b780a01  tuned.conf
 3a2158ba5a734c238a3284ce734b2595182a77b27477b1a55806a476af3675899f44146becba7fd634ae732126aa5d5bf8f8fb9f5c0c0864463e46a9134c88e0  tuned-script.sh

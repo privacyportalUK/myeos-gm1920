@@ -284,8 +284,9 @@ to fit.
   already in it. (This said there was no fastboot on the Mac; there is,
   Google's platform-tools 37.0.3 since 28 November 2026, outside the PATH.)
 - **Getting into the rescue shell.** The initramfs looks at the keys once,
-  about 3 s after the kernel starts (just after the charge-hold hook logs its
-  line), so the key must already be held then. Press and hold Volume Up the
+  about 1.3 s after the kernel starts since 6 December 2026 (about 3 s
+  before; just after the charge-hold hook logs its line), so the key must
+  already be held then. Press and hold Volume Up the
   moment the unlocked-bootloader warning goes, and let go at three buzzes.
   Pressed too late (or not at all), the phone simply starts MyeOS, as on the
   first try on 3 December. Held during the bootloader's own key check, it may
@@ -692,6 +693,33 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
 - **Still in the initramfs, 2.6 s:** udev's first pass and settle 1.2 s;
   the framebuffer, Plymouth and the charge hold 0.75 s; the root
   filesystem's check and mount 0.3 s.
+- **The initramfs, 2.67 s; now 1.30 s (6 December).** A test image with
+  marks in the kernel log, started from memory with `fastboot boot`, showed
+  where it went: `udevadm trigger` took 0.90 s, 0.65 s of it listing the
+  1,357 devices before it sent one event; udev then needed 0.35 s more; and
+  everything else waited for both, though it uses little of them. After
+  that the boot waited 0.55 s for plymouthd to answer, to put "Loading" on
+  the splash. Now (`initramfs-functions.sh` in `myeos-boost`): udev replays
+  the input devices and the screen first, which is what the next steps
+  need, and the block devices and three buses beside the boot; a hook waits
+  for udev to finish just before udevd is stopped for the switch
+  (`hooks-cleanup/90-myeos-udev-settle.sh`; it waited 0.00 to 0.04 s in
+  twenty starts); and "Loading" is sent beside the boot. The root
+  filesystem's udev replays any block device the initramfs did not set up
+  (none so far). The first image lost a second in one start in four, when
+  the screen's step came just before the display driver took the screen
+  over from the kernel's simple framebuffer at about 0.95 s; the step now
+  waits for the driver (60 ms in the one start that needed it). The charge
+  hold's messages wait for "Loading" to land first (`myeos-power`), checked
+  with a pretend 2 % battery. Over twelve starts from memory, the old image
+  and the new in turn: the switch to systemd 1.30 s after `/init` instead
+  of 2.67 s, GNOME Shell's unit at 6.31 s instead of 7.70 s, the lock
+  screen at 9.16 s instead of 10.51 s. Then written to `boot_a` (the image
+  from before is `/var/lib/boot_a-before-initramfs-udev.img`): eight
+  ordinary restarts, the lock screen at 9.22 s on average (8.95 to 9.59).
+  Every device has the same udev properties and links as before (151 block
+  devices, 960 others compared). Not tried: the rescue shell with a key
+  really held, and nobody has looked at the screen during these starts.
 - **The kernel waited 1.1 s for the 5G modem's PCIe link; not any more.**
   While the kernel starts, it sets the second PCIe controller up and waits
   for a link: 100 ms with the reset held, then up to 10 × 90 ms. The 5G
@@ -834,7 +862,9 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   longer replayed (they were the dearest device events, and fwupd had udev
   probe them all a second time): udev's CPU in a boot 4.3 s instead of 8.1 s,
   the shell's unit at 7.69 s instead of 7.91 s, the lock screen at 10.54 s
-  instead of 10.72 s.
+  instead of 10.72 s. The initramfs no longer waits for udev before its
+  other steps, nor for the splash's message (6 December, a new `boot_a`):
+  1.30 s instead of 2.67 s, the lock screen at 9.2 s instead of 10.5 s.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

@@ -20,8 +20,12 @@ The filesystem was intact throughout; the shutdowns were clean.
 
 ## Charge hold
 
-`20-myeos-charge-hold.sh` is an initramfs hook. It runs 2.8 seconds into boot,
-when the boot animation is up and before the root filesystem is mounted.
+`20-myeos-charge-hold.sh` is an initramfs hook. It runs about 1.3 seconds
+into boot (2.8 s before 6 December 2026, when the initramfs still waited for
+udev and for the boot animation first), before the root filesystem is
+mounted. The animation is then still on its way up: before the hook shows a
+message, it waits until the initramfs's own "Loading" has reached the screen,
+so that its message stays.
 
 | Battery | Charger | What happens |
 |---|---|---|

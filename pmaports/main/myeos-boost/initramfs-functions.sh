@@ -1,10 +1,10 @@
 #!/bin/busybox ash
 # shellcheck shell=dash disable=SC1090,SC1091,SC3043
 #
-# MyeOS: quicker versions of three steps of postmarketOS's initramfs. In the initramfs this file is
-# /init_functions_2nd.sh, which init_2nd.sh reads after /init_functions.sh; postmarketOS's own
+# MyeOS: its own versions of six steps of postmarketOS's initramfs, for a quicker start. In the initramfs
+# this file is /init_functions_2nd.sh, which init_2nd.sh reads after /init_functions.sh; postmarketOS's own
 # /init_functions_2nd.sh is beside it as /init_functions_2nd_pmos.sh and is read first, here. Every other
-# step is postmarketOS's, unchanged. The three steps below are copied from postmarketos-initramfs 3.12.7.
+# step is postmarketOS's, unchanged. The steps below are copied from postmarketos-initramfs 3.12.7.
 #
 # Each step falls back to postmarketOS's own version whenever anything is not as expected (no partition
 # named "myeos", no root UUID on the kernel command line, a different UUID, the root filesystem not inside a
@@ -13,6 +13,8 @@
 # Measured on 4 December 2026 in the kernel log, from /init to the switch to systemd: 6.05 s before,
 # 2.60 s with this file (the three steps 3.6 s before, 0.25 s now). With the disk's name changed for a test,
 # postmarketOS's search found it and the phone started as before. Checked by test-initramfs-functions.sh.
+# Since 6 December 2026 udev's replay of the devices runs beside the other steps instead of before them,
+# and the splash screen's message is not waited for (setup_udev and splash_set_message below).
 #
 # boot_a is not mkinitfs's /boot/boot.img: it carries the 5G modem's device tree changes (docs/5G.md) and a
 # kernel without its PCIe link wait. After mkinitfs, build boot_a's image from /boot/boot.img with
@@ -39,6 +41,14 @@ myeos_pmos() {
 # second before it first looks whether the check has finished, so every start waited 1 s with no key held.
 # The check itself (iskey) takes a few milliseconds. Same steps, looking every 50 ms.
 check_keys() {
+	local i
+	# The keys are read from their event nodes. setup_udev below no longer waits for udev to finish, so
+	# make sure the volume keys' node is there (it is, unless the kernel registered the keys very late).
+	i=0
+	while ! ls /sys/devices/platform/gpio-keys/input/input*/event* > /dev/null 2>&1 && [ $i -lt 20 ]; do
+		sleep 0.05
+		i=$((i + 1))
+	done
 	{
 		# If the user is pressing either the left control key or the volume down
 		# key then drop to a debug shell.
@@ -140,4 +150,90 @@ resize_root_partition() {
 	else
 		echo "Not resizing root partition ($partition): no free space left"
 	fi
+}
+
+# udev in the initramfs. postmarketOS starts udevd, replays every device (1,357 of them) and waits until
+# udev has handled the last one before it does anything else: 1.28 s (6 December 2026), of which
+# `udevadm trigger` spends 0.65 s listing the devices before it sends the first event. The steps that
+# follow need little of that: the keys' event nodes (the evdev module, loaded for the input devices) for
+# the key check, and the screen's device for the splash. Those are replayed first and waited for. The
+# rest is left to udev beside the boot: the block devices, whose links and properties the root filesystem
+# relies on (it does not replay the partitions MyeOS does not use), and the buses whose devices load the
+# initramfs's other modules (the touchscreen's and the PMIC clock's). The hook
+# hooks-cleanup/90-myeos-udev-settle.sh waits for udev to finish, just before udevd is stopped for the
+# switch to the root filesystem. Devices that appear meanwhile reach udev from the kernel as before.
+setup_udev() {
+	local i
+	if ! command -v udevd > /dev/null || ! command -v udevadm > /dev/null; then
+		myeos_pmos setup_udev
+		return
+	fi
+	touch /tmp/myeos-udev-started
+	udevd -d --resolve-names=never
+	udevadm trigger --type=devices --action=add \
+		--subsystem-match=input --subsystem-match=drm --subsystem-match=graphics
+	i=0
+	while [ ! -e /dev/input/event0 ] && [ $i -lt 100 ]; do
+		sleep 0.01
+		i=$((i + 1))
+	done
+	{
+		udevadm trigger --type=devices --action=add --subsystem-match=block
+		udevadm trigger --type=devices --action=add \
+			--subsystem-match=platform --subsystem-match=i2c --subsystem-match=spmi
+		touch /tmp/myeos-udev-triggered
+	} > /dev/null 2>&1 &
+}
+
+# The screen. The kernel shows the bootloader's picture through a simple framebuffer until the display
+# driver proper takes the screen over, about 0.9 to 1.0 s after the kernel's start; fb0 is the one, then
+# the other. postmarketOS's step, which sets fb0's mode before plymouthd is started, used to come long
+# after that. With udev no longer waited for it comes at about that very moment, and when it came first
+# (one start in four), about a second was lost while the driver took over. So wait until fb0 is no longer
+# the simple framebuffer, for 2 s at most; the rest is postmarketOS's step, unchanged.
+setup_framebuffer() {
+	local i
+	if [ "$nosplash" = "y" ]; then
+		return
+	fi
+
+	i=0
+	while [ "$(cat /sys/class/graphics/fb0/name 2> /dev/null)" = simpledrmdrmfb ] && [ $i -lt 100 ]; do
+		sleep 0.02
+		i=$((i + 1))
+	done
+	[ $i -gt 0 ] && echo "myeos: waited $((i * 20)) ms for the display driver" > /dev/kmsg
+
+	for _ in $(seq 1 100); do
+		[ -e "/dev/fb0" ] && break
+		sleep 0.1
+	done
+	if ! [ -e "/dev/fb0" ]; then
+		echo "ERROR: /dev/fb0 did not appear after waiting 10 seconds!"
+		echo "If your device does not have a framebuffer, disable this with:"
+		echo "no_framebuffer=true in <https://postmarketos.org/deviceinfo>"
+		return
+	fi
+
+	set_framebuffer_mode
+}
+
+# The message on the splash screen. postmarketOS waits here until plymouthd, started a moment before,
+# answers: 0.55 s at the first message, with nothing else running. The same calls, beside the boot; the
+# message shows as soon as plymouthd is ready. While a message is on its way there is a file
+# /tmp/myeos-splash-pending.N, which the charge hold's hook (myeos-power) waits for before it shows a
+# message of its own, so that this one cannot come after it and replace it.
+splash_set_message() {
+	local pending
+	info "SPLASH: $1"
+	MYEOS_SPLASH_N=$((${MYEOS_SPLASH_N:-0} + 1))
+	pending=/tmp/myeos-splash-pending.$MYEOS_SPLASH_N
+	: > "$pending"
+	{
+		splash_show
+		if plymouth --ping 2> /dev/null; then
+			plymouth display-message --text "$(printf '%b' "$1")"
+		fi
+		rm -f "$pending"
+	} > /dev/null 2>&1 &
 }
