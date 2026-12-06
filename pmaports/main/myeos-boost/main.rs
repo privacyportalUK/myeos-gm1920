@@ -516,8 +516,8 @@ fn start_boost(s: Start, floor_after: u32) {
         }
     }
     eprintln!(
-        "myeos-boost: GNOME Shell's start boost off at {:.2} s ({}), {} threads put back",
-        uptime(), why, restored
+        "myeos-boost: GNOME Shell's start boost off at {:.2} s ({}): its main thread {:.2} s on a CPU so far, {} threads put back",
+        uptime(), why, on_cpu(pid).unwrap_or(0) as f64 / 1e9, restored
     );
 }
 

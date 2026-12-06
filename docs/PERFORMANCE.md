@@ -342,3 +342,15 @@ Over twelve restarts, the boost off and on in turn, the lock screen came at
 2.92 s from the shell's unit start). In a boot recorded with perf, the
 shell's main thread spent no time on the A55 cores. `tools/shell/README.md`
 has the details.
+
+## SpiderMonkey's Spectre protections, 6 December 2026: not kept
+
+SpiderMonkey's five Spectre protections can be turned off through
+`JIT_OPTION_spectre*` environment settings. That made hot loops in `gjs`
+11 to 28 % faster, but GNOME Shell's start used only about 20 ms less CPU
+(2.40 s against 2.41 s over 22 restarts), with no change in the lock time
+beyond its noise. The start runs cold code. Not worth turning off a
+protection, and Firefox reads the same settings from the environment, which
+the shell passes to the apps it starts. Details in `tools/shell/README.md`.
+`myeos-boost` now logs the shell's main-thread CPU time at the end of its
+start boost, a steadier measure than the lock time.

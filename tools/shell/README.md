@@ -286,3 +286,29 @@ the boost on, the main thread ran 0 ms on the A55 cores (270 ms before):
 1.57 s on the prime core and 0.39 s on the other A76 cores. It waited for a
 CPU 0.20 s (0.25 s before); its own GDBus thread, now at the same
 priority, takes most of that.
+
+`myeos-boost` logs the main thread's CPU time when the boost ends ("its
+main thread 2.41 s on a CPU so far"). That is a steadier measure of the
+shell's start than the lock time: it varies by about 0.02 s between boots,
+the lock time by about 0.15 s.
+
+## SpiderMonkey's Spectre protections: tried, not kept (6 December 2026)
+
+SpiderMonkey 140 reads five `JIT_OPTION_spectre*` settings from the
+environment (index masking, object, string and value mitigations, and the
+JIT-to-C++ call guard). With all five off, hot JavaScript loops in `gjs` on
+the phone ran 11 to 28 % faster (arrays 37 to 33 ms, objects 65 to 49 ms,
+strings 31 to 23 ms). Calls into C++ were unchanged.
+
+The shell's start barely changes, though. Over 22 restarts (six with the
+settings set for the shell's unit, sixteen without), its main thread used
+2.400 s against 2.412 s of CPU. In five alternating pairs it was 18 ms less,
+and the lock time showed no difference beyond its noise. The start's
+JavaScript is cold code that mostly runs once, where these protections cost
+little.
+
+Not kept: 20 ms is not worth turning off a security protection. It would
+also need care to ship, because Firefox ESR's `libxul` reads the same five
+settings, and the environment passes to every app the shell starts. The
+shell would have to clear them from its own environment at once.
+
