@@ -23,7 +23,8 @@
 # absent container image (myeos-unit-order, a systemd generator; /boot "nofail" in /etc/fstab, added by
 # the install scripts); and udev's coldplug trimmed to the devices whose replay has an effect, with no
 # module lookup for devices that already have a driver (udev-trigger-devices.conf, and 80-drivers.rules
-# written by myeos-udev-systemd-rules). See
+# written by myeos-udev-systemd-rules), and without the 114 partitions MyeOS does not use, which the
+# initramfs's udev has already set up. See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
@@ -40,7 +41,7 @@ license="MIT"
 # postmarketos-initramfs: initramfs-functions.sh reads its stage-2 functions
 depends="postmarketos-initramfs"
 makedepends="cargo"
-install="$pkgname.post-install $pkgname.post-upgrade"
+install="$pkgname.post-install $pkgname.post-upgrade $pkgname.post-deinstall"
 triggers="$pkgname.trigger=/usr/lib/udev/rules.d"
 options="!check" # test-initramfs-functions.sh is run by hand on the phone
 source="
@@ -141,7 +142,7 @@ df3dec80680db1b2bf851d844de3f63e76400cfa7013e4ca6e33d0cd5c7070b92ef0da7365521ed1
 33a7b3cadd83d37c88a676d40731862c2a7c945171110a219f546bdd5247379a9b50fed112f90b79760df51c6caeb5e956dda580fef4e6c20a8777922805fbec  myeos-udev-systemd-rules
 294dc0c322b654fb0b73b9a918a3d310fd13b567ff407de63fa3135971765596153fd21c2fc94ef5ab18d67575e60f6b3734e210d7661f38732800dfec7ecb0a  hexagonrpcd-quiet.conf
 057dfefd9dc17623dc555ec10a757824d673a1436b056ace05735054158c963f74256da1062ef378364b2c444abe3d1138cb4fcbaa0a3b8467af7f8f380d0688  swclock-once.conf
-6fceee936c740db9ac4d4f9656d4374cd88d56399b7e1a3df1ceafffd3f469d73149522bb0c01d6d20662d13ac8170ed72f3fe6bfc422221762c1c98adee76b1  udev-trigger-devices.conf
+5dd6925877052bef87cab04a4f554fe8cde57ef08bc7c10d58964ef60bb4e64f0bd00d729a4599371ed3f6cfb552335bcfd7b3c62a453b31677d5c280b4b97d2  udev-trigger-devices.conf
 e82524044dfc39d264bd318e4a4a849c94968280137006d62dc8b15fae8b3a3606040b30f0c13775ea5a4f85699921d15b8ae5bcd2ae217d5b96465a753c4042  myeos-pulseaudio.service
 dcb9c74c97c6716734aded9d48911cba6c467b02a76226c6ee92dc0d6694cc6aa1fa79a609128bd58fd55f9ded4a4c14b2948ca40a4860e5f63992de2269cded  myeos-gvfs-early.service
 aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e019fa08ce5bd0113ed8fd781073c116f24741fbae2b5b3592  warm.rs

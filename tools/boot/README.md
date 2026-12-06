@@ -21,6 +21,9 @@ the bootloader. `tools/shell/` covers the shell's own start.
   little and big cores and the busiest tasks; one task's runs and waits, who
   woke it and what it waited for on the disk; every program started; disk
   reads by task.
+- `udev-events.sh arm|fetch` and `udev-events.py FILE`: every device event of
+  a boot, as the kernel sent it and when udev was done with it; counts per
+  subsystem and action, events per half second, devices with several events.
 - Markers per boot from the journal (the times the kernel and systemd logged
   before journald ran are taken from `_SOURCE_MONOTONIC_TIMESTAMP`, not from
   when journald received them, which `journalctl -o short-monotonic` shows).
@@ -192,12 +195,70 @@ before, 8.1 s after (two and three boots). Over twelve restarts:
 | GNOME Shell's unit starts | 8.29 s ± 0.25 | 8.05 s ± 0.11 |
 | lock screen | 11.12 s ± 0.33 | 10.91 s ± 0.10 |
 
+## What a device event costs, and which ones (6 December 2026)
+
+`udev-events.sh arm`, a restart, then `udev-events.sh fetch` records every
+device event of a boot (`udevadm monitor` from just before the replay);
+`udev-events.py` counts them. One boot had 1,196 events in its first minute,
+953 of them between 5.0 and 6.5 s: 152 block devices added, 149 platform
+devices, 97 modules, 71 ttys; and at 19.5 s a second burst, a "change" for
+each of the 120 partitions.
+
+**The rules' own matching: measured, and a change not kept.** Re-sending "add"
+for 260 devices that no rule acts on (regulators, thermal zones and the like)
+costs udev 470 ms of CPU; 130 ms with every rules file masked. No single file
+stands out (the dearest, libfido2's YubiKey rule, 37 ms). The 29 files that can
+only act on a device on USB (ModemManager's modem tables, libfido2's and
+libfprint's lists: about 1,900 rules) cost 110 ms together. Copies of them with
+one line at the top, skipping the file for a device with no USB hub above it,
+gave every device the same result (`udevadm test` on all 1,329) and took udev's
+CPU in a boot from 7.9 s to 7.2 s, but the lock screen came no sooner (10.83 s
+against 10.84 s over twelve restarts). Not kept: 29 generated copies of other
+packages' rules for nothing one can see.
+
+**The unused partitions were the dearest events.** Of the 151 block devices,
+114 are partitions MyeOS does not use (Android's and the bootloader's).
+Re-adding them costs udev 19 ms of CPU each, 2.1 s together: blkid, eight to
+twelve links each, the device's database entry. The initramfs's udev has
+already done all of that, with the same storage rules, and its database and
+links carry over to the root filesystem; the rules there added only MyeOS's
+own "untracked" mark and udev's watch on the device. And through that watch,
+fwupd, which opens every partition for writing as it starts, had udev do all
+of them again some seconds after the lock screen (the burst at 19.5 s:
+restarting fwupd by hand gives the same 120 events and 3 s of udev CPU).
+
+`udev-trigger-devices.conf` now replays the block devices in a command of
+their own: whole disks, the four partitions MyeOS uses (`myeos`, `persist`,
+`modem_a`, `modem_b`, by the kernel's partition name) and anything not on
+`sda` to `sdf`. The 114 others are left as the initramfs set them up.
+
+Checked after a restart: all 118 partitions on the UFS drive have the same
+links and the same properties as before, but for the "untracked" mark; every
+other device is the same up to numbering that changes from boot to boot; no
+broken link in `/dev/disk`; the modem, Wi-Fi and mobile data came up. A boot
+now has 966 events, 6 of them block changes. Over twelve restarts:
+
+| | before | after |
+|---|---|---|
+| udev's CPU in the first 45 s | 8.1 s | 4.3 s |
+| GDM starts | 6.13 s | 5.94 s |
+| GNOME Shell's unit starts | 7.91 s ± 0.27 | 7.69 s ± 0.12 |
+| lock screen | 10.72 s ± 0.31 | 10.54 s ± 0.13 |
+
+One consequence: udev no longer notices by itself when one of those
+partitions is written (it had no use for the news: MyeOS's tools that write
+them read the partition directly with `blkid`). `udevadm trigger` on the
+partition does it by hand.
+
 ## Still open
 
-- udev still uses about 8 s of CPU in the first 42 s: the 640 devices it
-  replays (151 of them block devices, 118 Android partitions among them) and
-  the devices that appear as modules load, each through the whole rule set.
-  The initramfs replays the devices too (its udev settle, 1.2 s).
+- udev still uses about 4.3 s of CPU in a boot: the 526 devices it replays
+  and the devices that appear as modules load. The initramfs replays the
+  devices too (its udev settle, 1.2 s), the 114 unused partitions among them;
+  changing that needs a new `boot_a`.
+- fwupd starts with the session and takes about 8 to 12 s to start at its
+  idle priority (10 s of CPU when restarted by hand), for one device, the UFS
+  drive.
 - systemd's and the user manager's unit loading (about 0.55 s and 0.3 s).
 - sysinit.target now waits for units udev's replay starts late (the
   backlight's) and for the journal's flush to `/var` through

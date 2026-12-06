@@ -829,7 +829,12 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   10.82 s instead of 11.10 s. udev's replay of the devices at start, trimmed
   to the 640 devices whose replay has an effect and with no module lookup for
   devices that already have a driver: the shell's unit at 8.05 s instead of
-  8.29 s, the lock screen at 10.91 s instead of 11.12 s.
+  8.29 s, the lock screen at 10.91 s instead of 11.12 s. The 114 partitions
+  MyeOS does not use, which the initramfs's udev has already set up, are no
+  longer replayed (they were the dearest device events, and fwupd had udev
+  probe them all a second time): udev's CPU in a boot 4.3 s instead of 8.1 s,
+  the shell's unit at 7.69 s instead of 7.91 s, the lock screen at 10.54 s
+  instead of 10.72 s.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

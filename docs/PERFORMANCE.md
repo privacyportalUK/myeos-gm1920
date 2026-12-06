@@ -427,3 +427,24 @@ the first 42 s went from 9.4 s to 8.1 s; over twelve restarts the shell's
 unit started at 8.05 s instead of 8.29 s and the lock screen showed at
 10.91 s instead of 11.12 s, both with half the spread. `tools/boot/README.md`
 has the details.
+
+## The unused partitions out of udev's replay, 6 December 2026
+
+`tools/boot/udev-events.sh` records every device event of a boot: 1,196 in
+the first minute. The rules' own matching turned out to be the small part.
+Skipping the 29 rules files that can only act on USB devices, for every
+other device, took udev's CPU in a boot from 7.9 s to 7.2 s with every
+device's result unchanged, but the lock screen came no sooner (10.83 s
+against 10.84 s over twelve restarts), so it was not kept.
+
+The dearest events were the 114 partitions MyeOS does not use: 19 ms of
+udev CPU each, 2.1 s together, at every start, though the initramfs's udev
+had already set each one up with the same storage rules. And through udev's
+watch on them, fwupd, which opens every partition for writing as it starts,
+had udev probe all of them again some seconds after the lock screen. They
+are no longer replayed: whole disks, the four partitions MyeOS uses and any
+block device not on the UFS drive's six units are, in a command of their
+own. All 118 partitions keep the same links and properties. Over twelve
+restarts udev's CPU in a boot went from 8.1 s to 4.3 s, the shell's unit
+started at 7.69 s instead of 7.91 s and the lock screen showed at 10.54 s
+instead of 10.72 s. `tools/boot/README.md` has the details.

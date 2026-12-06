@@ -1,0 +1,10 @@
+#!/bin/sh
+# The copies of udev rules files that myeos-udev-systemd-rules wrote into /etc/udev/rules.d: without the
+# package nothing would keep them in step with the installed files, which they replace.
+for f in /etc/udev/rules.d/*.rules; do
+	[ -f "$f" ] || continue
+	case "$(head -n 1 "$f")" in
+	"# Written by /usr/libexec/myeos/myeos-udev-systemd-rules "*) rm -f "$f" ;;
+	esac
+done
+exit 0
