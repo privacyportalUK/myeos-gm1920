@@ -354,3 +354,22 @@ protection, and Firefox reads the same settings from the environment, which
 the shell passes to the apps it starts. Details in `tools/shell/README.md`.
 `myeos-boost` now logs the shell's main-thread CPU time at the end of its
 start boost, a steadier measure than the lock time.
+
+## The shell's synchronous D-Bus calls, 6 December 2026
+
+GNOME Shell's main thread slept about 160 ms in synchronous D-Bus calls
+during its start. Two changes in `myeos-boost` halve that:
+- The accessibility bus starts with the session, instead of on demand when
+  the shell first asks for its address (a 50 ms wait).
+- polkit-gnome's authentication agent is kept out of the session. This
+  gnome-session no longer honours its "not in GNOME" condition, so it ran,
+  took 0.24 s of CPU mid shell start, kept polkitd busy as the shell
+  registered its own agent, and then failed. It is hidden through a MyeOS
+  XDG config directory ahead of `/etc/xdg`.
+
+Over twelve restarts, the shell's unit start to the lock took 2.49 s with
+the changes and 2.57 s without. The rest of the wait is mutter's own: about
+40 ms because loading logind's properties makes logind walk sysfs for
+`OnExternalPower`, and about 15 ms publishing its environment. Those need a
+mutter patch; MyeOS does not carry that package. `tools/shell/README.md`
+has the details.

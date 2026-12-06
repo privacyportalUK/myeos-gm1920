@@ -1,0 +1,8 @@
+# MyeOS (myeos-boost): polkit-gnome's authentication agent kept from starting in the session; GNOME Shell
+# has its own. See /usr/lib/environment.d/60-myeos-xdg-config.conf.
+[Desktop Entry]
+Type=Application
+Name=PolicyKit Authentication Agent
+Exec=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+NoDisplay=true
+Hidden=true

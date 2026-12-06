@@ -312,3 +312,55 @@ also need care to ship, because Firefox ESR's `libxul` reads the same five
 settings, and the environment passes to every app the shell starts. The
 shell would have to clear them from its own environment at once.
 
+## The shell's synchronous D-Bus calls (6 December 2026)
+
+In the boot recorded with the start boost, the shell's main thread slept
+159 ms inside synchronous D-Bus calls before the lock screen. Each one,
+from the recording's stacks:
+
+| Call | Wait | Why |
+|---|---|---|
+| Accessibility bus address (`atspi_get_a11y_bus`, from `atk_bridge_adaptor_init`) | 50 ms | The bus is started on demand, by this call |
+| logind's Manager object (`meta_dbus_login1_manager_proxy_new_for_bus_sync`, mutter's launcher) | 36-48 ms | The proxy loads every property, and logind takes about 57 ms to work out `OnExternalPower`: it walks sysfs one path component at a time, about 600 system calls |
+| polkit agent registration (`shell_polkit_authentication_agent_register`) | 21-40 ms | polkitd is busy with the whole session's start at that moment |
+| Mutter publishing its environment (`set_gnome_env`, four calls) | 13-18 ms | One round trip each |
+
+polkitd was also busy because of polkit-gnome's authentication agent.
+`postmarketos-ui-gnome-mobile` installs it, and its autostart entry asks not
+to run in a GNOME session (`AutostartCondition=GNOME3 unless-session
+gnome`). This gnome-session no longer reads that key, so it starts anyway:
+0.24 s of CPU at 10.7 to 11.0 s, mid shell start, and then it fails
+because the shell's agent is already registered.
+
+Two changes, both in `myeos-boost`:
+
+- The accessibility bus (`at-spi-dbus-bus.service`) starts with the
+  session, through a `default.target.wants` link. It is up about 0.45 s
+  before the shell starts, and it costs nothing there: the user manager's
+  start to the shell's start took 0.43 s with it and 0.44 s without.
+- polkit-gnome's agent is kept out of the session.
+  `/usr/lib/environment.d/60-myeos-xdg-config.conf` puts
+  `/usr/share/myeos/xdg` ahead of `/etc/xdg` in `XDG_CONFIG_DIRS`, and a
+  copy of its autostart entry there says `Hidden=true`. polkit-gnome's own
+  file is untouched. The other autostart entries (the welcome app, Chatty,
+  the voicemail player) start as before.
+
+Twelve restarts, without and with the two changes in turn:
+
+| | Shell unit start to lock (s) | Main thread on CPU (s) |
+|---|---|---|
+| Without (6) | 2.565 | 2.410 |
+| With (6) | **2.490** | 2.398 |
+
+That is 75 ms less, and five of the six pairs were quicker. The lock time
+itself varies too much from earlier in the boot (the user manager starts
+anywhere from 8.0 to 8.85 s) to show it. In a boot recorded with perf, the
+D-Bus waits came to 79 ms instead of 159 ms. The accessibility bus wait
+dropped to 11 ms, polkit's proxy waits went away, and its registration took
+16 ms instead of 21.
+
+The logind and mutter environment waits (about 50 ms together) are mutter's
+own calls. Fixing them means patching mutter: create the logind Manager
+proxy without loading its properties, since mutter only calls one method on
+it. MyeOS does not carry the mutter package; the phone uses postmarketOS's.
+

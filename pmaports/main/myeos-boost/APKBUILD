@@ -13,12 +13,15 @@
 # and GVfs's volume monitors started with the session for the same reason (myeos-gvfs-early.service); and,
 # from 6 December 2026, the files GNOME Shell reads at its start read into the page cache early in the
 # boot (myeos-warm, a second small Rust program, and myeos-warm.service); and GNOME Shell kept on the big
-# cores, at nice -10, while it starts (myeos-boost's start boost, START_* in boost.conf). See
+# cores, at nice -10, while it starts (myeos-boost's start boost, START_* in boost.conf); and, for the
+# shell's synchronous D-Bus calls at its start, the accessibility bus started with the session (the
+# default.target.wants link) and polkit-gnome's needless agent kept out of the session
+# (myeos-xdg-config.conf, polkit-gnome-hidden.desktop). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
-# hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm and the
-# start boost on 6 December).
+# hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm, the
+# start boost and the D-Bus changes on 6 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
@@ -54,6 +57,8 @@ source="
 	myeos-gvfs-early.service
 	warm.rs
 	myeos-warm.service
+	myeos-xdg-config.conf
+	polkit-gnome-hidden.desktop
 "
 
 build() {
@@ -91,6 +96,13 @@ package() {
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/sysinit.target.wants
 	ln -s ../myeos-warm.service \
 		"$pkgdir"/usr/lib/systemd/system/sysinit.target.wants/myeos-warm.service
+	# at-spi2-core's unit: GNOME Shell asks for the accessibility bus's address synchronously at its start
+	ln -s ../at-spi-dbus-bus.service \
+		"$pkgdir"/usr/lib/systemd/user/default.target.wants/at-spi-dbus-bus.service
+	install -Dm644 "$srcdir"/myeos-xdg-config.conf \
+		"$pkgdir"/usr/lib/environment.d/60-myeos-xdg-config.conf
+	install -Dm644 "$srcdir"/polkit-gnome-hidden.desktop \
+		"$pkgdir"/usr/share/myeos/xdg/autostart/polkit-gnome-authentication-agent-1.desktop
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../myeos-boost.service \
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-boost.service
@@ -117,4 +129,6 @@ e82524044dfc39d264bd318e4a4a849c94968280137006d62dc8b15fae8b3a3606040b30f0c13775
 dcb9c74c97c6716734aded9d48911cba6c467b02a76226c6ee92dc0d6694cc6aa1fa79a609128bd58fd55f9ded4a4c14b2948ca40a4860e5f63992de2269cded  myeos-gvfs-early.service
 aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e019fa08ce5bd0113ed8fd781073c116f24741fbae2b5b3592  warm.rs
 e985b0deb9f4f9d74f16b92b4566b793440568d4d8c218e45cd33c687b19f869c22c474c097ac92c0bbb694d594349c196e0de942f7e066962eaa6d1d297a467  myeos-warm.service
+38dfdde2a25b5b160db6bb1a2c3fc4c5154a44a150464ffeeac0c18b4e0f98d3ebb123a69a4dd6a6f2aee267aa6806884912c471413099680cced01b442f1864  myeos-xdg-config.conf
+f5619389af5d64c755e304a5691246ab08b6d4f49bba7da94b10d2ed78dbbab8ad4be10e82f42535741200674eb33b498076f93bdeeb2b8a515927f3abf8718c  polkit-gnome-hidden.desktop
 "
