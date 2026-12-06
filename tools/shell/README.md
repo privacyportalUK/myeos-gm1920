@@ -129,3 +129,65 @@ the like), which these log lines cannot see. The stage is shown within
 40 ms of the last extension being enabled. Going further needs a sampling
 profiler (`perf`, with debug symbols for mutter, GJS and SpiderMonkey),
 which the phone does not have.
+
+## Profiling the start with perf (6 December 2026)
+
+`perf` (7.3.7, Alpine's) is installed on the phone, with the debug packages
+that match what is installed: `mutter-mobile-dbg`, `mesa-dbg`, `cairo-dbg`
+and `pango-dbg`. GLib's, GJS's and musl's debug packages exist only for
+newer builds than the phone has, and SpiderMonkey (`mozjs`) has none, so
+those show only their exported functions.
+
+    ./perf-boot.sh arm          # records the next boot, once
+    # restart the phone
+    ./perf-boot.sh fetch DIR    # the shell's samples and events, as text
+    python3 perf-shell.py DIR   # where the main thread's time went
+
+`arm` installs `myeos-perf-boot.service`, which records the whole system
+from about 7 s after the kernel's start for 22 s: on-CPU samples with
+frame-pointer call graphs, the scheduler's switches (with call graphs, so
+a sleep shows what it waits in) and wake-ups, and CPU clock changes, all
+timestamped like `journalctl -o short-monotonic`. It then disarms itself;
+the recording stays in `/var/lib/myeos-perf/boot.data` (about 180 MB).
+GLib, GIO, mutter, St and Mesa keep frame pointers, as does SpiderMonkey's
+JIT code, so stacks walk through them; SpiderMonkey's own C++ does not.
+DWARF unwinding stops at the first JIT frame, which is where most of the
+shell's JavaScript runs while it starts.
+
+What one recorded start showed, from systemd starting the shell (9.09 s) to
+the lock (12.67 s; perf's own load made it about 0.3 s later than usual):
+
+| Main thread | ms |
+|---|---|
+| running | 2203 |
+| sleeping (waiting in a poll or on a lock) | 576 |
+| waiting for the disk | 495 |
+| runnable, waiting for a CPU | 305 |
+
+- **The disk, 0.5 s:** files read for the first time in the boot, through
+  `read()` (246 ms) and page faults (241 ms). The largest is libwacom's
+  tablet database: mutter reads all 618 tablet description files (3.5 MB)
+  in `meta_backend_initable_init()`, 0.17 s waiting for the disk and
+  0.10 s parsing, on a phone with no tablet. Then the applications' desktop
+  files for the app list (40 ms), GI typelibs (30 ms) and Mesa's driver and
+  `drirc` (26 ms).
+- **0.23 s waiting for mutter's input thread** to set up libinput: it reads
+  udev's device data and compiles the XKB keymap from cold files, and for
+  each touch device libwacom queries udev for a whole subsystem.
+- **Slow cores:** 128 ms on the Cortex-A55 cores and about 400 ms on the
+  A76 cores below their top clock. The session's `uclamp.min` floor (307,
+  which keeps a task off the A55 cores) reaches the shell's threads only
+  when `myeos-boost` applies it again, every 10 s, after the start.
+- **Waiting for a CPU, 0.3 s:** kernel workers, a GJS program and
+  `mmsdtng` started with the session, systemd, and the shell's own threads.
+- **Synchronous D-Bus calls:** the accessibility bus's address (51 ms, the
+  bus launcher is started on demand), logind (48 ms), polkit (33 ms); and
+  29 ms for fontconfig's set-up just before the lock.
+- **JavaScript:** 1.1 s on CPU in SpiderMonkey code that has no names on
+  the phone, 0.14 s linking modules, 0.06 s in promise jobs. Not garbage
+  collection: with `JS_GC_PROFILE=0` the start had no major collection and
+  about 15 minor ones, some 10 ms together. Without SpiderMonkey's symbols
+  or a JIT map, perf cannot say which JavaScript ran.
+
+The shell's other threads: the GDBus worker 209 ms on CPU, the input thread
+156 ms, a thread pool 83 ms, SpiderMonkey's helper thread 47 ms.

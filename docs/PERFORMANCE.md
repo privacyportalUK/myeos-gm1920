@@ -278,3 +278,27 @@ the lock, 3.33 s on average (median 3.19 s) instead of 3.48 s (median
 about the same time with the rest of the shell's asynchronous set-up,
 which the logging method cannot attribute. A sampling profiler (`perf`
 and debug symbols, not on the phone) is the next tool for it.
+
+## perf profile of the shell's start, 6 December 2026
+
+`perf` and the matching debug packages (mutter, Mesa, cairo, pango) are on
+the phone; `tools/shell/perf-boot.sh` records one boot and
+`tools/shell/perf-shell.py` breaks down the session shell's main thread
+(`tools/shell/README.md` has the method and the full list). One recorded
+start, from systemd starting the shell to the lock, 3.58 s: running 2.20 s,
+sleeping 0.58 s, waiting for the disk 0.50 s, waiting for a CPU 0.31 s.
+
+What can still come out of it:
+
+- About 0.5 s of disk waits on the main thread, plus part of the 0.23 s it
+  waits for mutter's input thread: files read cold. libwacom's tablet
+  database alone costs 0.27 s (618 files read and parsed by mutter, on a
+  phone without a tablet).
+- About 0.5 s of the running time on the A55 cores or on A76 cores below
+  their top clock: the session's CPU floor reaches the shell only after
+  its start.
+- About 0.15 s of synchronous D-Bus calls to services that are slow to
+  answer at that point (the accessibility bus launcher, logind, polkit).
+
+Garbage collection is not a factor (about 10 ms); the 1.1 s of
+SpiderMonkey time cannot be broken down further without its symbols.
