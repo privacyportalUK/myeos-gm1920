@@ -1,0 +1,29 @@
+#!/bin/sh
+# MyeOS (myeos-boost): writes /var/lib/myeos-warm/init.list, the files the initramfs reads into memory
+# just before it starts systemd (hooks-cleanup/80-myeos-warm-init.sh): systemd's program, the libraries it
+# uses, its generators, and every unit file and drop-in under the system unit directories. In the order
+# systemd needs them. Run at install and whenever /usr/lib/systemd/system changes
+# (myeos-boost.trigger); a list that names a file that has gone is harmless.
+set -eu
+out=${1:-/var/lib/myeos-warm/init.list}
+mkdir -p "${out%/*}"
+{
+	echo /usr/lib/systemd/systemd
+	# the libraries systemd has mapped: those it is linked to and those it opens as it starts (libkmod,
+	# libbpf, libseccomp and others), from the running one; else the linked ones only
+	if [ "$(cat /proc/1/comm 2> /dev/null)" = systemd ] && [ -r /proc/1/maps ]; then
+		awk '$6 ~ /^\/usr\// && $6 !~ /\(deleted\)/ { print $6 }' /proc/1/maps
+	else
+		ldd /usr/lib/systemd/systemd 2> /dev/null | awk '$3 ~ /^\// { print $3 }'
+	fi | while read -r f; do readlink -f "$f"; done
+	echo /usr/lib/systemd/systemd-executor
+	for d in /usr/lib/systemd/system-environment-generators /usr/lib/systemd/system-generators \
+		/etc/systemd /usr/lib/systemd/system.conf.d \
+		/usr/lib/systemd/system /usr/local/lib/systemd/system; do
+		[ -d "$d" ] && find "$d" -xdev -type f 2> /dev/null | sort
+	done
+	for f in /etc/machine-id /etc/hostname /etc/os-release /usr/lib/os-release /etc/fstab; do
+		[ -f "$f" ] && echo "$f"
+	done
+} | sed 's|^/||' | awk '!seen[$0]++' > "$out.new"
+mv "$out.new" "$out"

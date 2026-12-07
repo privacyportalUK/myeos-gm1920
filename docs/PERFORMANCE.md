@@ -479,3 +479,19 @@ device has the same udev properties and links as before; the charge hold
 was tried with a pretend 2 % battery. Not tried: the rescue shell with a key
 held, and the screen was not looked at. `tools/boot/README.md` has the
 details.
+
+## systemd's own start, 7 December 2026
+
+From the switch to the root filesystem to its first job, systemd took 1.05 s:
+0.77 s of CPU (0.46 s loading about 470 units, half of it looking for
+drop-ins; 0.12 s loading BPF programs to probe for features) and about
+0.37 s waiting for the disk for its own program, libraries and unit files,
+which it reads one at a time. The initramfs now reads those 506 files
+(18 MB) into memory the moment the root filesystem is mounted, just before
+it starts systemd. Over sixteen starts from memory, four images in turn,
+systemd's first job came 0.49 s after the switch instead of 1.05 s and the
+lock screen at 8.68 s instead of 9.24 s; written to `boot_a`, six ordinary
+restarts gave 8.54 s on average. Turning the kernel's BPF security module
+off gained nothing (what it saves before the first units is lost after),
+and neither did taking away the device units of the RAM disks and whole
+disks; neither was kept. `tools/boot/README.md` has the details.

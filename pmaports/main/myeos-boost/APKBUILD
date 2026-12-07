@@ -29,7 +29,9 @@
 # devices beside the other steps instead of before them, and the splash's message not waited for
 # (initramfs-functions.sh, with initramfs-udev-settle.sh as the hook that waits for udev at the end); and
 # the rescue shell opened by a restart in the bootloader's recovery mode (myeos-rescue; check_keys in
-# initramfs-functions.sh), with `linux` in it to go on into MyeOS. See
+# initramfs-functions.sh), with `linux` in it to go on into MyeOS; and, for systemd's own start, its
+# program, libraries and unit files read into memory by the initramfs just before it starts systemd
+# (initramfs-warm-init.sh, with myeos-warm-init-list writing the list). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
@@ -47,7 +49,7 @@ license="MIT"
 depends="postmarketos-initramfs"
 makedepends="cargo"
 install="$pkgname.post-install $pkgname.post-upgrade $pkgname.post-deinstall"
-triggers="$pkgname.trigger=/usr/lib/udev/rules.d"
+triggers="$pkgname.trigger=/usr/lib/udev/rules.d:/usr/lib/systemd/system"
 options="!check" # test-initramfs-functions.sh is run by hand on the phone
 source="
 	Cargo.toml
@@ -77,6 +79,8 @@ source="
 	gnome-software-no-fwupd.conf
 	initramfs-udev-settle.sh
 	myeos-rescue
+	initramfs-warm-init.sh
+	myeos-warm-init-list
 "
 
 build() {
@@ -93,6 +97,9 @@ package() {
 		"$pkgdir"/usr/share/myeos/initramfs/init_functions_2nd.sh
 	install -Dm644 "$srcdir"/50-myeos-boost.files -t "$pkgdir"/usr/share/mkinitfs/files-extra
 	install -Dm755 "$srcdir"/myeos-rescue -t "$pkgdir"/usr/bin
+	install -Dm755 "$srcdir"/initramfs-warm-init.sh \
+		"$pkgdir"/usr/share/mkinitfs/hooks-cleanup/80-myeos-warm-init.sh
+	install -Dm755 "$srcdir"/myeos-warm-init-list -t "$pkgdir"/usr/libexec/myeos
 	install -Dm755 "$srcdir"/initramfs-udev-settle.sh \
 		"$pkgdir"/usr/share/mkinitfs/hooks-cleanup/90-myeos-udev-settle.sh
 	install -Dm644 "$srcdir"/50-myeos-boost.modules -t "$pkgdir"/usr/share/mkinitfs/modules
@@ -167,4 +174,6 @@ bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe643
 735fc958cd8f6ef65e51351a21a13aceb5854bae225fc817777c9112b72802f865a75518e7da49aca85b036e6bbb9318bddb9c3deb6974fad8f298bdfc861a75  gnome-software-no-fwupd.conf
 78e568eed3f8d28d73d00043cbe4d441d86b60b7047617e33e1db5d8343f39a897cde94058c5243687f6fcb8e3d3f01c15345fb95a7a6a2b50245a7daed7c1ea  initramfs-udev-settle.sh
 7ffc5a5c7bb1a3acdcf04ddf9f7a0b95bb60043ffddb5ee0883968b1bbf8d0bad6121ce44329d37162922d6c9fe239fb4fdc66fbd9c87ca08ebfff11cbaf8a09  myeos-rescue
+82e8ad8698b22d30ddfa61eb90b188f486bd3735c39a7a11d3bae9ed13272ff01b9786c8b64386cda05dac6e826ae71edcac80c7af51435c91140c626ac1943c  initramfs-warm-init.sh
+616d0ddd038d79caa23f93207159765db2163a296dc716f359083b4e512173e1abc606464587fa4fcdbc06e4a5e90c3d5d271b39403eb98295b9df6161658a25  myeos-warm-init-list
 "

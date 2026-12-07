@@ -331,6 +331,55 @@ phone, `tools/slot/rescue.sh enter` from the computer), with `linux` in it to
 go on into MyeOS: `docs/MYEOS-ANDROID.md`, "Getting into the rescue shell".
 The screen was not looked at during these starts.
 
+## systemd's own start (7 December 2026)
+
+From the switch to the root filesystem to systemd's first job took 1.05 s.
+With perf recording before systemd started (`trace-boot.sh arm perf` holds
+systemd back until perf is ready), PID 1 used 0.77 s of CPU in it:
+
+| what | CPU |
+|---|---|
+| dynamic linking, mounts, module set-up, before its first message | 0.10 s |
+| loading BPF programs to probe for features (60 ms of it reading the kernel's type information) | 0.12 s |
+| reading `/proc/PID/stat` of every kernel thread as it sets its control groups up | 0.06 s |
+| loading about 470 units: parsing them (0.21 s), and looking for drop-ins of each under every unit directory (0.22 s) | 0.46 s |
+
+and waited for the disk for about 0.37 s (the earlier trace): 0.19 s for its
+own program and libraries to be read in, 0.16 s for the unit files, the rest
+directories. The user manager is the same in small: 0.39 s of CPU and 0.6 s
+in all, 0.16 s of it loading units.
+
+**Reading systemd's files ahead.** The initramfs now starts reading them into
+memory the moment the root filesystem is mounted, just before the switch
+(`hooks-cleanup/80-myeos-warm-init.sh`): systemd's program, the libraries it
+has mapped, its generators and every unit file, 506 files and 18 MB, from the
+list `/var/lib/myeos-warm/init.list` that `myeos-warm-init-list` writes (at
+install, and whenever `/usr/lib/systemd/system` changes). systemd reads them
+one by one and waited at each; the reader gets them in one pass.
+
+Sixteen starts from memory, four images in turn:
+
+| | as before | BPF module off | files read ahead | both |
+|---|---|---|---|---|
+| switch to first job | 1.05 s | 1.06 s | 0.49 s | 0.49 s |
+| GNOME Shell's unit | 6.37 s | 6.45 s | 5.84 s | 5.69 s |
+| lock screen | 9.24 s | 9.30 s | 8.68 s | 8.49 s |
+
+Written to `boot_a`; six ordinary restarts: first job 0.48 s after the switch,
+the shell's unit at 5.71 s, the lock screen at 8.54 s on average (8.43 to
+8.80), no unit failed.
+
+**Tried and not kept:**
+
+- The kernel's BPF security module off (`lsm=capability` on the kernel's
+  command line). systemd sees the module listed, loads its
+  filesystem-restricting program and fails to attach it ("Not supported": this
+  arm64 kernel has no BPF trampolines). Off, the 0.07 s it saves before the
+  first units is lost again after: no gain in any of the eight starts with it.
+- systemd's units for the sixteen RAM disks and the six UFS units as whole
+  disks (61 of its 160 device units) taken away by marking them untracked: the
+  shell's unit at 6.25 s against 6.26 s over twelve restarts.
+
 ## Still open
 
 - udev still uses about 4.3 s of CPU in a boot: the 526 devices it replays
@@ -339,7 +388,13 @@ The screen was not looked at during these starts.
   beside udev), the framebuffer's mode and the wait for the display driver.
 - The kernel reaches `/init` at 0.72 s in most starts and at 1.1 to 1.2 s in
   some.
-- systemd's and the user manager's unit loading (about 0.55 s and 0.3 s).
+- systemd's unit loading is now CPU only: about 0.46 s for PID 1 and 0.16 s
+  for the user manager, the price of some 470 units and a dozen unit
+  directories. Fewer units would be the way (systemd 262 starts about twenty
+  sockets for services a phone has no use for).
+- The daemons systemd starts next still wait for their own code to be read in
+  (journald 0.34 s, NetworkManager 0.19 s, GDM 0.09 s in one traced start);
+  the same reading ahead could cover them.
 - sysinit.target now waits for units udev's replay starts late (the
   backlight's) and for the journal's flush to `/var` through
   `systemd-tmpfiles-setup`.

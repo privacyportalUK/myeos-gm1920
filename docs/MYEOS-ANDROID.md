@@ -897,7 +897,11 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   the shell's unit at 7.69 s instead of 7.91 s, the lock screen at 10.54 s
   instead of 10.72 s. The initramfs no longer waits for udev before its
   other steps, nor for the splash's message (6 December, a new `boot_a`):
-  1.30 s instead of 2.67 s, the lock screen at 9.2 s instead of 10.5 s.
+  1.30 s instead of 2.67 s, the lock screen at 9.2 s instead of 10.5 s. The
+  initramfs also reads systemd's program, libraries and unit files into
+  memory just before it starts systemd, which waited for the disk at each
+  (7 December): systemd's first job 0.49 s after the switch instead of
+  1.05 s, the lock screen at 8.5 s.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

@@ -11,8 +11,8 @@
 #            /sbin/init back first, turns tracing on, then runs systemd. Restart the phone afterwards.
 #            The trace keeps the first events and drops the rest once a CPU's buffer (10 MB) is full;
 #            that covers the boot to well past the session shell's start.
-#            With "perf", the script also starts perf for 10 s (all CPUs, 1 kHz, frame-pointer call stacks,
-#            CLOCK_MONOTONIC), to see where the CPU time goes; perf's own start costs some I/O then.
+#            With "perf", the script also starts perf for 12 s (all CPUs, 2 kHz, frame-pointer call stacks,
+#            CLOCK_MONOTONIC), to see where the CPU time goes, and holds systemd back until perf records.
 #   fetch    after that boot: stops tracing, writes the trace and this boot's journal to DIR
 #            (default ./trace-boot), and turns tracing back off. boot-trace.py reads DIR. With perf, also
 #            perf.txt.gz (`perf script` with stacks; boot-perf.py reads it) and removes the recording.
@@ -29,7 +29,10 @@ PERFDATA=/var/lib/myeos-perf/early.data
 case "${1:-}" in
 arm)
 	PERFLINE=
-	[ "${2:-}" = perf ] && PERFLINE="[ -x /usr/bin/perf ] && /usr/bin/perf record -q -a -k mono -F 999 -g -m 4M -o $PERFDATA -- sleep 10 </dev/null >/dev/null 2>&1 &"
+	# perf takes over a second to start this early (its own files are not in memory yet), so systemd is
+	# held back until perf has written its file's header and a moment more: that boot is slower, but
+	# systemd's own start is all in the recording.
+	[ "${2:-}" = perf ] && PERFLINE="if [ -x /usr/bin/perf ]; then /usr/bin/perf record -q -a -k mono -F 1999 -g -m 4M -o $PERFDATA -- sleep 12 </dev/null >/dev/null 2>&1 & i=0; while [ ! -s $PERFDATA ] && [ \$i -lt 80 ]; do sleep 0.05; i=\$((i + 1)); done; sleep 0.8; echo \"myeos-trace: perf waited for, \$i polls\" > /dev/kmsg; fi"
 	ssh "$PHONE" "set -e
 		[ \"\$(readlink $INIT)\" = ../lib/systemd/systemd ] || { echo '$INIT is not the usual link to systemd; not touching it' >&2; exit 1; }
 		cat > /tmp/myeos-trace-init <<'EOF'
@@ -39,6 +42,7 @@ arm)
 ln -sf ../lib/systemd/systemd /usr/bin/.init-myeos && mv -f /usr/bin/.init-myeos /usr/bin/init
 T=/sys/kernel/tracing
 {
+	[ -d /sys/kernel ] || mount -t sysfs sysfs /sys
 	[ -e \$T/trace ] || mount -t tracefs nodev \$T
 	echo 0 > \$T/tracing_on
 	echo mono > \$T/trace_clock
@@ -52,7 +56,8 @@ T=/sys/kernel/tracing
 	done
 	echo 'stacktrace if prev_state == 2' > \$T/events/sched/sched_switch/trigger
 	echo 1 > \$T/tracing_on
-} 2>/dev/null
+	echo \"myeos-trace: tracing_on \$(cat \$T/tracing_on), \$(cat \$T/set_event | wc -l) events\" > /dev/kmsg
+} 2>/dev/kmsg
 $PERFLINE
 exec /usr/lib/systemd/systemd \"\$@\"
 EOF

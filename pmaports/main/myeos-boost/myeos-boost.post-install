@@ -5,6 +5,8 @@ if awk '$2 == "/boot" && $4 !~ /(^|,)nofail(,|$)/ { f = 1 } END { exit !f }' /et
 	awk '$2 == "/boot" && $4 !~ /(^|,)nofail(,|$)/ { $4 = $4 ",nofail" } { print }' /etc/fstab > /etc/fstab.myeos &&
 		mv -f /etc/fstab.myeos /etc/fstab
 fi
+# the files the initramfs reads ahead for systemd (hooks-cleanup/80-myeos-warm-init.sh)
+/usr/libexec/myeos/myeos-warm-init-list || true
 cat <<MSG
 *
 * myeos-boost: part of it is in the initramfs. Regenerate it with mkinitfs,
