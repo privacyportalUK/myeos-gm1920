@@ -283,16 +283,47 @@ to fit.
   `telnet 172.16.42.1`. The boot image is not changed: the rescue shell is
   already in it. (This said there was no fastboot on the Mac; there is,
   Google's platform-tools 37.0.3 since 28 November 2026, outside the PATH.)
-- **Getting into the rescue shell.** The initramfs looks at the keys once,
-  about 1.3 s after the kernel starts since 6 December 2026 (about 3 s
-  before; just after the charge-hold hook logs its line), so the key must
-  already be held then. Press and hold Volume Up the
-  moment the unlocked-bootloader warning goes, and let go at three buzzes.
-  Pressed too late (or not at all), the phone simply starts MyeOS, as on the
-  first try on 3 December. Held during the bootloader's own key check, it may
-  give fastboot instead (choose Start; not seen so far). `tools/slot/rescue-run.py 'COMMAND'` runs one command there
-  from the Mac and returns its exit code; start long jobs detached
+- **Getting into the rescue shell.** Since 6 December 2026 no key has to be
+  timed. A restart in the bootloader's recovery mode opens it: the
+  bootloader then starts MyeOS's own boot image with
+  `androidboot.mode=recovery` on the kernel's command line (and without
+  `skip_initramfs`), and MyeOS's initramfs opens the shell before anything
+  is mounted (`check_keys` in `myeos-boost`'s `initramfs-functions.sh`).
+  Three ways to ask for it:
+  - on the phone, `myeos-rescue` (it runs
+    `systemctl reboot --reboot-argument=recovery`);
+  - from the computer, `tools/slot/rescue.sh enter`, which does the same
+    over SSH; or, with the phone in the bootloader because MyeOS does not
+    start, `tools/slot/rescue.sh enter BOOT_A.IMG`, which starts a copy of
+    the boot image from memory with the request on its command line
+    (`rescue-image.py`; this bootloader does not take
+    `fastboot reboot recovery`). A copy of the image written on 6 December is
+    beside the repository, in `myeos-boot-images/`;
+  - by hand, "Recovery mode" in the bootloader's own menu (not tried).
+
+  The phone buzzes three times; `telnet 172.16.42.1` over USB gives a root
+  shell, and the phone's screen shows a console with an on-screen keyboard.
+  `tools/slot/rescue.sh run 'COMMAND'` (`rescue-run.py`) runs one command
+  there from the Mac and returns its exit code; start long jobs detached
   (`setsid … &`) with their output in a file, and read it back.
+  **`linux` in the shell goes on with the start into MyeOS**
+  (`tools/slot/rescue.sh linux` from the computer); `reboot -f` restarts.
+  Tried on 6 December from the running MyeOS and from the bootloader:
+  the shell was open 1.2 s after the kernel's start with nothing mounted,
+  and after `linux` MyeOS started with no telnet server or shell left
+  behind. The first time, the Mac took some minutes to bring the phone's
+  USB network up in the shell (it shows a different USB device there, with a
+  serial port added, and macOS had a question about it on screen).
+
+  The volume keys still work, but the key check now comes about 1.3 s after
+  the kernel's start (it was about 3 s before the initramfs stopped waiting
+  for udev), which is hard to hit: on 6 December the owner held Volume Up
+  and the phone simply started. The keys are now watched from the moment
+  their event nodes exist (about 0.9 s) until the check, and either key
+  opens the same shell (Volume Up three buzzes, Volume Down two), from which
+  `linux` goes on; postmarketOS stopped for good after Volume Up. Not tried
+  with a key since. Held during the bootloader's own key check, a key may
+  give fastboot instead (choose Start; not seen so far).
 - **`myeos-slot split-userdata`** (1.2.0) changes the tables. It refuses
   unless all of these hold:
   - the root filesystem (its UUID, clean state and size, read from its
@@ -718,8 +749,10 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   from before is `/var/lib/boot_a-before-initramfs-udev.img`): eight
   ordinary restarts, the lock screen at 9.22 s on average (8.95 to 9.59).
   Every device has the same udev properties and links as before (151 block
-  devices, 960 others compared). Not tried: the rescue shell with a key
-  really held, and nobody has looked at the screen during these starts.
+  devices, 960 others compared). The key check now came too early to hit by
+  hand, so the rescue shell got a way in without a key the same day (above,
+  "Getting into the rescue shell"). Nobody has looked at the screen during
+  these starts.
 - **The kernel waited 1.1 s for the 5G modem's PCIe link; not any more.**
   While the kernel starts, it sets the second PCIe controller up and waits
   for a link: 100 ms with the reset held, then up to 10 × 90 ms. The 5G

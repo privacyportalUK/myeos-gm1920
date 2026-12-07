@@ -38,6 +38,16 @@ test_loop=$(losetup -j /dev/disk/by-partlabel/myeos 2>/dev/null | cut -d: -f1 | 
 [ -n "$test_loop" ] || { echo "the MyeOS disk is not open on a loop device"; exit 1; }
 
 MYEOS_INITFS=$t
+# The key check must never open a real rescue shell on a running phone: it reads this command line, not
+# the kernel's (which says androidboot.mode=recovery after a restart into the rescue shell), and its
+# shell is a stand-in wherever it could be reached (see 1b).
+mkdir -p "$t"/sbin
+sed 's/androidboot\.mode=recovery/androidboot.mode=normal/g' /proc/cmdline > "$t"/cmdline
+MYEOS_CMDLINE=$t/cmdline
+if [ -e /tmp/myeos-key-up ] || [ -e /tmp/myeos-key-down ]; then
+	echo "/tmp/myeos-key-up or -down exists: remove it first"
+	exit 1
+fi
 . "$t"/init_functions.sh
 . "$t"/init_functions_2nd.sh
 
@@ -57,6 +67,31 @@ a=$(now); check_keys; b=$(now)
 [ -e /tmp/debug_shell_exited ] && ok "check_keys finished" || bad "check_keys left no flag"
 [ "$(took "$a" "$b" | tr -d .)" -lt 30 ] && ok "check_keys took $(took "$a" "$b") s" \
 	|| bad "check_keys took $(took "$a" "$b") s"
+
+# 1b. the rescue shell: asked for by the bootloader's recovery mode or by a key seen earlier, and the
+# start goes on when the shell is left. debug_shell and the buzzer are stand-ins here.
+debug_shell() { echo shell >> "$t"/shell-calls; }
+beebzzr() { echo "buzz $*" >> "$t"/shell-calls; }
+shell_calls() { tr '\n' '|' < "$t"/shell-calls 2>/dev/null; }
+rm -f /tmp/debug_shell_exited "$t"/shell-calls
+check_keys
+[ -z "$(shell_calls)" ] && ok "no key, an ordinary start: no rescue shell" || bad "rescue shell without a reason: $(shell_calls)"
+sed 's/androidboot\.mode=normal/androidboot.mode=recovery/g' "$t"/cmdline > "$t"/cmdline-recovery
+grep -qw 'androidboot.mode=recovery' "$t"/cmdline-recovery || echo "androidboot.mode=recovery" >> "$t"/cmdline-recovery
+rm -f /tmp/debug_shell_exited "$t"/shell-calls
+MYEOS_CMDLINE=$t/cmdline-recovery check_keys
+case "$(shell_calls)" in *shell*) ok "recovery mode opens the rescue shell" ;; *) bad "recovery mode did not open the rescue shell" ;; esac
+[ -e /tmp/debug_shell_exited ] && ok "and the start goes on when the shell is left" || bad "the start does not go on after the shell"
+[ -x "$t"/sbin/linux ] && grep -q pmos_continue_boot "$t"/sbin/linux && ok "'linux' is there and continues the start" || bad "no 'linux' command"
+grep -q "linux" "$t"/.profile 2>/dev/null && ok "the shell's greeting names it" || bad "no greeting"
+for k in up down; do
+	rm -f /tmp/debug_shell_exited "$t"/shell-calls
+	: > /tmp/myeos-key-$k
+	check_keys
+	rm -f /tmp/myeos-key-$k
+	case "$(shell_calls)" in *shell*) ok "a volume-$k key seen before the check opens the rescue shell" ;; *) bad "volume-$k seen earlier was ignored" ;; esac
+done
+rm -f /tmp/debug_shell_exited
 
 # 2. myeos_pmos runs postmarketOS's own version, then MyeOS's is back
 rm -f /tmp/debug_shell_exited

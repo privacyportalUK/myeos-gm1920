@@ -27,7 +27,9 @@
 # initramfs's udev has already set up; and GNOME Software without its fwupd plugin, so that fwupd does not
 # start with every session (gnome-software-no-fwupd.conf); and, in the initramfs, udev's replay of the
 # devices beside the other steps instead of before them, and the splash's message not waited for
-# (initramfs-functions.sh, with initramfs-udev-settle.sh as the hook that waits for udev at the end). See
+# (initramfs-functions.sh, with initramfs-udev-settle.sh as the hook that waits for udev at the end); and
+# the rescue shell opened by a restart in the bootloader's recovery mode (myeos-rescue; check_keys in
+# initramfs-functions.sh), with `linux` in it to go on into MyeOS. See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
@@ -74,6 +76,7 @@ source="
 	myeos-flatpak.conf
 	gnome-software-no-fwupd.conf
 	initramfs-udev-settle.sh
+	myeos-rescue
 "
 
 build() {
@@ -89,6 +92,7 @@ package() {
 	install -Dm755 "$srcdir"/initramfs-functions.sh \
 		"$pkgdir"/usr/share/myeos/initramfs/init_functions_2nd.sh
 	install -Dm644 "$srcdir"/50-myeos-boost.files -t "$pkgdir"/usr/share/mkinitfs/files-extra
+	install -Dm755 "$srcdir"/myeos-rescue -t "$pkgdir"/usr/bin
 	install -Dm755 "$srcdir"/initramfs-udev-settle.sh \
 		"$pkgdir"/usr/share/mkinitfs/hooks-cleanup/90-myeos-udev-settle.sh
 	install -Dm644 "$srcdir"/50-myeos-boost.modules -t "$pkgdir"/usr/share/mkinitfs/modules
@@ -143,7 +147,7 @@ b0339c36b12a0b354d5d62bd9602acd2dc0e23d77c3cbb60b3f1497e35defd3fb1c3ad3d860a7e74
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
 d773abba5fbfa5dc4bc7f890a3249a5e0a977c061ed2713d248a1a47455480841123b9d7f48b18865d8a1f9f65e749245a063f68dc933ac87e06520a2ab980d6  99-zz-myeos-partitions.rules
-291d9e77011e56c6098c565fc34f1f9ceb437f1e7e17fb29c57ab437bf426496c237bae11b7e6ebd46f429ff5a183fd3f72ab38ba2d10ea1d7b5193ecb81b398  initramfs-functions.sh
+d3c93effc80f200a5153f70d4963586cf7cc54a7b2b433cd624c1c43febbb98311f311e3ada31f0588a439cdebba39919e54e4f49862fea58b53ed5e94581829  initramfs-functions.sh
 b5a03e5a44a500cf875b388435fdb692b1619102416e417aef66794ee893320968b23eb1d8d6f52b301188ea9c01f1692a33a848c235984ba725541d297be75a  50-myeos-boost.files
 b5a1b4899dc8746a692a5b776c813c6a5eef9b9aad1bb050eb515fcbb0164f6a3a323df9f6a88dff6ba706091d514284e4b0f66e55f700bf1e74987290aa30b0  50-myeos-boost.modules
 720306833ea8af9473b52e77156e0edbbb239924b4ef55510886d22be4decc6d60712e848030675e634f006c056ec7b7bac8637daab1f2f49d7dded864434a23  98-myeos-partitions.rules
@@ -162,4 +166,5 @@ f5619389af5d64c755e304a5691246ab08b6d4f49bba7da94b10d2ed78dbbab8ad4be10e82f42535
 bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe64348b7ff3ea80450cf1bc91dd4ae74861bfc3212b2ac402f89  myeos-flatpak.conf
 735fc958cd8f6ef65e51351a21a13aceb5854bae225fc817777c9112b72802f865a75518e7da49aca85b036e6bbb9318bddb9c3deb6974fad8f298bdfc861a75  gnome-software-no-fwupd.conf
 78e568eed3f8d28d73d00043cbe4d441d86b60b7047617e33e1db5d8343f39a897cde94058c5243687f6fcb8e3d3f01c15345fb95a7a6a2b50245a7daed7c1ea  initramfs-udev-settle.sh
+7ffc5a5c7bb1a3acdcf04ddf9f7a0b95bb60043ffddb5ee0883968b1bbf8d0bad6121ce44329d37162922d6c9fe239fb4fdc66fbd9c87ca08ebfff11cbaf8a09  myeos-rescue
 "

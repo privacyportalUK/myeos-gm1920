@@ -324,9 +324,12 @@ others compared). The charge hold was tried with a pretend 2 % battery
 (`/etc/myeos/charge-hold.test` in a test image): it held from 1.2 s, showed
 its message after "Loading", and went on after the test's 4 s.
 
-Not tried: the rescue shell with a key really held (the key check now comes
-about 1.3 s after the kernel's start instead of 3 s); and the screen was not
-looked at during these starts.
+The key check for the rescue shell now comes about 1.3 s after the kernel's
+start instead of 3 s, and the owner's Volume Up was missed. The shell now
+opens on a restart in the bootloader's recovery mode (`myeos-rescue` on the
+phone, `tools/slot/rescue.sh enter` from the computer), with `linux` in it to
+go on into MyeOS: `docs/MYEOS-ANDROID.md`, "Getting into the rescue shell".
+The screen was not looked at during these starts.
 
 ## Still open
 

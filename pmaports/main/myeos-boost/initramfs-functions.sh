@@ -1,7 +1,8 @@
 #!/bin/busybox ash
 # shellcheck shell=dash disable=SC1090,SC1091,SC3043
 #
-# MyeOS: its own versions of six steps of postmarketOS's initramfs, for a quicker start. In the initramfs
+# MyeOS: its own versions of six steps of postmarketOS's initramfs, for a quicker start, and the way
+# into the rescue shell (check_keys). In the initramfs
 # this file is /init_functions_2nd.sh, which init_2nd.sh reads after /init_functions.sh; postmarketOS's own
 # /init_functions_2nd.sh is beside it as /init_functions_2nd_pmos.sh and is read first, here. Every other
 # step is postmarketOS's, unchanged. The steps below are copied from postmarketos-initramfs 3.12.7.
@@ -37,9 +38,46 @@ myeos_pmos() {
 	return $rc
 }
 
-# The volume-key check at the start. postmarketOS starts the check beside the boot and then sleeps a whole
-# second before it first looks whether the check has finished, so every start waited 1 s with no key held.
-# The check itself (iskey) takes a few milliseconds. Same steps, looking every 50 ms.
+# The rescue shell, and the way into it. postmarketOS looks at the volume keys once, at this point (and
+# first slept a whole second beside the check, which MyeOS took out on 4 December 2026). Since the
+# initramfs stopped waiting for udev (6 December) this point comes about 1.3 s after the kernel's start
+# instead of 3 s, too soon to hit by hand. So:
+#
+# - A start in the bootloader's recovery mode is a request for the rescue shell. The bootloader then puts
+#   androidboot.mode=recovery on the kernel's command line (and leaves skip_initramfs out); it starts this
+#   same boot image. Reached with `myeos-rescue` on the phone (systemctl reboot
+#   --reboot-argument=recovery), `fastboot reboot recovery`, or "Recovery mode" in the bootloader's own
+#   menu: no key to time.
+# - The volume keys are watched from the moment their event nodes are there (setup_udev below) until this
+#   point, so a key that is down at any time in between counts, not only at this instant.
+# - From the shell, `linux` (postmarketOS's pmos_continue_boot) goes on with the start, after either key
+#   as well: postmarketOS stops for good after Volume Up.
+#
+# The shell is postmarketOS's debug shell: telnet on 172.16.42.1 over USB, and a console with an
+# on-screen keyboard on the phone. It comes before the MyeOS disk is opened, so nothing is mounted.
+myeos_recovery_mode() {
+	# MYEOS_CMDLINE: test-initramfs-functions.sh points it at a file of its own
+	grep -qw 'androidboot.mode=recovery' "${MYEOS_CMDLINE:-/proc/cmdline}" 2> /dev/null
+}
+
+# myeos_rescue_shell BUZZES
+myeos_rescue_shell() {
+	beebzzr -b "$1" -d 250 &
+	echo "myeos: rescue shell" > /dev/kmsg
+	# read by the shells at login, after postmarketOS's /etc/profile
+	cat > "$MYEOS_INITFS"/.profile <<-EOF
+	echo
+	echo "MyeOS rescue shell: nothing is mounted. 'linux' starts MyeOS from here, 'reboot -f' restarts."
+	EOF
+	cat > "$MYEOS_INITFS"/sbin/linux <<-EOF
+	#!/bin/sh
+	exec /sbin/pmos_continue_boot
+	EOF
+	chmod +x "$MYEOS_INITFS"/sbin/linux
+	debug_shell
+	echo "myeos: leaving the rescue shell, starting MyeOS" > /dev/kmsg
+}
+
 check_keys() {
 	local i
 	# The keys are read from their event nodes. setup_udev below no longer waits for udev to finish, so
@@ -50,15 +88,14 @@ check_keys() {
 		i=$((i + 1))
 	done
 	{
-		# If the user is pressing either the left control key or the volume down
-		# key then drop to a debug shell.
-		if iskey KEY_LEFTCTRL KEY_VOLUMEDOWN; then
-			beebzzr -b 2 -d 100 &
-			debug_shell
-		# If instead they're pressing left shift or volume up, then fail boot
-		# and dump logs
-		elif iskey KEY_LEFTSHIFT KEY_VOLUMEUP; then
-			fail_halt_boot
+		if myeos_recovery_mode; then
+			myeos_rescue_shell 3
+		# Volume up (or left shift): three buzzes
+		elif [ -e /tmp/myeos-key-up ] || iskey KEY_LEFTSHIFT KEY_VOLUMEUP; then
+			myeos_rescue_shell 3
+		# Volume down (or left control): two buzzes
+		elif [ -e /tmp/myeos-key-down ] || iskey KEY_LEFTCTRL KEY_VOLUMEDOWN; then
+			myeos_rescue_shell 2
 		fi
 
 		touch /tmp/debug_shell_exited
@@ -177,6 +214,17 @@ setup_udev() {
 		sleep 0.01
 		i=$((i + 1))
 	done
+	# The volume keys, watched from now until check_keys has looked: see there.
+	{
+		while [ ! -e /tmp/debug_shell_exited ] && [ ! -e /tmp/myeos-key-up ] && [ ! -e /tmp/myeos-key-down ]; do
+			if iskey KEY_VOLUMEUP; then
+				: > /tmp/myeos-key-up
+			elif iskey KEY_VOLUMEDOWN; then
+				: > /tmp/myeos-key-down
+			fi
+			sleep 0.05
+		done
+	} > /dev/null 2>&1 &
 	{
 		udevadm trigger --type=devices --action=add --subsystem-match=block
 		udevadm trigger --type=devices --action=add \
