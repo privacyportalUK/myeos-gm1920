@@ -595,8 +595,8 @@ dialog to the other system's lock screen.
 |---|---|---|
 | The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December | about 5.3 s |
 | Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s |
-| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it) | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening |
-| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening |
+| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it); 15.3 s on 7 December, **14.5 s** with the audio fix | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening; about 9 s on 7 December |
+| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s**, then 20.4 to 24.0 s on 7 December |
 
 MyeOS's own start after the changes of 5 December: the login screen's shell
 ready 11.7 s after the kernel's start on a restart, 12.3 s when coming from
@@ -954,6 +954,61 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   5 December Android's kernel also took 1 s longer in the fuel gauge's
   driver (it waited 18 times instead of 2 for the gauge to leave its
   configuration mode), which depends on the battery's state.
+
+### Android's start, 7 December 2026
+
+Timed with `tools/android/switch-time.sh`: one round trip per run, MyeOS to
+Android and back, on the Mac's clock, with Android's start logs saved. It
+streams Android's log from the moment adb answers, because Android's log
+buffers had already lost the early lines by the end of the start, and once
+Android sets its clock, `logcat -v monotonic` times are off by a constant
+(`switch-fixstream.py` takes it out, from the `boot_progress` events, whose
+values are milliseconds since the start).
+
+Four starts before the change, seconds after Android's kernel started:
+init at 2.47; `/data` ready at 4.1; apexd mounting its 45 APEX images to
+about 5.5; aconfigd, the class path and the ART signature check (odsign,
+0.45 s) to 6.5; the network's BPF programs to 7.0; zygote at 7.3 on average
+(6.7 to 7.7), its preload 1.0 s (18,595 classes in 0.75 s); system_server at
+9.4, ready at 13.0; the screen enabled at 13.9; the lock screen at **15.29**
+(14.71 to 15.60).
+
+- **The audio HAL waited 2.5 s for a service it cannot use; fixed.** At
+  every start the HAL looked for the HIDL battery (health 2.0) service five
+  times, half a second apart, and gave up ("no health service found,
+  retries 5"): this build has only the AIDL health service. audioserver
+  waits for the HAL, so it was ready only 4.89 s after it started, and
+  system_server's audio service waited for audioserver for 0.77 s on
+  average (0.12 to 1.08 s) on its main thread. The listener never worked,
+  so it is switched off (`vendor.audio.feature.battery_listener.enable`, a
+  MyeOS patch to `device/oneplus/sm8150-common`, build 20261207). Five
+  starts after it: audioserver ready after 3.24 s, the audio service's
+  wait 0.04 s, system_server from its start to ready in 2.89 s instead of
+  3.59 s, and the lock screen at **14.53 s** (14.21 to 14.77). The first
+  start after the update took longer (15.71 s; the package manager scans
+  everything once after an update).
+- **Android to MyeOS came in at 20.4 to 20.7 s in three of the five round
+  trips** after the update, and at 23.3 to 24.0 s in the other two; before
+  it, all four were 23.2 s. The difference is in Android's stop, which the
+  script does not log; not explained yet.
+- **Not changed, for now:**
+  - Android's kernel takes 2.47 s to start init, against 0.72 s for
+    MyeOS's. About 0.8 s of it is the battery gauge's driver
+    (`oplus_bq27541.c`): it writes its state-of-charge smoothing settings
+    into the gauge while it probes, and waits up to 0.65 s for the gauge to
+    leave its configuration mode. It writes other values at every shutdown
+    (`bq27541_reset`, the driver's shutdown hook), so the write at start is
+    always needed. Moving it out of the probe would leave the charger code
+    reading the gauge while it is being reconfigured.
+  - SystemUI's start takes 0.89 s on its main thread before the lock screen
+    can draw; 0.39 s of it is the accessibility `SystemActions` step.
+  - The animation's fade: 25 frames (about 0.5 s) after the lock screen is
+    drawn.
+  - The audio HAL also waits 1 s when the sound card is not there yet at
+    its first look (it retries once a second); since system_server no
+    longer waits for audioserver, it does not delay the start.
+  - apexd (about 1 s), the ART signature check (0.45 s), zygote's preload
+    (1.0 s) and the package manager (about 1 s) are Android's own.
 
 ## Android's SAR sensor
 
