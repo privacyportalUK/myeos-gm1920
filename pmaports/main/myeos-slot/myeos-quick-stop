@@ -17,7 +17,18 @@
 # SIGKILL for wpa_supplicant does not help: the kernel then removes the keys itself and waits the same 3 s
 # (tried on 4 December 2026). Only a change in the Wi-Fi driver would take it away.
 #
+# The file indexer (LocalSearch, localsearch-3) then gets SIGKILL. On this SIGTERM it took 0.8 to 4 s to quit
+# (at any other time 0.04 to 0.24 s), and the user's service manager, so the rest of the stop, waited for it: in
+# 18 of 20 stops on 7 December 2026 it was the last of the session to go. Its index is a cache, in a SQLite
+# database that survives a kill, and a killed indexer does no more at its next start than a cleanly stopped one
+# (17.8 s of CPU in its first 30 s either way: it rechecks its files at every start). It is killed only after the
+# SIGTERM has put the user's service manager into its own shutdown: its unit restarts it when it dies, and when
+# it was killed first, the service manager did so. If the service manager stops it itself, that stop is a
+# SIGKILL too (localsearch-stop.conf in this package).
+#
 # systemctl reaches systemd over its private socket, so this does not depend on D-Bus still being there.
 systemctl kill --signal=SIGTERM 'session-*.scope' 'user@*.service' \
 	wpa_supplicant.service NetworkManager.service 2>/dev/null
+sleep 0.1
+pkill -KILL -x localsearch-3 2>/dev/null
 exit 0

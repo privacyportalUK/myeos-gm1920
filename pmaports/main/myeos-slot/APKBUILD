@@ -8,7 +8,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-slot
 pkgver=1.3.1
-pkgrel=1
+pkgrel=2
 pkgdesc="MyeOS: A/B slot control and the MyeOS Android switch tile for the OnePlus 7 Pro 5G"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -24,6 +24,8 @@ source="
 	myeos-switch-slot@.service
 	myeos-quick-stop
 	myeos-quick-stop.service
+	modemmanager-stop.conf
+	localsearch-stop.conf
 	50-myeos-slot.rules
 	slot-switch-extension.js
 	slot-switch-metadata.json
@@ -43,6 +45,10 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/myeos-slot-boot.service
 	install -Dm755 "$srcdir"/myeos-quick-stop -t "$pkgdir"/usr/libexec/myeos
 	install -Dm644 "$srcdir"/myeos-quick-stop.service -t "$pkgdir"/usr/lib/systemd/system
+	install -Dm644 "$srcdir"/modemmanager-stop.conf \
+		"$pkgdir"/usr/lib/systemd/system/ModemManager.service.d/60-myeos-quick-stop.conf
+	install -Dm644 "$srcdir"/localsearch-stop.conf \
+		"$pkgdir"/usr/lib/systemd/user/localsearch-3.service.d/60-myeos-quick-stop.conf
 	local t
 	for t in reboot poweroff halt; do
 		mkdir -p "$pkgdir"/usr/lib/systemd/system/$t.target.wants
@@ -61,8 +67,10 @@ ce176d6d6a3ddbb1e57107c7105082bd90ba3b5633347a22a96f5bec91a7a1d6f07cc3551c6e4adb
 d9f9fcbae524bea4cfbbe40ae94ecb1bab3e49fe5b4a45033f297b7f247d98392eb9b5fa71fbcca56d4acfdcfe55adc0c659f6dbe3ae674e55d7b619a3575644  slot.conf
 a165f89db81e73498381d9eaef39abb23da26b2be04abfe5daea1bd2ae72e7682dbe583d349a630a30934a8b03c87b1cf3b06ad3ef64ed4dd60a30cbc800cb76  myeos-slot-boot.service
 031cfa0bad44840d6d48ca2d2f1ec35e92d1032d9fb0b7526dc61ab6454b3bad34e8a89e4375a6e61bbcb6885c7ddf95e7d62c0d17e3012da7fc00b002bfcdbd  myeos-switch-slot@.service
-9dda601746bd51ef50ec2bc4d6a98d17790e4155a642e61f790fd72ffdc9f13e18413b9da0bc928cb0988741182b3013634af5482eb8dfb189f5b8e45e738a09  myeos-quick-stop
+99b59502b47bdf31ba58c173945d6181ada2b73ef9bea18517cd67a324c6ba3a823929281fa75b8c68d5dfb2951fdd6963b3e9d6e6d8eefce654eb6fb7ae9d62  myeos-quick-stop
 f5c2d4254110437d392843cb3a0c0a41c5c5ae14bd67c6ab62b0f7fe427f57e440d9283be1f54d77229fa54c570fcc109de0c7f4e731fb65e33f8c8e2f004cbd  myeos-quick-stop.service
+00b80842baa0700aeeb05317b50047d8d6cf54203b27e016eee4dbade2b5a41831b3a79f20231bf0b0673b035c516962261ff830ebbbe609b3dc6fded5660b93  modemmanager-stop.conf
+6300532287416bb0cbf940964b488f9a5021ecafa953a34f9eb482b364cf12a73285d0f8e641903fa8b573013698315b93e5c1b5d13863840459d6cb6edf427c  localsearch-stop.conf
 eb9ec36683fa33905aa67760e7ca7df38955730a26b2ded132e047b5c68f2943e84436f37b518ec45a4537247fed678712aadec973d73c5438796de454acbdd9  50-myeos-slot.rules
 800234baf303c464502fe2d510558986179668d8192acf835ff31fe0f612665174b631b8549719bdd50880220fe4988fd0dc518bcc216c4198193f0481af7740  slot-switch-extension.js
 a3298c7570e89a6c21bd691245c2063fa270a54dbd9f2c79c8a2410a950545c5fed1a7c3972f809a1bdd6001419611dd33cd3c26f124782b0e7abfc61a2c5693  slot-switch-metadata.json

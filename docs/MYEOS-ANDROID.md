@@ -593,10 +593,10 @@ dialog to the other system's lock screen.
 
 | | MyeOS → Android | Android → MyeOS |
 |---|---|---|
-| The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December | about 5.3 s; 5.1 s on 7 December (the tile's way), **3.3 s** with the Bluetooth fix |
+| The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December; 1.9 to 6.9 s of journal on 7 December, **1.9 to 2.4 s** after the stop fixes | about 5.3 s; 5.1 s on 7 December (the tile's way), **3.3 s** with the Bluetooth fix |
 | Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s; 6.9 to 7.9 s on 7 December |
 | The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it); 15.3 s on 7 December, **14.5 s** with the audio fix | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening; about 9 s on 7 December |
-| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s** on 7 December with `adb reboot`, 21.9 s the tile's way, **20.2 s** with the Bluetooth fix |
+| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December, **23.5 s** after MyeOS's stop fixes | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s** on 7 December with `adb reboot`, 21.9 s the tile's way, **20.2 s** with the Bluetooth fix |
 
 MyeOS's own start after the changes of 5 December: the login screen's shell
 ready 11.7 s after the kernel's start on a restart, 12.3 s when coming from
@@ -1011,6 +1011,49 @@ about 5.5; aconfigd, the class path and the ART signature check (odsign,
     longer waits for audioserver, it does not delay the start.
   - apexd (about 1 s), the ART signature check (0.45 s), zygote's preload
     (1.0 s) and the package manager (about 1 s) are Android's own.
+
+### MyeOS's stop, 7 December 2026
+
+MyeOS's journal keeps each start's stop up to the moment journald itself
+stops, and from there to Android's kernel `switch-time.sh` found a steady
+6.7 s (6.65 to 6.74: the last of the stop and the bootloader), so the
+journal shows all of the stop that varies. `switch-myeos-stop.py` reads it
+(the timing script runs it when MyeOS is back; `SETTLE=N` waits until MyeOS
+has been up N s before switching, since a switch just after a start meets
+start-up work still going on). Of twenty switches that day, the journal
+covered 1.9 to 6.9 s of the stop: 2.5 to 3 s for most switches made a minute
+or more after a start, up to 6.9 s for those made within 20 s of one.
+
+- **The file indexer held up the session; fixed.** The user's service
+  manager, and everything after it, waited for LocalSearch (`localsearch-3`),
+  which took 0.8 to 4 s to quit on quick-stop's SIGTERM (stopped by hand at
+  any other time, 0.04 to 0.24 s): it was the last of the session to go in
+  18 of 20 stops. Its index is a cache in a SQLite database that survives a
+  kill, and a killed indexer does no more at its next start than a cleanly
+  stopped one (17.8 s of CPU in its first 30 s either way; it rechecks its
+  files at every start). `myeos-quick-stop` (myeos-slot 1.3.1, pkgrel 2, not built; installed by hand) now
+  kills it 0.1 s after its SIGTERMs: killed first, its unit's
+  `Restart=on-failure` had the service manager start it again, and the new
+  one took as long. A drop-in makes the service manager's own stop of it a
+  SIGKILL too (`localsearch-stop.conf`). The session is now gone 0.9 to
+  1.0 s after the switch.
+- **ModemManager's stop is capped at 3 s** (`modemmanager-stop.conf`; the
+  default is 90 s). A stop takes it under 0.1 s, except while it is still
+  setting the modem up, in the first 20 s or so after a start: it then
+  waited about 5 s for that to give up and only then quit (two switches).
+- **Left as it is: the modem's own stop.** `rmtfs -P` stops the modem when
+  it stops, after NetworkManager; the kernel asks the modem to shut down and
+  waits up to 5 s (fixed in the driver) for its answer. That takes 0.4 to
+  0.7 s, except in a switch made while the modem is still starting, where it
+  ran out the 5 s (three of some thirty stops, all within 20 s of a start).
+  It is the modem saving its state, so it stays.
+
+Five switches after the changes (three after 90 s, two just after a start)
+against twelve before: from the switch to Android's kernel 8.93 s on
+average instead of 10.94 s (8.55 to 9.11, against 9.35 to 13.63), the
+journal ending 1.9 to 2.4 s after the switch. The modem's 5 s case did not
+come up in them. No unit failed, and the indexer was killed once each time
+and not started again.
 
 ### Android's stop, 7 December 2026
 

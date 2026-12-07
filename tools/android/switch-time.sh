@@ -26,6 +26,13 @@ sub() { python3 -c "print(f'{$1 - $2:.2f}')"; }
 
 # FROM=android: Android is already running (adb root done); only the way back is timed
 if [ "${FROM:-myeos}" != android ]; then
+# SETTLE=N: wait until MyeOS has been up N s before switching (a switch made just after a start meets
+# start-up work still going on)
+if [ -n "${SETTLE:-}" ]; then
+	up0=$(ssh -o ConnectTimeout=5 myeos 'cut -d. -f1 /proc/uptime')
+	[ "$up0" -lt "$SETTLE" ] && sleep $((SETTLE - up0))
+	log "switching with MyeOS up $(ssh -o ConnectTimeout=5 myeos 'cut -d. -f1 /proc/uptime') s"
+fi
 lk=$(ssh -o ConnectTimeout=5 myeos 'loginctl show-session c1 -p LockedHint --value' 2>/dev/null)
 [ "$lk" = yes ] || { echo "MyeOS session not locked ($lk): not switching"; exit 1; }
 
@@ -149,3 +156,6 @@ for i in $(seq 1 100); do
 done
 log "myeos lock screen: $r s after its kernel; whole switch $(sub "$km + $r" "$t1") s"
 ssh myeos 'python3 /home/user/marks.py 0 | tail -2; journalctl -b -1 -q -o short-monotonic --no-pager | tail -1 | cut -c1-14' >> "$OUT/times.txt"
+# MyeOS's stop at the start of this round trip, from that start's journal (it ends when journald stops)
+[ "${FROM:-myeos}" != android ] && ssh myeos 'journalctl -b -1 -q -o json --no-pager --output-fields=MESSAGE' 2>/dev/null |
+	python3 "$(dirname "$0")/switch-myeos-stop.py" | tee -a "$OUT/times.txt"
