@@ -44,23 +44,26 @@ Nura's existing `oneplus-guacamole` package targets the 4G OnePlus 7 Pro
 
 ## Feature status
 
-The summary (works, does not work, not tested yet) is in [STATUS.md](STATUS.md).
+Where things stand today (works, works in part, does not work, not tested
+yet) is in [STATUS.md](STATUS.md); what changed and when is in
+[CHANGELOG.md](CHANGELOG.md).
 
 The phone also runs kernel patches 0042 to 0051 (earpiece and second
 microphone, the two back cameras, the focus motor), which have not been pushed
-from the build machine yet; `kernel/patches` here ends at 0041.
+from the build machine yet; `kernel/patches` here has 0001 to 0041 and 0052.
 
 
-The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated as work lands.
+The table compares this port with what the wiki lists for the 4G 7 Pro. STATUS.md has the detail and how each
+row was checked.
 
 | Feature | Wiki (7 Pro) | 7 Pro 5G (this port) |
 |---|---|---|
-| Flashing | Y | Y (root filesystem image on `userdata`, kernel in `boot_a`; needs an empty DTBO) |
-| USB networking | Y | Y (NCM, SSH on 172.16.42.1; USB ID changed so Windows does not bind its ADB driver) |
+| Flashing | Y | Y (root filesystem image on `myeos`, the first half of what was `userdata`; kernel in `boot_a`; needs an empty DTBO) |
+| USB networking | Y | Y (NCM, SSH on 172.16.42.1 by key only; USB ID changed so Windows does not bind its ADB driver) |
 | Touch | Y | Y |
 | Screen | P (simplefb only) | Y (DSI panel driver with DSC, backlight) |
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
-| Mobile data | N | Y (LTE; ping, DNS and HTTPS over `qmapmux0.0` with Wi-Fi off on 26 November; see "Modem" below for what it needs. On 29 November, roaming, and since 2 December on the Tesco Mobile test SIM, whose data ran out, the network kept the SIM off the internet: `docs/5G.md`, stage 5, second and thirteenth steps, and "Mobile data and 5G on both systems, checked again") |
+| Mobile data | N | Y (LTE; see "Modem" below for what it needs. The present test SIM is kept off the internet by its operator: see STATUS.md) |
 | SMS | N | Y (confirmed by the owner) |
 | Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
@@ -77,12 +80,15 @@ The baseline is what the wiki lists for the 4G 7 Pro. The 5G column is updated a
 | Auto-rotation | - | Y (accelerometer axes corrected with a mount matrix; both landscape sides, never upside down; Auto Rotate toggle in quick settings) |
 | Boot screen | - | P (no kernel log; bootloader logo, then the MyeOS animation; not yet confirmed by eye) |
 | Display refresh | - | 90 Hz (89.8 frames/s measured; `panel_oneplus_guacamole.refresh=60` selects 60 Hz) |
-| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; each name is a full-width row, hold one to pin or unpin (`app-launcher-style`). Redesigned on 29 November, checked off-screen and running on the phone as a trial, not yet confirmed by the owner: see `docs/LAUNCHER.md` |
+| Launcher | - | Text launcher: pinned apps, then all apps by name, no icons; each name is a full-width row, hold one to pin or unpin. Seen by the owner; it runs as a trial copy until the shell package is rebuilt: see `docs/LAUNCHER.md` |
 | GPU stability | - | Y (kernel patch 0039: the Adreno 640 reads colour buffers in 64K blocks, so GPU addresses are now 64K-aligned; before it, translation faults and GPU resets lost textures) |
 | Low Power Mode | - | Y (the Power Saver switch slows the big cores and the GPU, dims the screen and locks after 30 s; on by itself at 20 % battery and off at 80 %; see `docs/POWER.md`. Switching by itself has not been seen on a real discharge yet) |
 | Warp charging | - | P (works with a Warp adapter: about 2.7 A into the battery against 1.95 A without, a kernel module in `tools/warp/` loaded at start-up; the lock screen shows the level to 0.1 % and "Warp charging"; see `docs/WARP.md`) |
 | Auto-lock | - | Y (quick settings tile: screen off and locked after 30 s to 30 min, or never; Low Power Mode keeps a time you chose; see `docs/POWER.md`. Not yet used by the owner) |
-| Mobile signal in the top bar | - | P (5G, 4G, 3G or 2G with up to five bars, live, or No signal, No SIM, SIM locked, SOS, Off; 5G only while really on 5G; replaces GNOME's cellular icon; modes kept at 2G-5G, 4G preferred, which is 5G first on this phone; see `docs/CELLULAR.md`. Checked on an off-screen shell against the live modem; shows in the real top bar from the next login) |
+| Mobile signal in the top bar | - | Y (5G, 4G, 3G or 2G with up to five bars, live, or No signal, No SIM, SIM locked, SOS, Off; 5G only while really on 5G; replaces GNOME's cellular icon; see `docs/CELLULAR.md`) |
+| 5G | - | N (never connected. The phone's side is in place: the SDX50M is brought up and linked to the main modem at every start; indoors the 5G signal is below what the network asks for. See `docs/5G.md`) |
+| Second system | - | Y (MyeOS Android, LineageOS 24, on slot B; a tile on each side restarts into the other in about 20 s. See `docs/MYEOS-ANDROID.md`) |
+| Suspend | - | N (switched off; see STATUS.md) |
 
 ### Modem
 
@@ -91,7 +97,7 @@ The internal modem (MPSS.HE, "GENFUSION" build) reads the SIM, registers on LTE 
 - **SIM tray.** The modem has one physical slot, on the UIM1 pins (GPIO 109-112, `vreg_l4c`). The tray carries a card on each face and only one face reaches UIM1; a card on the other face sits on UIM2 (GPIO 105-107, `vreg_l5c`), which this firmware never probes and refuses to switch to. The symptom is `no-atr-received`. The tray-detect switch is wired to both GPIO 108 and 112 and follows the tray, not the card.
 - **`fw_devlink.sync_state=timeout` on the kernel command line.** The camera clock controller has no driver, so `sync_state()` never ran for `rpmhpd`, and until it runs `rpmhpd` votes the highest corner for every power domain in both the active and sleep sets, MSS included. The modem then sleeps without its rail collapsing, and asserts on wake-up in `qsf_hl_seq.c` (`rflm_qlnk_ls_retry_cnt < 2`) a few seconds after going online. The device package installs the option in `/usr/lib/kernel-cmdline.d/`.
 - **The IPA v4.1 endpoint fix** in `kernel/patches`: the AP modem TX channel and endpoint IDs were swapped, which oopsed with the RTNL held as soon as `rmnet_ipa0` was opened.
-- **An APN.** The network attaches with `wap.vodafone.co.uk` on the test SIM; NetworkManager needs a `gsm` connection with the right APN for the operator.
+- **An APN.** NetworkManager needs a `gsm` connection with the operator's APN: `wap.vodafone.co.uk` on the first test SIM; for Tesco Mobile, whose SIMs the provider list does not tell from O2's, `myeos-modem` adds a profile (`prepay.tesco-mobile.com`).
 
 Notes for debugging:
 
@@ -100,7 +106,7 @@ Notes for debugging:
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 - While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (from a test image the SDX50M can be powered, seen on PCIe, loaded with all of its firmware, kept running and reached over QRTR, but the proxy that joins it to the main modem and carries the data is not written, except as a first version in `tools/5g` that brings the link between the two modems up on a test boot; nothing has been sent over it yet, see `docs/5G.md`).
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and 5G (the SDX50M is powered, loaded with its firmware and linked to the main modem at every start by `myeos-5g`, with a bridge in QRTR so that the two modems hear of each other; the network sets up 5G measurements and the signal indoors is too weak for it to add 5G, so no 5G connection has been made yet: see `docs/5G.md`).
 
 ### Charging
 
@@ -123,7 +129,8 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length), `0010` (haptic feedback for the keyboard and PIN pad with a quick settings toggle) and `0011` (keyboard instead of the pad in landscape).
 - `pmaports/main/myeos-branding/`: the MyeOS name (`os-release`), boot animation, wallpaper, icon and default look.
 - `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.
-- `pmaports/main/myeos-security/`: auto-reboot and the duress credential; design and limits in `docs/SECURITY.md`.
+- `pmaports/main/myeos-security/`: auto-reboot, the duress credential, starting locked, and SSH by key and over USB only; design and limits in `docs/SECURITY.md`.
+- `pmaports/main/myeos-boost/`: the touch boost and everything done for a quicker start (read-ahead, the initramfs steps, udev's replay, unit ordering); the measurements are in `docs/PERFORMANCE.md` and `tools/boot/README.md`.
 - `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
 - `pmaports/main/myeos-5g/`: brings the 5G modem up at every start and links it to the main modem (`docs/5G.md`, twelfth step).
 - `pmaports/main/myeos-modem/`: runs the main modem on a carrier file that allows 5G (`docs/5G.md`).
@@ -135,6 +142,9 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `docs/LAUNCHER.md`: the text launcher's design, the rules it follows, and how to capture it off-screen; `tools/launcher/` is the capture tool.
 - `docs/5G.md`: how the 5G modem is wired, what mainline lacks for it, and the order of work.
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite, and the second look of 2 December (touch boost `myeos-boost`, the lost CPU floor, package work at idle priority).
+- `tools/boot/` and `tools/shell/`: how a start is traced and profiled, before the session and inside GNOME Shell, with what each found (their README files); `tools/shell/fixes.sh` also loads the shell patches that wait for a package build.
+- `tools/wifi/`, `tools/warp/`: the Wi-Fi and Warp charging modules as built on the phone.
+- `tools/sensors/`, `tools/logo/`: a lister for the sensor DSP's sensors; a reader and writer for the bootloader's pictures.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `tools/5g/`: what the stages of `docs/5G.md` were done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, a patch that gives the MHI PCI driver an entry for it, a module that hands an MHI channel to a script, the Sahara server that sends the modem its firmware, answers its storage sync and collects its crash dump (with a self-test), a QRTR service lister and packet tracers (live, and from the first moment of a boot), a helper that asks the main modem what it wants for the link to the 5G modem, a way to run a rebuilt IPA driver for one boot, a way to have the 5G modem read memory the phone's processor may not (`x50-peek.py`), a way to tell a modem that another processor has started (`ssctl-event.py`), the patches to that driver for the 5G modem's link (`ipa-imp`: the microcontroller's commands and a first proxy) and scripts that try them, a mobile data test that compares the modem's counters with the phone's, a viewer for the raw frames on the modem data link, a script that starts a test image and gets back from it, a guard that brings an unreachable test boot back, a check for modules built on the phone, and readers for its pins and boot registers.
