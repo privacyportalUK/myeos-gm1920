@@ -30,16 +30,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-// Output must never end the program. std's println! and eprintln! panic when the write fails, which it
-// does when stdout is a pipe whose reader has gone (`| head`, an SSH connection that dropped) or the
-// journal's end of it has closed, and the boost would stop with it.
-// These two take their place for the whole file: they write and ignore the result.
-macro_rules! println {
-    ($($arg:tt)*) => {{
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stdout(), $($arg)*);
-    }};
-}
+// Output must never end the program. std's eprintln! panics when the write fails, which it does when
+// stderr is a pipe whose reader has gone or the journal's end of it has closed, and the boost would stop
+// with it. This takes its place for the whole file: it writes and ignores the result. (Nothing here
+// prints to stdout.)
 macro_rules! eprintln {
     ($($arg:tt)*) => {{
         use std::io::Write as _;

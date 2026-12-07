@@ -8,6 +8,15 @@ where things stand now.
 
 ## 7 December 2026
 
+- One command for every check (7 December): `tools/check.py` checks the syntax of every script, each
+  package's checksums (present, right, in the order of the sources), that nothing identifying a phone
+  or a person is in the files (patterns, and word for word against a private list read from the phone,
+  kept on the computer), and runs the scripted tests; `--phone` adds what needs the phone, the Rust
+  programs built without a warning among it. `tools/hooks/pre-push` runs the quick checks before a
+  push and looks at the commits going out: what they add, their messages, the author's address. Each
+  check was shown to catch a planted fault (16 in the files, 4 in commits). Every commit so far
+  passes. Found on the way: one more placeholder checksum, and a compiler warning from the same day's
+  fix (`myeos-boost` 1.0.0-r11).
 - The faults in the logs looked into (7 December): all 57 crash dumps and the journal of 416 starts.
   One was ours and could do harm: `myeos-slot` aborted when nobody read its output, which in a
   `switch` cut off at the wrong moment would leave slot B's tables with slot A's boot LUN. Fixed

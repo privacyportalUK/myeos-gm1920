@@ -46,7 +46,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
-pkgrel=10
+pkgrel=11
 pkgdesc="MyeOS: CPU and GPU clocks up while the screen is touched; a quicker start"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -165,7 +165,7 @@ package() {
 sha512sums="
 741d299aa7bbb0f9f468ae8b9d2bb1b3eda8ced6eba943100773bc00e70f603a0d4dcd3b6b77d5d0783bdbe2e33c16e2c75b5b1ed19b190514ea3e0b6c337815  Cargo.toml
 4aa23faa6c8dd6af6d162d254cd724b0f416f0cdd50905a99af6d175a6bc402f69649bc6bb0dfd1c53f137d5b632cffafdf1a16b3aac2cd21bf6328a6dfb4033  Cargo.lock
-184daae0a0faea519a363a58256666a493f92813775fada888612f2d784bd1252eadd35734a3b4b64cd46fbe8db6c7e4e517bf91651203b3d31a2ed6cc9134b5  main.rs
+058f666816d3a23ef3322a1f85996bee529838a81cd8ef3142b9b938b8867b62e33e8217a98d9982633eea04a2c04c8f747efb73154ab4374b8f2dceee626e95  main.rs
 620942b89457891a6af6806591ddd949805fa2dc98d994f5b1229201150b26ca5fa467dc8c10609756e8ae493af66a4059cc5bb1d0c834a8e50f2bfc0d37bebe  boost.conf
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service

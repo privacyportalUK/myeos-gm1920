@@ -146,6 +146,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `tools/boot/` and `tools/shell/`: how a start is traced and profiled, before the session and inside GNOME Shell, with what each found (their README files); `tools/shell/fixes.sh` also loads the shell patches that wait for a package build.
 - `tools/wifi/`, `tools/warp/`: the Wi-Fi and Warp charging modules as built on the phone.
 - `tools/sensors/`, `tools/logo/`: a lister for the sensor DSP's sensors; a reader and writer for the bootloader's pictures.
+- `tools/check.py`: every check the repository has, in one command (syntax, package checksums, nothing that identifies a phone or a person, the tests); `tools/hooks/pre-push` runs the quick ones before anything is pushed. See "Before pushing" below.
 - `tools/packages/`: builds MyeOS's packages on a build server and compares them with the phone before they are installed.
 - `tools/logs/` and `docs/FAULTS.md`: readers for the journal's crash records and IOMMU faults, and what each fault in the logs is.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
@@ -155,6 +156,20 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `tools/screen/`: a picture of the phone's screen as it is, through GNOME's own screenshot shortcut (`look.sh`, run on the Mac).
 - `tools/camera/`: camera checks that run on the phone (what each camera offers, frame rates, a frame grab) and a touch simulator for testing apps without a finger.
 - `reference/upstream-dts/`: the SM8150 device trees from the Nura kernel fork, used for comparison.
+
+## Before pushing
+
+```sh
+tools/check.py                  # about ten seconds: syntax, packages, identifiers, the tests that run anywhere
+tools/check.py --phone          # under a minute more: what needs the phone (its shell, root, the Rust build)
+tools/check.py --install-hook   # once: the quick checks then run before every push
+```
+
+The hook also looks at the commits themselves: at every line they add, so that something put in and
+taken out again does not go out in the history, at their messages (no AI attribution lines) and at the
+author's address. `tools/check.py --help` says what each check is, and how the private list of this
+phone's own identifiers is made (`--collect`): the checks then look for those word for word. That list
+stays on the computer.
 
 ## Not in this repository
 

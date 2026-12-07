@@ -161,4 +161,5 @@ Each is described in `docs/FAULTS.md`.
 | `docs/SECURITY.md` | Auto-reboot, duress credential, starting locked, SSH |
 | `docs/CAMERA-APP.md`, `docs/LAUNCHER.md`, `docs/ANDROID.md` | The camera app, the launcher, Android apps in a container |
 | `tools/packages/README.md` | Building the packages and installing them |
+| `README.md`, "Before pushing" | `tools/check.py`: the checks, and the hook that runs them before a push |
 | `docs/FAULTS.md` | The faults found in the logs: cause and state of each |

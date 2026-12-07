@@ -23,5 +23,5 @@ package() {
 
 sha512sums="
 SKIP  firmware-oneplus-guacamoleg-1.tar.gz
-SKIP  initramfs.files
+b2a6b17f1f88125b28d0b7d59af0b0422688dbf72e018773dd95f942f828819c83032897383b97211bba7ad53fd8f868c4c204746a475a90d0f273398e2754b5  initramfs.files
 "

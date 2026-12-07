@@ -55,7 +55,9 @@ Four of the eight failed at first, on things only a build could show:
   package had `SKIP` in place of checksums.
 - abuild 3.18 pairs each checksum with a source file by position, so the
   lists must be in the same order; a checksum added at the end of
-  `myeos-boost`'s failed. `pmbootstrap checksum PACKAGE` writes them in order.
+  `myeos-boost`'s failed. `pmbootstrap checksum PACKAGE` writes them in order,
+  and `tools/check.py` now refuses a list that is out of order, stale or
+  incomplete before anything is built.
 - pmbootstrap cross-compiles on a server that is not aarch64, and cargo then
   puts the programs in `target/<triple>/release`; the two Rust packages
   looked only in `target/release`.

@@ -1,0 +1,9 @@
+#!/bin/sh
+# git's pre-push hook for this repository: nothing goes out that tools/check.py would stop.
+#
+# Checks the commits about to be pushed (identifiers in what they add, AI attribution lines in their
+# messages, the author's address) and then the files as they are (syntax, package checksums, identifiers).
+# About two seconds. Linked into .git/hooks by: tools/check.py --install-hook
+# To push in spite of it (say why in the commit): git push --no-verify
+top=$(git rev-parse --show-toplevel) || exit 1
+exec python3 "$top/tools/check.py" --push

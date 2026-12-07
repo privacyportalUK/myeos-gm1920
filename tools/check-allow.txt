@@ -1,0 +1,13 @@
+# What tools/check.py's identifier patterns may find in this repository: "kind: regular expression", one a
+# line, matched against the whole value without regard to case. Only public constants belong here; anything
+# that names one phone, one line or one person does not, whatever the reason.
+
+# Cloudflare's public resolver, the internet address the mobile data tests try to reach
+ipv4: 1\.1\.1\.1
+
+# A section number of 3GPP TS 24.301 (9.9.3.12A), not an address
+ipv4: 9\.9\.3\.12
+
+# GPT partition type GUIDs, the same on every device: Qualcomm's "inactive slot" type and Linux filesystem data
+uuid: 77036cd4-03d5-42bb-8ed1-37e5a88baa34
+uuid: 0fc63daf-8483-4772-8e79-3d69d8477de4
