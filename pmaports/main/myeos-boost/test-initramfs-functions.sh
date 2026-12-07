@@ -17,7 +17,7 @@ fails=0
 t=$(mktemp -d)
 made_flag=
 [ -e /tmp/debug_shell_exited ] || made_flag=y
-trap 'rm -rf "$t"; [ -n "$made_flag" ] && rm -f /tmp/debug_shell_exited' EXIT
+trap 'rm -rf "$t" /tmp/myeos-rescue-left; [ -n "$made_flag" ] && rm -f /tmp/debug_shell_exited' EXIT
 
 cp "$pmos"/init_functions.sh "$t"/init_functions.sh
 cp "$pmos"/init_functions_2nd.sh "$t"/init_functions_2nd_pmos.sh
@@ -83,6 +83,28 @@ MYEOS_CMDLINE=$t/cmdline-recovery check_keys
 case "$(shell_calls)" in *shell*) ok "recovery mode opens the rescue shell" ;; *) bad "recovery mode did not open the rescue shell" ;; esac
 [ -e /tmp/debug_shell_exited ] && ok "and the start goes on when the shell is left" || bad "the start does not go on after the shell"
 [ -x "$t"/sbin/linux ] && grep -q pmos_continue_boot "$t"/sbin/linux && ok "'linux' is there and continues the start" || bad "no 'linux' command"
+busybox ash -n "$t"/sbin/linux && ok "'linux' is a valid script" || bad "'linux' does not parse"
+[ -e /tmp/myeos-rescue-left ] && ok "the shell's end is marked for 'linux'" || bad "no /tmp/myeos-rescue-left after the shell"
+rm -f /tmp/myeos-rescue-left
+# 'linux' stops whatever has the shell's serial port open (a stand-in file here), including a holder that
+# is started again, as postmarketOS's login prompt is
+: > "$t"/port
+sleep 30 < "$t"/port &
+h1=$!
+( i=0; while [ $i -lt 3 ]; do sleep 30 < "$t"/port; sleep 0.2; i=$((i + 1)); done ) &
+h2=$!
+sleep 0.2
+a=$(now)
+n=$(MYEOS_RESCUE_PORT=$t/port "$t"/sbin/linux --release)
+b=$(now)
+sleep 0.3
+left=0
+for f in /proc/[0-9]*/fd/*; do [ "$(readlink "$f" 2> /dev/null)" = "$t/port" ] && left=$((left + 1)); done
+kill -0 "$h1" 2> /dev/null && bad "the holder of the port is still running"
+[ "$left" = 0 ] && [ "${n:-0}" -ge 2 ] && ok "'linux' stopped $n holders of the serial port, one of them started again, in $(took "$a" "$b") s" \
+	|| bad "'linux' left $left holders of the serial port (stopped ${n:-none})"
+kill "$h2" 2> /dev/null
+wait 2> /dev/null
 grep -q "linux" "$t"/.profile 2>/dev/null && ok "the shell's greeting names it" || bad "no greeting"
 for k in up down; do
 	rm -f /tmp/debug_shell_exited "$t"/shell-calls

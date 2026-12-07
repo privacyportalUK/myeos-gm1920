@@ -35,7 +35,8 @@
 # services and the session open on the way to the shell read into memory by the same reader, straight
 # after systemd's files (`myeos-warm early`, from a second recorded list), the journal's move of the early
 # log to /var no longer holding up sysinit.target (myeos-unit-order), and the USB network still set up by
-# the initramfs when the kernel registers the USB controller a moment late (initramfs-functions.sh). See
+# the initramfs when the kernel registers the USB controller a moment late, and `linux` in the rescue
+# shell no longer able to hang on the shell's USB serial port (initramfs-functions.sh). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
@@ -159,7 +160,7 @@ b0339c36b12a0b354d5d62bd9602acd2dc0e23d77c3cbb60b3f1497e35defd3fb1c3ad3d860a7e74
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
 d773abba5fbfa5dc4bc7f890a3249a5e0a977c061ed2713d248a1a47455480841123b9d7f48b18865d8a1f9f65e749245a063f68dc933ac87e06520a2ab980d6  99-zz-myeos-partitions.rules
-ada718dedc223c19910e989c74c625f5acb07975147953c4f47f596bc62f20ea9c532c3c2aa563eadbe7cff9e981b07f78633034126032f650117e5842f7b4b5  initramfs-functions.sh
+fd234b3d61a9cd3459caf0430f2070e7e2fc360ed29d9b396ef0b7d69784c1496a20cf0fd5f3bfecb92c1ec57edbbbf79324e8005072d23045529994431f93a6  initramfs-functions.sh
 b5a03e5a44a500cf875b388435fdb692b1619102416e417aef66794ee893320968b23eb1d8d6f52b301188ea9c01f1692a33a848c235984ba725541d297be75a  50-myeos-boost.files
 b5a1b4899dc8746a692a5b776c813c6a5eef9b9aad1bb050eb515fcbb0164f6a3a323df9f6a88dff6ba706091d514284e4b0f66e55f700bf1e74987290aa30b0  50-myeos-boost.modules
 720306833ea8af9473b52e77156e0edbbb239924b4ef55510886d22be4decc6d60712e848030675e634f006c056ec7b7bac8637daab1f2f49d7dded864434a23  98-myeos-partitions.rules

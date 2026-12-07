@@ -51,8 +51,13 @@ myeos_pmos() {
 #   menu: no key to time.
 # - The volume keys are watched from the moment their event nodes are there (setup_udev below) until this
 #   point, so a key that is down at any time in between counts, not only at this instant.
-# - From the shell, `linux` (postmarketOS's pmos_continue_boot) goes on with the start, after either key
-#   as well: postmarketOS stops for good after Volume Up.
+# - From the shell, `linux` goes on with the start, after either key as well: postmarketOS stops for good
+#   after Volume Up. It is postmarketOS's pmos_continue_boot with two things before it (see the script
+#   below): whatever has the shell's USB serial port open is stopped first, since postmarketOS then takes
+#   the port out and the kernel waits until nothing has it open, while postmarketOS's login prompt on it
+#   is started again the moment it ends (on 7 December 2026 the start waited there for ever, off USB,
+#   with the shell on the screen); and should the start still be in the shell's clean-up 30 s later,
+#   the phone restarts as usual, which also ends in MyeOS.
 #
 # The shell is postmarketOS's debug shell: telnet on 172.16.42.1 over USB, and a console with an
 # on-screen keyboard on the phone. It comes before the MyeOS disk is opened, so nothing is mounted.
@@ -78,12 +83,75 @@ myeos_rescue_shell() {
 	echo
 	echo "MyeOS rescue shell: nothing is mounted. 'linux' starts MyeOS from here, 'reboot -f' restarts."
 	EOF
-	cat > "$MYEOS_INITFS"/sbin/linux <<-EOF
+	# Tabs are taken out by <<-, and nothing in it is expanded now: it is run as written.
+	cat > "$MYEOS_INITFS"/sbin/linux <<-'EOF'
 	#!/bin/sh
-	exec /sbin/pmos_continue_boot
+	# linux: leaves MyeOS's rescue shell; the start goes on into MyeOS. Written by myeos_rescue_shell
+	# (initramfs-functions.sh in myeos-boost), which says why it is more than pmos_continue_boot.
+	port=${MYEOS_RESCUE_PORT:-/dev/ttyGS0}
+
+	# the processes that have the port open (one listing of every process's open files)
+	holders() {
+		ls -l /proc/[0-9]*/fd 2> /dev/null | awk -v port="$port" '
+			/^\/proc\/[0-9]+\/fd:$/ { split($0, a, "/"); pid = a[3]; next }
+			$NF == port && $(NF - 1) == "->" { print pid }' | sort -u
+	}
+
+	# stop them, until the port has stayed free for half a second (longer than postmarketOS's pause
+	# before it starts its login prompt again); at most ten seconds
+	release() {
+		stopped=0
+		free=0
+		n=0
+		while [ $free -lt 5 ] && [ $n -lt 100 ]; do
+			h=$(holders)
+			if [ -n "$h" ]; then
+				# shellcheck disable=SC2086
+				kill -9 $h 2> /dev/null
+				stopped=$((stopped + $(echo "$h" | wc -l)))
+				free=0
+			else
+				free=$((free + 1))
+			fi
+			sleep 0.1
+			n=$((n + 1))
+		done
+	}
+
+	case "${1:-}" in
+	--release)
+		# for test-initramfs-functions.sh
+		release
+		echo "$stopped"
+		;;
+	--go)
+		release
+		echo "myeos: leaving the rescue shell; stopped $stopped processes that had the USB serial port open" > /dev/kmsg
+		/sbin/pmos_continue_boot > /dev/null 2>&1 &
+		# myeos_rescue_shell marks the moment the shell's clean-up is done
+		i=0
+		while [ ! -e /tmp/myeos-rescue-left ] && [ $i -lt 300 ]; do
+			sleep 0.1
+			i=$((i + 1))
+		done
+		if [ ! -e /tmp/myeos-rescue-left ]; then
+			echo "myeos: the start did not get out of the rescue shell's clean-up in 30 s; restarting" > /dev/kmsg
+			sync
+			reboot -f
+			sleep 5
+			echo b > /proc/sysrq-trigger
+		fi
+		;;
+	*)
+		echo "Starting MyeOS..."
+		# apart from this shell, which may be one of the processes it stops
+		setsid "$0" --go < /dev/null > /dev/null 2>&1 &
+		;;
+	esac
 	EOF
 	chmod +x "$MYEOS_INITFS"/sbin/linux
 	debug_shell
+	: > /tmp/myeos-rescue-left
 	echo "myeos: leaving the rescue shell, starting MyeOS" > /dev/kmsg
 }
 

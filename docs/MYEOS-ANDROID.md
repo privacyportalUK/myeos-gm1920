@@ -320,6 +320,13 @@ to fit.
   there is no network (`rescue-serial.py`; `RESCUE_SERIAL=1` to choose it);
   `rescue.sh enter` says so when the Mac's screen is locked. `linux` typed
   on the phone's own on-screen keyboard works whatever the computer does.
+  On 7 December `linux` once left the phone off USB with the shell on its
+  screen: postmarketOS removes the shell's USB serial port on the way out
+  and the kernel waits until nothing has it open, while postmarketOS's own
+  login prompt on that port is started again the moment it ends. `linux`
+  now stops whatever has the port open first, and if the start is still in
+  the shell's clean-up 30 s later it restarts the phone as usual, which
+  ends in MyeOS too (all three tried: `tools/boot/README.md`).
 
   The volume keys still work, but the key check now comes about 1.3 s after
   the kernel's start (it was about 3 s before the initramfs stopped waiting

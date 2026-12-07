@@ -477,16 +477,39 @@ to `boot_a`; the image from before is
 `/var/lib/boot_a-before-read-ahead.img` (and, beside the repository,
 `myeos-boot-images/boot_a-2026-12-07-before-read-ahead.img`).
 
-**The rescue shell with this image: entered, not left.** After the commit, a
-restart into the rescue shell (`tools/slot/rescue.sh enter`) worked: the shell
-answered over the USB network, with the gadget set up and nothing mounted.
-`rescue.sh linux` then did not bring MyeOS back: SSH did not answer in its two
-minutes, and from five minutes on, when it was first looked for, to twelve
-the phone was on neither USB nor Wi-Fi (the battery had been full an hour
-before). Not explained yet; the same step had worked three times that day
-with the image before. Until it is, treat leaving the rescue shell with this
-image as not working; ordinary starts are not affected (23 in a row before
-this).
+**Leaving the rescue shell could hang (found and fixed the same night).**
+After the commit, `rescue.sh enter` worked, but `linux` left the phone off
+USB with the shell still on its screen until the owner forced a restart. The
+cause is in postmarketOS's way out of its debug shell, not in this image:
+it takes the shell's USB serial port out of the gadget (which takes the
+phone off the bus), then removes the port's function, and the kernel waits
+until nothing has the port open before it lets the function go (tried on the
+running phone with a spare port: the removal waited four minutes, until the
+process holding it was stopped). postmarketOS runs a login prompt on that
+port, first waiting for the computer to open it; it is started again the
+moment it ends, so it could have the port open again by the time of the
+removal, and then the wait never ends. It had worked three times that day by
+luck of timing.
+
+`linux` (written by `myeos_rescue_shell` in `initramfs-functions.sh`) now
+stops whatever has the port open, until it has stayed free for half a
+second, before it calls `pmos_continue_boot`; it does that apart from the
+shell it was typed in, which may be one of those processes. And if 30 s
+later the start is still in the shell's clean-up (`myeos_rescue_shell` marks
+its end), the phone restarts as usual (`reboot -f`, then the kernel's own
+restart), which ends in MyeOS too. `test-initramfs-functions.sh` checks the
+stopping, with a holder that is started again. On the phone, with
+`boot_a` rewritten (the image before is `/var/lib/boot_a-before-rescue-linux.img`):
+
+- into the shell and `rescue.sh linux` over telnet: one process had the port
+  (the login prompt waiting for the Mac), stopped; MyeOS back in 9 s;
+- the serial console in use, `linux` typed on it: two processes stopped
+  (the prompt and its shell); MyeOS back in 11 s;
+- `pmos_continue_boot` broken on purpose in the shell: the phone restarted
+  by itself after the 30 s and was in MyeOS 49 s after `linux`, an ordinary
+  start.
+
+No unit failed in any of them.
 
 `boot-trace.py summary` no longer hangs when a task's run ends exactly on the
 edge of one of its 250 ms steps.

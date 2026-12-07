@@ -160,7 +160,8 @@ work, so it has neither.
 
 Hold Volume Up while it starts: the initramfs stops in its rescue shell, which
 gives a root shell over USB (`telnet 172.16.42.1`) with no password and draws
-little enough for the battery to charge. `pmos_continue_boot` does not work
-from there (that path loops by design after a log dump); use `reboot -f` and
-let go of the buttons. The root filesystem is partition 2 of the image on
+little enough for the battery to charge. Since 6 December 2026 MyeOS's
+`linux` in that shell goes on into MyeOS (see docs/MYEOS-ANDROID.md, the
+rescue shell); postmarketOS's own `pmos_continue_boot` there could wait for
+ever (its USB serial port is removed while still open). `reboot -f` restarts. The root filesystem is partition 2 of the image on
 `userdata` (byte offset 511705088), not `system_a`, which is empty.
