@@ -73,11 +73,13 @@ try)
 	ssh "$PHONE" 'sudo mkdir -p /usr/local/share/myeos && mkdir -p ~/.config/systemd/user/org.gnome.Shell@.service.d'
 	extract | ssh "$PHONE" 'sudo tee /usr/local/share/myeos/textLauncher.js > /dev/null'
 	ssh "$PHONE" 'sudo tee /usr/local/share/myeos/launcher-try-guard > /dev/null && sudo chmod 755 /usr/local/share/myeos/launcher-try-guard' < "$HERE/launcher-try-guard"
-	ssh "$PHONE" 'D=~/.config/systemd/user/org.gnome.Shell@.service.d; cat > $D/50-myeos-launcher.conf && systemctl --user daemon-reload && ls -l /usr/local/share/myeos/ $D' < "$HERE/50-myeos-launcher.conf"
+	# the shell fixes' drop-in sets the same variable: merge-overlays combines them (see there)
+	ssh "$PHONE" 'sudo tee /usr/local/share/myeos/merge-overlays > /dev/null && sudo chmod 755 /usr/local/share/myeos/merge-overlays' < "$HERE/../shell/merge-overlays.sh"
+	ssh "$PHONE" 'D=~/.config/systemd/user/org.gnome.Shell@.service.d; cat > $D/50-myeos-launcher.conf && /usr/local/share/myeos/merge-overlays && ls -l /usr/local/share/myeos/ $D' < "$HERE/50-myeos-launcher.conf"
 	echo "the phone uses this launcher from its next login; \"$0 untry\" undoes it"
 	;;
 untry)
-	ssh "$PHONE" 'D=~/.config/systemd/user/org.gnome.Shell@.service.d; for f in $D/50-myeos-launcher.conf $D/50-myeos-launcher.conf.off; do [ ! -f $f ] || mv $f $D/removed; done; systemctl --user daemon-reload; ls $D'
+	ssh "$PHONE" 'D=~/.config/systemd/user/org.gnome.Shell@.service.d; for f in $D/50-myeos-launcher.conf $D/50-myeos-launcher.conf.off; do [ ! -f $f ] || mv $f $D/removed; done; [ -x /usr/local/share/myeos/merge-overlays ] && /usr/local/share/myeos/merge-overlays; systemctl --user daemon-reload; ls $D'
 	echo "the phone uses its installed launcher from its next login"
 	;;
 *)

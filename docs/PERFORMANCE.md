@@ -557,3 +557,26 @@ gains is the processor, and the battery, in the first half-minute of use.
 
 A user's phone has no such tree. A build tree or other bulk data kept in the
 home folder of a development phone should hold a `.trackerignore` too.
+
+## The shell's overlays were off from 6 December, 20:18
+
+On 7 December the owner found no apps in MyeOS: the overview's launcher list was empty. The trial
+launcher (`tools/launcher/launcher.sh try`) and the shell start-up fixes 0013 to 0017
+(`tools/shell/fixes.sh`) are drop-ins that load JavaScript over the installed shell's until the shell
+package with them is built, and each has a guard that switches its drop-in off when the shell stops soon
+after its start, so that a bad file cannot lock anyone out. On 6 December at 20:18, in a restart made
+seconds after a start for these measurements, the shell dumped core as it was stopped, and the fixes'
+guard switched the fixes off; the launcher's guard switches its drop-in off at any stop within 30 s of
+the shell's start, and the same restarts did that. The installed shell has no text launcher yet, so the
+overview had nothing to show.
+
+Both drop-ins are back on, and both guards now leave them alone while the whole system is stopping
+(`systemctl is-system-running` says "stopping"). A second fault came to light: both drop-ins set
+`G_RESOURCE_OVERLAYS`, and systemd keeps only the last assignment, so with both on, the launcher's
+replaced the fixes' and the fixes were not loaded. `tools/shell/merge-overlays.sh` (installed as
+`/usr/local/share/myeos/merge-overlays`, run by both tools and both guards) writes a third drop-in,
+`60-myeos-overlays.conf`, with every active drop-in's entries in one list.
+
+So every start measured from 6 December 20:18 on, the comparisons of 7 December included, ran without
+fixes 0013 to 0017 and with the shell's own start. The comparisons hold (both sides of each ran the same
+way); the absolute times will be somewhat lower with the fixes in.

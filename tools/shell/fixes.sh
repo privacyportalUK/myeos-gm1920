@@ -9,7 +9,8 @@
 # "remove" takes them away again; do that once a package with the patches is installed.
 #
 # A guard switches the drop-in off if the shell crashes (or fails) within a minute of its start, so a bad
-# file cannot keep the phone out of its session; a normal stop (logout, restart) leaves it on.
+# file cannot keep the phone out of its session; a normal stop (logout, restart) leaves it on, and so does
+# any stop while the whole system is stopping.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 PKG=$HERE/../../pmaports/extra-repos/systemd/gnome-shell-mobile
@@ -35,16 +36,19 @@ install)
 	cat > "$TMP/guard" <<-EOF
 	#!/bin/sh
 	# Switches the MyeOS shell fixes off if the shell crashes or fails within a minute of its start
-	# (installed by tools/shell/fixes.sh in the myeos-gm1920 repository).
+	# (installed by tools/shell/fixes.sh in the myeos-gm1920 repository). Not when the whole system is
+	# stopping: the shell can dump core when it is stopped seconds after its start, which is not the
+	# fixes' fault (a restart soon after a start switched them off that way on 6 December 2026).
 	F=\${XDG_RUNTIME_DIR:-/tmp}/myeos-shell-fixes-started
 	case "\$1" in
 	start) date +%s > "\$F" ;;
 	stop)
+	    [ "\$(systemctl is-system-running 2>/dev/null)" = stopping ] && exit 0
 	    t=\$(cat "\$F" 2>/dev/null || echo 0)
 	    if [ "\$SERVICE_RESULT" != success ] && [ \$((\$(date +%s) - t)) -lt 60 ] && [ -f "\$HOME/$DROPIN" ]; then
 	        mv "\$HOME/$DROPIN" "\$HOME/$DROPIN.off"
 	        echo "myeos-shell-fixes: the shell stopped (\$SERVICE_RESULT) soon after its start; fixes switched off" >&2
-	        systemctl --user daemon-reload
+	        /usr/local/share/myeos/merge-overlays
 	    fi ;;
 	esac
 	exit 0
@@ -58,16 +62,18 @@ install)
 	ExecStartPre=-$DEST/guard start
 	ExecStopPost=-$DEST/guard stop
 	EOF
-	COPYFILE_DISABLE=1 tar -C "$TMP" -cf - js guard dropin | ssh "$PHONE" "set -e; T=\$(mktemp -d); tar -C \$T -xf - 2>/dev/null
+	cp "$(dirname "$0")/merge-overlays.sh" "$TMP/merge-overlays"
+	COPYFILE_DISABLE=1 tar -C "$TMP" -cf - js guard dropin merge-overlays | ssh "$PHONE" "set -e; T=\$(mktemp -d); tar -C \$T -xf - 2>/dev/null
 		sudo -n install -d $DEST
 		for f in $FILES; do sudo -n install -m644 \$T/js/ui/\$f.js $DEST/\$f.js; done
 		sudo -n install -m755 \$T/guard $DEST/guard
 		mkdir -p \$(dirname ~/$DROPIN); rm -f ~/$DROPIN.off; install -m644 \$T/dropin ~/$DROPIN
-		rm -rf \$T; systemctl --user daemon-reload"
+		sudo -n install -m755 \$T/merge-overlays /usr/local/share/myeos/merge-overlays
+		rm -rf \$T; /usr/local/share/myeos/merge-overlays"
 	echo "installed; the shell loads them from its next start"
 	;;
 remove)
-	ssh "$PHONE" "rm -f ~/$DROPIN ~/$DROPIN.off; systemctl --user daemon-reload; sudo -n rm -rf $DEST"
+	ssh "$PHONE" "rm -f ~/$DROPIN ~/$DROPIN.off; sudo -n rm -rf $DEST; [ -x /usr/local/share/myeos/merge-overlays ] && /usr/local/share/myeos/merge-overlays || systemctl --user daemon-reload"
 	echo "removed; the shell's own files are used from its next start"
 	;;
 status)

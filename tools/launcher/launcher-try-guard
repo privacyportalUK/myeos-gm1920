@@ -1,7 +1,10 @@
 #!/bin/sh
 # Keeps "launcher.sh try" from locking anyone out of the phone: if the shell
 # stops less than half a minute after it started, the trial launcher is
-# switched off, and the next login gets the installed one.
+# switched off, and the next login gets the installed one. Not when the whole
+# system is stopping: a restart soon after a start (as when timing starts) is
+# not the launcher's fault, and on 6 December 2026 it switched the launcher off
+# that way, leaving the home screen empty (the installed shell has none yet).
 D=$HOME/.config/systemd/user/org.gnome.Shell@.service.d
 F=${XDG_RUNTIME_DIR:-/tmp}/myeos-launcher-try
 
@@ -10,10 +13,12 @@ start)
 	date +%s > "$F"
 	;;
 stop)
+	[ "$(systemctl is-system-running 2>/dev/null)" = stopping ] && exit 0
 	t=$(cat "$F" 2>/dev/null || echo 0)
 	if [ $(($(date +%s) - t)) -lt 30 ] && [ -f "$D/50-myeos-launcher.conf" ]; then
 		mv "$D/50-myeos-launcher.conf" "$D/50-myeos-launcher.conf.off"
-		systemctl --user daemon-reload
+		echo "myeos-launcher-try: the shell stopped soon after its start; trial launcher switched off" >&2
+		/usr/local/share/myeos/merge-overlays
 	fi
 	;;
 esac
