@@ -535,3 +535,25 @@ address. The initramfs now waits for the controller beside the boot and sets
 the network up when it comes; a start from a test image that showed the
 controller 0.3 s late had the link up, fixed address and all, with the Mac
 locked. `tools/boot/README.md` has the details.
+
+## The file indexer after each start, 7 December 2026
+
+GNOME's file indexer (LocalSearch) indexes the whole home folder by default
+(`index-recursive-directories` is `$HOME`), and at every start it rechecks
+what it has indexed. On the development phone that was 97,934 files and
+6,528 folders, 109,647 entries of them in `~/kbuild`, the phone's 2.5 GB
+kernel build tree (where the out-of-tree modules are built: `docs/WARP.md`,
+`tools/5g`); the owner's own folders held 13 pictures. Rechecking them took
+17.7 s of processor time in the indexer's first 30 s, from just after the lock
+screen. `~/kbuild` now has a `.trackerignore` (a folder holding one is left
+out, `ignored-directories-with-content`); dropping its entries from the index
+took 146 s of processor time once. Now 351 files and 80 folders are indexed;
+in the first 30 s after a restart of the indexer it uses 1.2 to 1.5 s, and
+over four restarts of the phone 1.5 to 1.7 s by 42 s after the kernel's start,
+with all eight cores 12 to 14 % busy from 12 to 42 s. The lock screen
+(8.41 s on average against 8.52 s) and GNOME Shell's quiet (9.40 s against
+9.51 s) hardly moved: the indexer starts just after the lock screen. What it
+gains is the processor, and the battery, in the first half-minute of use.
+
+A user's phone has no such tree. A build tree or other bulk data kept in the
+home folder of a development phone should hold a `.trackerignore` too.

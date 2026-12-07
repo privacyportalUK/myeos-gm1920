@@ -171,6 +171,11 @@ changing it, as root on the phone:
     rmmod myeos_warp; insmod myeos_warp.ko enable=1
     dmesg -w | grep warp                 # every message and gauge reading
 
+`/home/user/kbuild` (the kernel tree the modules are built against, 2.5 GB)
+holds a `.trackerignore`, so GNOME's file indexer leaves it alone; without
+it the indexer rechecked its 110,000 files at every start
+(`docs/PERFORMANCE.md`, 7 December 2026).
+
 To stop it: unplug, `echo 0 > /sys/module/myeos_warp/parameters/enable`,
 or `rmmod myeos_warp`; to keep it off from start-up, delete the
 modules-load file. `tools/warp/` has no package yet: the module has to be
