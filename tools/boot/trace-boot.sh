@@ -29,6 +29,8 @@ PERFDATA=/var/lib/myeos-perf/early.data
 case "${1:-}" in
 arm)
 	PERFLINE=
+	WITHPERF=
+	[ "${2:-}" = perf ] && WITHPERF=y
 	# perf takes over a second to start this early (its own files are not in memory yet), so systemd is
 	# held back until perf has written its file's header and a moment more: that boot is slower, but
 	# systemd's own start is all in the recording.
@@ -62,7 +64,7 @@ $PERFLINE
 exec /usr/lib/systemd/systemd \"\$@\"
 EOF
 		sh -n /tmp/myeos-trace-init
-		[ -z \"$PERFLINE\" ] || { command -v perf >/dev/null && sudo -n install -d -m700 /var/lib/myeos-perf && sudo -n rm -f $PERFDATA; }
+		[ -z \"$WITHPERF\" ] || { command -v perf >/dev/null && sudo -n install -d -m700 /var/lib/myeos-perf && sudo -n rm -f $PERFDATA; }
 		sudo -n install -m755 /tmp/myeos-trace-init /usr/bin/.init-trace
 		sudo -n mv -f /usr/bin/.init-trace $INIT
 		rm -f /tmp/myeos-trace-init
