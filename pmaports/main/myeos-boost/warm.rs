@@ -1,4 +1,5 @@
-// myeos-warm: reads the files GNOME Shell needs at its start into the page cache early in the boot.
+// myeos-warm: reads files the boot is about to need into the page cache before they are asked for:
+// GNOME Shell's start-up files, and what systemd and the services open on the way to the shell.
 //
 // The session's shell starts about 9 s after the kernel and then waited for the disk for about 0.5 s
 // (perf, 6 December 2026): files read for the first time in the boot, through read() and page faults.
@@ -6,15 +7,38 @@
 // shell's disk waits went from 495 ms to 7 ms, and the lock screen came 0.7 s sooner.
 //
 //   myeos-warm boot      what the unit runs: "record" on the first boot and when asked, else "warm"
-//   myeos-warm record    notes every file the shell opens (fanotify, on the root file system) until
-//                        15 s after the shell appeared, then which parts of each are in the page cache
-//                        (mincore), and writes them to the list, in the order the shell opened them
-//                        (about 1300 files, 190 MB)
-//   myeos-warm warm      reads the list's parts, in order; a file under /usr whose size or time has
-//                        changed (an update) is left out and the next boot records the list again,
-//                        while the shell's state and caches in the home folder are read as they are
-//   myeos-warm again     makes the next boot record the list again
-//   myeos-warm status    shows the list's size and its largest files
+//   myeos-warm record    notes every file opened on the root file system (fanotify) until 15 s after
+//                        the shell appeared, then which parts of each are in the page cache (mincore),
+//                        and writes two lists, each in the order of the opens: what the shell opened
+//                        (shell.list, about 1300 files, 190 MB) and what anything opened before the
+//                        shell's first open (boot.list, about 2400 files, 360 MB: the services and
+//                        the session on the way to it)
+//   myeos-warm warm      reads the shell list's parts that are not in memory yet, in order; a file
+//                        under /usr whose size or time has changed (an update) is left out, while
+//                        state and caches outside /usr are read as they are. If such a file is in
+//                        either list, the next boot records the lists again
+//   myeos-warm early     what the initramfs runs, in the root file system (chroot), just before it
+//                        starts systemd (hooks-cleanup/80-myeos-warm-init.sh): reads init.list, the
+//                        files systemd itself needs first (whole files; written by
+//                        myeos-warm-init-list), then boot.list's parts and shell.list's, in order, as
+//                        one reader at normal priority. The two recorded lists are left alone on a
+//                        boot that records, so that they hold what was really used
+//   myeos-warm again     makes the next boot record the lists again
+//   myeos-warm status    shows the lists' sizes and the shell list's largest files
+//
+// The services systemd starts first each waited for the disk for their own code (journald 0.34 s,
+// NetworkManager 0.19 s, GDM 0.09 s in a start traced on 7 December 2026), as systemd did for its own.
+// What was tried for `early` that day, each over four restarts in turn with the others:
+// - It reads systemd's files first, with nothing in front of them. A version that looked at every listed
+//   file before reading any (0.4 s of disk waits for 3,700 inodes) made systemd wait for its own files
+//   again: its first job came 0.25 s later.
+// - One reader. Three at once had everything in memory by about 4 s instead of 5.5 s, and the lock
+//   screen came no sooner (the boot is short of CPU from about 3 s, not of disk), while journald's move
+//   of the early log to /var took half as long again beside them.
+// - It reads the shell's list too. When it left that to the unit, the unit's reads, at idle priority,
+//   were held back behind this reader's until it had finished, and in one start of ten they ended 1.4 s
+//   after the shell had started (the lock screen 0.5 s later). The unit still reads what is missing,
+//   which is all of the shell's list when the initramfs has not run this.
 //
 // Standard library only, like myeos-boost; the few system calls it needs are declared here.
 use std::collections::{HashMap, HashSet};
@@ -26,6 +50,10 @@ use std::time::Instant;
 
 const DIR: &str = "/var/lib/myeos-warm";
 const LIST: &str = "/var/lib/myeos-warm/shell.list";
+const BOOT_LIST: &str = "/var/lib/myeos-warm/boot.list";
+const INIT_LIST: &str = "/var/lib/myeos-warm/init.list";
+// Not for the boot list: the journal (journald opens it; it is new at every start), and these lists
+const BOOT_SKIP: [&str; 3] = ["/var/log/journal/", "/var/lib/myeos-warm/", "/var/lib/myeos-perf/"];
 const AGAIN: &str = "/var/lib/myeos-warm/record-next-boot";
 const SHELL: &str = "gnome-shell";
 
@@ -38,7 +66,16 @@ extern "C" {
     fn munmap(addr: *mut u8, len: usize) -> i32;
     fn mincore(addr: *mut u8, len: usize, vec: *mut u8) -> i32;
     fn sysconf(name: i32) -> i64;
+    fn clock_gettime(clock: i32, ts: *mut Timespec) -> i32;
 }
+
+#[repr(C)]
+struct Timespec {
+    sec: i64,
+    nsec: i64,
+}
+
+const CLOCK_MONOTONIC: i32 = 1;
 
 #[repr(C)]
 struct PollFd {
@@ -59,11 +96,14 @@ const PROT_READ: i32 = 1;
 const MAP_SHARED: i32 = 1;
 const SC_PAGESIZE: i32 = 30;
 
+// Seconds since the kernel's start (CLOCK_MONOTONIC, as in the journal). Not from /proc/uptime: the
+// initramfs runs `early` inside the root file system before /proc is there.
 fn uptime() -> f64 {
-    fs::read_to_string("/proc/uptime")
-        .ok()
-        .and_then(|s| s.split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0.0)
+    let mut ts = Timespec { sec: 0, nsec: 0 };
+    if unsafe { clock_gettime(CLOCK_MONOTONIC, &mut ts) } != 0 {
+        return 0.0;
+    }
+    ts.sec as f64 + ts.nsec as f64 / 1e9
 }
 
 fn shell_pids() -> Vec<i32> {
@@ -90,8 +130,7 @@ fn open_file(path: &str) -> Option<fs::File> {
 }
 
 // Which of a file's pages are in the page cache (mincore), with its size and time.
-fn page_map(path: &str, page: usize) -> Option<(u64, i64, Vec<u8>)> {
-    let f = open_file(path)?;
+fn page_map(f: &fs::File, page: usize) -> Option<(u64, i64, Vec<u8>)> {
     let md = f.metadata().ok()?;
     if !md.is_file() || md.size() == 0 {
         return None;
@@ -114,7 +153,7 @@ fn page_map(path: &str, page: usize) -> Option<(u64, i64, Vec<u8>)> {
 
 // The parts of a file in the page cache, as (offset, length) in bytes.
 fn resident(path: &str, page: usize) -> Option<(u64, i64, Vec<(u64, u64)>)> {
-    let (size, mtime, vec) = page_map(path, page)?;
+    let (size, mtime, vec) = page_map(&open_file(path)?, page)?;
     let mut ranges = Vec::new();
     let mut i = 0;
     while i < vec.len() {
@@ -193,6 +232,40 @@ fn record() -> Result<(), String> {
         return Err("no gnome-shell running at the end; list not written".into());
     }
     let page = unsafe { sysconf(SC_PAGESIZE) } as usize;
+    fs::create_dir_all(DIR).map_err(|e| e.to_string())?;
+
+    // What anything opened before the shell's first open: the boot list.
+    let t_shell = opens.iter().filter(|(p, _, _)| pids.contains(p)).map(|(_, _, t)| *t).fold(f64::MAX, f64::min);
+    let mut seen = HashSet::new();
+    let mut out = String::new();
+    let (mut bfiles, mut bbytes) = (0, 0u64);
+    for (_, path, t) in &opens {
+        if *t >= t_shell {
+            break;
+        }
+        if path.contains('\t') || path.contains('\n') || BOOT_SKIP.iter().any(|d| path.starts_with(d)) || !seen.insert(path.clone()) {
+            continue;
+        }
+        if let Some((size, mtime, ranges)) = resident(path, page) {
+            if ranges.is_empty() {
+                continue;
+            }
+            let r: Vec<String> = ranges.iter().map(|(o, l)| format!("{o}+{l}")).collect();
+            bbytes += ranges.iter().map(|(_, l)| l).sum::<u64>();
+            bfiles += 1;
+            out += &format!("{path}\t{size}\t{mtime}\t{t:.2}\t{}\n", r.join(","));
+        }
+    }
+    let tmp = format!("{BOOT_LIST}.new");
+    fs::File::create(&tmp).and_then(|mut f| f.write_all(out.as_bytes())).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, BOOT_LIST).map_err(|e| e.to_string())?;
+    println!(
+        "recorded the boot list: {} files, {:.1} MB in the page cache, opened before the shell's first open at {:.1} s",
+        bfiles,
+        bbytes as f64 / 1e6,
+        t_shell
+    );
+
     let mut seen = HashSet::new();
     let mut out = String::new();
     let (mut files, mut bytes) = (0, 0u64);
@@ -210,7 +283,6 @@ fn record() -> Result<(), String> {
             out += &format!("{path}\t{size}\t{mtime}\t{t:.2}\t{}\n", r.join(","));
         }
     }
-    fs::create_dir_all(DIR).map_err(|e| e.to_string())?;
     let tmp = format!("{LIST}.new");
     fs::File::create(&tmp).and_then(|mut f| f.write_all(out.as_bytes())).map_err(|e| e.to_string())?;
     fs::rename(&tmp, LIST).map_err(|e| e.to_string())?;
@@ -227,67 +299,201 @@ fn record() -> Result<(), String> {
     Ok(())
 }
 
+// One entry of a list, as record writes them: a file, its size and time then, and the parts of it that
+// were in the page cache.
+struct Entry {
+    path: String,
+    size: String,
+    mtime: String,
+    parts: Vec<(u64, u64)>,
+}
+
+// A list's entries, in order, and how many of its lines are not entries.
+fn entries(path: &str) -> Result<(Vec<Entry>, usize), String> {
+    let list = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let (mut v, mut bad) = (Vec::new(), 0);
+    for line in list.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 5 {
+            bad += 1;
+            continue;
+        }
+        let parts = f[4]
+            .split(',')
+            .filter_map(|r| r.split_once('+'))
+            .filter_map(|(o, l)| Some((o.parse::<u64>().ok()?, l.parse::<u64>().ok()?)))
+            .collect();
+        v.push(Entry { path: f[0].to_string(), size: f[1].to_string(), mtime: f[2].to_string(), parts });
+    }
+    Ok((v, bad))
+}
+
+// Reads the parts of an entry's file that are not in the page cache yet (what another reader, or the
+// boot itself, has already read in is left alone). Returns the bytes read, or None when the entry is out
+// of date: a system file that has changed (an update). State and caches outside /usr change at every
+// start and are read in as they are.
+fn read_entry(e: &Entry, buf: &mut [u8], page: usize) -> Option<u64> {
+    let system = e.path.starts_with("/usr/");
+    let Some(file) = open_file(&e.path) else {
+        return if system { None } else { Some(0) };
+    };
+    match file.metadata() {
+        Ok(md) if md.size().to_string() == e.size && md.mtime().to_string() == e.mtime => {}
+        _ if !system => {}
+        _ => return None,
+    }
+    let have = page_map(&file, page).map(|(_, _, v)| v).unwrap_or_default();
+    let there = |pg: usize| have.get(pg).map(|b| b & 1 != 0).unwrap_or(false);
+    let mut bytes = 0u64;
+    for &(o, l) in &e.parts {
+        let (mut off, end) = (o, o.saturating_add(l));
+        while off < end {
+            let pg = (off as usize) / page;
+            if there(pg) {
+                off = ((pg + 1) * page) as u64;
+                continue;
+            }
+            // up to the next page that is there, or the buffer's size
+            let mut stop = pg + 1;
+            while ((stop * page) as u64) < end && stop - pg < buf.len() / page && !there(stop) {
+                stop += 1;
+            }
+            let n = (((stop * page) as u64).min(end) - off) as usize;
+            match file.read_at(&mut buf[..n], off) {
+                Ok(0) | Err(_) => break,
+                Ok(k) => {
+                    off += k as u64;
+                    bytes += k as u64;
+                }
+            }
+        }
+    }
+    Some(bytes)
+}
+
+// Reads a list's files in, in order. Returns the files and bytes read, and how many entries are out of
+// date.
+fn read_list(path: &str, buf: &mut [u8]) -> Result<(usize, u64, usize), String> {
+    let (list, mut stale) = entries(path)?;
+    let page = unsafe { sysconf(SC_PAGESIZE) } as usize;
+    let (mut files, mut bytes) = (0, 0u64);
+    for e in &list {
+        match read_entry(e, buf, page) {
+            Some(b) => {
+                files += (b > 0) as usize;
+                bytes += b;
+            }
+            None => stale += 1,
+        }
+    }
+    Ok((files, bytes, stale))
+}
+
+fn recording_due() -> bool {
+    fs::metadata(LIST).is_err() || fs::metadata(BOOT_LIST).is_err() || fs::metadata(AGAIN).is_ok()
+}
+
 fn warm() -> Result<(), String> {
     let t0 = uptime();
     let start = Instant::now();
-    let list = fs::read_to_string(LIST).map_err(|e| format!("{LIST}: {e}"))?;
-    let (mut files, mut bytes, mut stale) = (0, 0u64, 0);
     // Plain reads, one at a time and in the order the shell opened the files: POSIX_FADV_WILLNEED and
     // readahead() read at most about 1.25 MB per call here (the device's largest request), and a
     // single stream leaves the disk free for the rest of the boot between requests.
     let mut buf = vec![0u8; 1 << 20];
-    for line in list.lines() {
-        let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 5 {
-            stale += 1;
-            continue;
-        }
-        // A system file that changed (an update) makes the list out of date; the shell's own state and
-        // caches in the home folder change at every start and are read in as they are.
-        let system = f[0].starts_with("/usr/");
-        let file = match open_file(f[0]) {
-            Some(x) => x,
-            None => {
-                stale += system as usize;
-                continue;
-            }
-        };
-        match file.metadata() {
-            Ok(md) if md.size().to_string() == f[1] && md.mtime().to_string() == f[2] => {}
-            _ if !system => {}
-            _ => {
-                stale += 1;
-                continue;
-            }
-        }
-        for r in f[4].split(',') {
-            let Some((o, l)) = r.split_once('+') else { continue };
-            let (Ok(mut off), Ok(l)) = (o.parse::<u64>(), l.parse::<u64>()) else { continue };
-            let end = off + l;
-            while off < end {
-                let n = ((end - off) as usize).min(buf.len());
-                match file.read_at(&mut buf[..n], off) {
-                    Ok(0) | Err(_) => break,
-                    Ok(k) => {
-                        off += k as u64;
-                        bytes += k as u64;
-                    }
-                }
-            }
-        }
-        files += 1;
-    }
+    let (files, bytes, stale) = read_list(LIST, &mut buf)?;
+    // The boot list is `early`'s to read; whether it is still good is looked at here, after the reads
+    // and at this unit's idle priority, for the next boot.
+    let stale = stale + stale_in(BOOT_LIST);
     if stale > 0 {
         let _ = fs::write(AGAIN, b"");
     }
     println!(
-        "read {} files, {:.1} MB, from {:.2} s to {:.2} s{}",
+        "read {} files, {:.1} MB, that were not in memory yet, from {:.2} s to {:.2} s{}",
         files,
         bytes as f64 / 1e6,
         t0,
         t0 + start.elapsed().as_secs_f64(),
-        if stale > 0 { format!("; {stale} changed since the list was made, so the next boot records it again") } else { String::new() }
+        if stale > 0 { format!("; {stale} changed since the lists were made, so the next boot records them again") } else { String::new() }
     );
+    Ok(())
+}
+
+// How many entries of a list are out of date (as read_list counts them), without reading any.
+fn stale_in(path: &str) -> usize {
+    let mut stale = 0;
+    for line in fs::read_to_string(path).unwrap_or_default().lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 5 {
+            stale += 1;
+        } else if f[0].starts_with("/usr/") {
+            match fs::metadata(f[0]) {
+                Ok(md) if md.size().to_string() == f[1] && md.mtime().to_string() == f[2] => {}
+                _ => stale += 1,
+            }
+        }
+    }
+    stale
+}
+
+// Run by the initramfs just before systemd starts (see the top). Says what it did in the kernel log:
+// nothing else is listening yet.
+fn early() -> Result<(), String> {
+    let t0 = uptime();
+    let mut buf = vec![0u8; 1 << 20];
+    // systemd's own files, whole, on every boot (it reads them the same on a boot that records), and
+    // before anything else: systemd is about to start
+    let (mut n_init, mut b_init) = (0, 0u64);
+    for l in fs::read_to_string(INIT_LIST).unwrap_or_default().lines().filter(|l| !l.is_empty()) {
+        let Some(file) = open_file(&format!("/{l}")) else { continue };
+        let mut off = 0u64;
+        while let Ok(k) = file.read_at(&mut buf, off) {
+            if k == 0 {
+                break;
+            }
+            off += k as u64;
+        }
+        n_init += 1;
+        b_init += off;
+    }
+    let t1 = uptime();
+    // Then what the boot opens on its way to the shell, and what the shell opens, in that order. An
+    // entry that an update has changed is left out here; the unit (`warm`) sees it too and has the next
+    // boot record.
+    let rest = if recording_due() {
+        "the boot's and the shell's lists not read, this boot records them".to_string()
+    } else {
+        let page = unsafe { sysconf(SC_PAGESIZE) } as usize;
+        let mut said = Vec::new();
+        for (path, whose) in [(BOOT_LIST, "the boot's"), (LIST, "the shell's")] {
+            let list = entries(path).unwrap_or_default().0;
+            let (mut files, mut bytes, mut stale) = (0, 0u64, 0);
+            for e in &list {
+                match read_entry(e, &mut buf, page) {
+                    Some(b) => {
+                        files += (b > 0) as usize;
+                        bytes += b;
+                    }
+                    None => stale += 1,
+                }
+            }
+            said.push(format!(
+                "{whose} {files} files, {:.1} MB, by {:.2} s{}",
+                bytes as f64 / 1e6,
+                uptime(),
+                if stale > 0 { format!(" ({stale} have changed and were left out)") } else { String::new() }
+            ));
+        }
+        said.join("; ")
+    };
+    let msg = format!(
+        "myeos-warm: read ahead from {:.2} s: systemd's {} files, {:.1} MB, by {:.2} s; {}\n",
+        t0,
+        n_init,
+        b_init as f64 / 1e6,
+        t1,
+        rest
+    );
+    let _ = fs::OpenOptions::new().write(true).open("/dev/kmsg").and_then(|mut f| f.write_all(msg.as_bytes()));
     Ok(())
 }
 
@@ -295,7 +501,7 @@ fn main() {
     let mode = std::env::args().nth(1).unwrap_or_else(|| "boot".into());
     let r = match mode.as_str() {
         "boot" => {
-            if fs::metadata(LIST).is_err() || fs::metadata(AGAIN).is_ok() {
+            if recording_due() {
                 record()
             } else {
                 warm()
@@ -303,6 +509,7 @@ fn main() {
         }
         "record" => record(),
         "warm" => warm(),
+        "early" => early(),
         "again" => fs::create_dir_all(DIR).and_then(|_| fs::write(AGAIN, b"")).map_err(|e| e.to_string()),
         "status" => {
             let list = fs::read_to_string(LIST).unwrap_or_default();
@@ -319,14 +526,23 @@ fn main() {
             }
             let mut v: Vec<_> = per.into_iter().collect();
             v.sort_by(|a, b| b.1.cmp(&a.1));
-            println!("{} files, {:.1} MB{}", v.len(), total as f64 / 1e6,
-                     if fs::metadata(AGAIN).is_ok() { "; the next boot records it again" } else { "" });
+            let boot = fs::read_to_string(BOOT_LIST).unwrap_or_default();
+            let bbytes: u64 = boot
+                .lines()
+                .filter_map(|l| l.split('\t').nth(4))
+                .flat_map(|r| r.split(','))
+                .filter_map(|r| r.split_once('+'))
+                .filter_map(|(_, l)| l.parse::<u64>().ok())
+                .sum();
+            println!("boot list: {} files, {:.1} MB", boot.lines().count(), bbytes as f64 / 1e6);
+            println!("shell list: {} files, {:.1} MB{}", v.len(), total as f64 / 1e6,
+                     if recording_due() { "; the next boot records the lists again" } else { "" });
             for (p, b) in v.iter().take(15) {
                 println!("  {:7.2} MB  {p}", *b as f64 / 1e6);
             }
             Ok(())
         }
-        _ => Err("usage: myeos-warm boot|record|warm|again|status".into()),
+        _ => Err("usage: myeos-warm boot|record|warm|early|again|status".into()),
     };
     if let Err(e) = r {
         eprintln!("myeos-warm: {e}");

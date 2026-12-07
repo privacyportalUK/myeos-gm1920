@@ -7,6 +7,10 @@
 # what the shell opens and which parts of those files are in the page cache once it has started
 # (/var/lib/myeos-warm). Over six restarts each the lock screen came at 11.66 s after the kernel's start
 # instead of 12.38 s.
+#
+# The recording also lists what everything else opened before the shell (boot.list); that list is read by
+# `myeos-warm early`, which the initramfs starts just before systemd (hooks-cleanup/80-myeos-warm-init.sh),
+# and this unit only looks at whether it is still good.
 [Unit]
 Description=MyeOS: read GNOME Shell's start-up files in early
 DefaultDependencies=no

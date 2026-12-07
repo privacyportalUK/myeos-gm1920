@@ -495,3 +495,43 @@ restarts gave 8.54 s on average. Turning the kernel's BPF security module
 off gained nothing (what it saves before the first units is lost after),
 and neither did taking away the device units of the RAM disks and whole
 disks; neither was kept. `tools/boot/README.md` has the details.
+
+## The services' files and the journal's move, 7 December 2026
+
+The same reader now goes on from systemd's files to what the services and
+the session open on the way to the shell (a second recorded list, about 2,400
+files and 360 MB) and then to the shell's own, in order, one file at a time.
+A traced start and four rounds of restarts, each variant in turn, settled its
+shape: systemd's files first with no check of the lists in front of them
+(the check, 3,700 inodes, cost systemd 0.25 s); one reader, since three had
+everything in memory 1.4 s sooner and the lock screen came no sooner (from
+about 3 s the boot is short of CPU, six to seven of eight cores busy); and
+the shell's list read by it too, since the unit's idle-priority reads were
+otherwise held back until it had finished.
+
+The trace also showed journald waiting 0.57 s for the disk: its move of the
+early log into the journal file in `/var`, which follows chains all over the
+file. It takes 0.07 s just after the file is rotated and 0.6 s shortly
+before, more while other files are being read, and sysinit.target waited for
+it through `systemd-tmpfiles-setup`. That order is there for a journal
+directory that has just been made; `myeos-unit-order` now takes it out once
+this machine's journal exists, and the move runs beside the start.
+
+Over five ordinary restarts each, before and after in turn, GNOME Shell's
+unit started 3.42 s after the switch to the root filesystem instead of
+3.63 s and the lock screen showed 6.35 s after it instead of 6.45 s (8.52 s
+after the kernel's start instead of 8.65 s). Half of what is saved before
+the shell is lost in the shell's own start, which then runs beside more of
+the services' start. The difference at the lock screen is within the spread
+of one round; the rounds of four restarts before it gave 0.12 s for the
+reader alone and 0.22 s with the journal's order.
+
+One restart that night came up without its USB network link to a locked
+Mac. The kernel had registered the USB controller a moment after the
+initramfs looked for it (its PHY's probe at 0.79 s, `/init` at 0.73 s), which
+the wait for udev, removed on 6 December, used to cover; postmarketOS then
+skips the USB network, and the root filesystem's link came up under a random
+address. The initramfs now waits for the controller beside the boot and sets
+the network up when it comes; a start from a test image that showed the
+controller 0.3 s late had the link up, fixed address and all, with the Mac
+locked. `tools/boot/README.md` has the details.

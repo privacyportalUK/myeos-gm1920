@@ -1,7 +1,7 @@
 #!/bin/busybox ash
 # shellcheck shell=dash disable=SC1090,SC1091,SC3043
 #
-# MyeOS: its own versions of six steps of postmarketOS's initramfs, for a quicker start, and the way
+# MyeOS: its own versions of seven steps of postmarketOS's initramfs, for a quicker start, and the way
 # into the rescue shell (check_keys). In the initramfs
 # this file is /init_functions_2nd.sh, which init_2nd.sh reads after /init_functions.sh; postmarketOS's own
 # /init_functions_2nd.sh is beside it as /init_functions_2nd_pmos.sh and is read first, here. Every other
@@ -22,6 +22,7 @@
 # tools/5g/boot-a-image.sh, as in docs/MYEOS-ANDROID.md, "How long a switch takes".
 
 MYEOS_INITFS=${MYEOS_INITFS:-} # empty in the initramfs; test-initramfs-functions.sh points it elsewhere
+MYEOS_UDC_DIR=${MYEOS_UDC_DIR:-/sys/class/udc} # the USB controllers the kernel has registered; as above
 
 . "$MYEOS_INITFS"/init_functions_2nd_pmos.sh
 
@@ -62,8 +63,16 @@ myeos_recovery_mode() {
 
 # myeos_rescue_shell BUZZES
 myeos_rescue_shell() {
+	local i
 	beebzzr -b "$1" -d 250 &
 	echo "myeos: rescue shell" > /dev/kmsg
+	# The shell is reached over the USB network; its set-up may still be waiting for the USB controller
+	# (setup_usb_network below).
+	i=0
+	while [ -e /tmp/myeos-usb-waiting ] && [ $i -lt 100 ]; do
+		sleep 0.05
+		i=$((i + 1))
+	done
 	# read by the shells at login, after postmarketOS's /etc/profile
 	cat > "$MYEOS_INITFS"/.profile <<-EOF
 	echo
@@ -230,6 +239,45 @@ setup_udev() {
 		udevadm trigger --type=devices --action=add \
 			--subsystem-match=platform --subsystem-match=i2c --subsystem-match=spmi
 		touch /tmp/myeos-udev-triggered
+	} > /dev/null 2>&1 &
+}
+
+# The USB network: the gadget "g1", through which the rescue shell is reached and which the root
+# filesystem takes over (tools/usb-link gives it its fixed address there, before usb-signaller starts).
+# postmarketOS sets it up at this point, straight after setup_udev, and leaves it out for the whole start
+# when the kernel has not registered the USB controller yet. The kernel registers it on its own, usually
+# before /init runs, and while setup_udev waited a second for udev (until 6 December 2026) it was always
+# there by now. Without that wait it came after this point in one start in about fifty (7 December: the
+# USB PHY's deferred probe at 0.79 s, /init at 0.73 s): no gadget was made, the root filesystem's
+# usb-signaller made its own under a new random address, and a Mac with a locked screen does not connect
+# a network device it has not seen before. So when the controller is not there yet, the set-up waits for
+# it beside the boot (and says so in the kernel log); myeos_rescue_shell waits for that.
+myeos_usb_network_now() {
+	myeos_pmos setup_usb_network
+	# postmarketOS starts its DHCP server right after its own call, which found no gadget
+	[ -n "${1:-}" ] && start_unudhcpd
+}
+
+myeos_udc_there() {
+	[ ! -d "$MYEOS_UDC_DIR" ] || [ -n "$(ls "$MYEOS_UDC_DIR" 2> /dev/null)" ]
+}
+
+setup_usb_network() {
+	local i
+	if myeos_udc_there; then
+		myeos_usb_network_now
+		return
+	fi
+	: > /tmp/myeos-usb-waiting
+	{
+		i=0
+		while ! myeos_udc_there && [ $i -lt 500 ]; do
+			sleep 0.02
+			i=$((i + 1))
+		done
+		echo "myeos: the USB controller came $((i * 20)) ms after the USB network's step; set up now" > /dev/kmsg
+		myeos_usb_network_now late
+		rm -f /tmp/myeos-usb-waiting
 	} > /dev/null 2>&1 &
 }
 

@@ -907,7 +907,13 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   initramfs also reads systemd's program, libraries and unit files into
   memory just before it starts systemd, which waited for the disk at each
   (7 December): systemd's first job 0.49 s after the switch instead of
-  1.05 s, the lock screen at 8.5 s.
+  1.05 s, the lock screen at 8.5 s. The same reader then goes on to the
+  files the services, the session and the shell open, and journald's move
+  of the early log to `/var` no longer holds up sysinit.target: the shell's
+  unit 0.2 s sooner, the lock screen 0.1 s sooner (five restarts each,
+  before and after in turn). The initramfs waits beside the boot for a USB
+  controller the kernel registers late, so the USB network is always set up
+  there.
 - **Starting services after the lock screen was tried and dropped.** A
   target started once the shell was showing took networking, the phone
   stack, Bluetooth and ten other services out of the start; the lock screen

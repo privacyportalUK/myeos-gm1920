@@ -1,6 +1,6 @@
 #!/bin/sh
-# MyeOS (myeos-boost): a systemd generator that takes two waits out of the start, so the session starts sooner.
-# It writes copies of three of systemd's units, each with one ordering removed, into the generator
+# MyeOS (myeos-boost): a systemd generator that takes waits out of the start, so the session starts sooner.
+# It writes copies of some of systemd's units, each with one ordering removed, into the generator
 # directory, where they take the place of the units in /usr/lib/systemd/system (a unit of the same name in
 # /etc/systemd/system still wins). Copies are made at every start and daemon-reload from the installed
 # units, so they follow systemd's updates; when an ordering is no longer there, no copy is written.
@@ -16,6 +16,15 @@
 #                                   own API filesystem mounts do at the start. /tmp, waiting for the zram
 #                                   swap, came inside that second; without the wait it is mounted in the
 #                                   same pass as those filesystems, before the limit applies.
+#   systemd-journal-flush.service   Before=systemd-tmpfiles-setup.service: journald's move of the early log
+#                                   into /var/log/journal (0.1 to 0.5 s, most of it waits for the disk at
+#                                   scattered pages of the journal file, longer while other files are
+#                                   being read) held up tmpfiles-setup, sysinit.target and everything
+#                                   after it in about half of the starts. The order is there so that
+#                                   tmpfiles sets the modes and ACLs of a journal directory that journald
+#                                   has just made; so it is kept until this machine's journal is there
+#                                   (the first start). After that the directory's default ACLs give a new
+#                                   journal file the same access, and tmpfiles goes over them at each start.
 # and, when there is no /var/lib/machines.raw, masks var-lib-machines.mount (systemd-machined's container
 # image, wanted by machines.target): its condition would fail, but only once the same limit had passed,
 # and local-fs.target, so everything after it, waited for it.
@@ -42,6 +51,9 @@ copy systemd-user-sessions.service "$(drop After 'network\.target')"
 copy systemd-coredumpd.service "$(drop Before 'sysinit\.target')"
 copy systemd-coredump-register.service "$(drop Before 'sysinit\.target')"
 copy tmp.mount "$(drop After 'swap\.target')"
+mid=$(cat /etc/machine-id 2> /dev/null)
+[ -n "$mid" ] && [ -e "/var/log/journal/$mid/system.journal" ] &&
+	copy systemd-journal-flush.service "$(drop Before 'systemd-tmpfiles-setup\.service')"
 [ -e /var/lib/machines.raw ] || [ -e /etc/systemd/system/var-lib-machines.mount ] ||
 	ln -sf /dev/null "$out/var-lib-machines.mount"
 exit 0

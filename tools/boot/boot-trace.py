@@ -138,7 +138,10 @@ def summary(ev, stacks, t0, t1, marks):
             while a < b:
                 i = int((a - t0) / step)
                 e = min(b, t0 + (i + 1) * step)
-                use[i][0 if cpu < 4 else 1] += e - a
+                if e <= a:  # a is on a step's edge, and rounding put it in the step before
+                    i += 1
+                    e = min(b, t0 + (i + 1) * step)
+                use[min(i, nb - 1)][0 if cpu < 4 else 1] += e - a
                 a = e
     print('\nCPU use per 250 ms (busy cores: little A55 of 4, big A76 of 4):')
     for i, (l, b) in enumerate(use):

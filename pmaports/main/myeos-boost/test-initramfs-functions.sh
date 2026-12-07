@@ -72,7 +72,7 @@ a=$(now); check_keys; b=$(now)
 # start goes on when the shell is left. debug_shell and the buzzer are stand-ins here.
 debug_shell() { echo shell >> "$t"/shell-calls; }
 beebzzr() { echo "buzz $*" >> "$t"/shell-calls; }
-shell_calls() { tr '\n' '|' < "$t"/shell-calls 2>/dev/null; }
+shell_calls() { [ -e "$t"/shell-calls ] && tr '\n' '|' < "$t"/shell-calls; }
 rm -f /tmp/debug_shell_exited "$t"/shell-calls
 check_keys
 [ -z "$(shell_calls)" ] && ok "no key, an ordinary start: no rescue shell" || bad "rescue shell without a reason: $(shell_calls)"
@@ -92,6 +92,42 @@ for k in up down; do
 	case "$(shell_calls)" in *shell*) ok "a volume-$k key seen before the check opens the rescue shell" ;; *) bad "volume-$k seen earlier was ignored" ;; esac
 done
 rm -f /tmp/debug_shell_exited
+
+# 1c. the USB network: set up at once when the USB controller is there, and beside the boot, as soon as
+# it comes, when it is not. The set-up itself is a stand-in here (the real one would rebuild the phone's
+# USB gadget), and the controllers are looked for in a directory of the test's.
+myeos_usb_network_now() { echo "setup ${1:-at-once}" >> "$t"/usb-calls; }
+usb_calls() { [ -e "$t"/usb-calls ] && tr '\n' '|' < "$t"/usb-calls; }
+if [ -e /tmp/myeos-usb-waiting ]; then
+	bad "/tmp/myeos-usb-waiting exists: remove it first"
+else
+	mkdir "$t"/udc; : > "$t"/udc/a600000.usb
+	MYEOS_UDC_DIR=$t/udc setup_usb_network
+	[ "$(usb_calls)" = "setup at-once|" ] && [ ! -e /tmp/myeos-usb-waiting ] && ok "USB controller there: the network is set up at once" \
+		|| bad "USB controller there, but: '$(usb_calls)'"
+	rm -f "$t"/usb-calls "$t"/udc/a600000.usb
+	a=$(now); MYEOS_UDC_DIR=$t/udc setup_usb_network; b=$(now)
+	[ -z "$(usb_calls)" ] && [ -e /tmp/myeos-usb-waiting ] && [ "$(took "$a" "$b" | tr -d .)" -lt 10 ] \
+		&& ok "no USB controller yet: the step returns at once ($(took "$a" "$b") s) and nothing is set up" \
+		|| bad "no USB controller yet, but: '$(usb_calls)' after $(took "$a" "$b") s"
+	sleep 0.3
+	[ -z "$(usb_calls)" ] && ok "still waiting 0.3 s later" || bad "set up without a controller: '$(usb_calls)'"
+	: > "$t"/udc/a600000.usb
+	sleep 0.3
+	[ "$(usb_calls)" = "setup late|" ] && [ ! -e /tmp/myeos-usb-waiting ] && ok "the controller comes: the network is set up then, with the DHCP server" \
+		|| bad "the controller came, but: '$(usb_calls)'"
+	# the rescue shell waits for a set-up that is still waiting
+	rm -f "$t"/usb-calls "$t"/udc/a600000.usb "$t"/shell-calls /tmp/debug_shell_exited
+	MYEOS_UDC_DIR=$t/udc setup_usb_network
+	( sleep 0.4; : > "$t"/udc/a600000.usb ) &
+	a=$(now); MYEOS_UDC_DIR=$t/udc MYEOS_CMDLINE=$t/cmdline-recovery check_keys; b=$(now)
+	case "$(shell_calls)" in *shell*) [ "$(usb_calls)" = "setup late|" ] && [ "$(took "$a" "$b" | tr -d .)" -ge 35 ] \
+		&& ok "the rescue shell opens once the late USB network is set up ($(took "$a" "$b") s)" \
+		|| bad "the rescue shell did not wait for the USB network: '$(usb_calls)' after $(took "$a" "$b") s" ;;
+	*) bad "no rescue shell" ;; esac
+	rm -f /tmp/debug_shell_exited /tmp/myeos-usb-waiting
+	dmesg | tail -n 5 | grep -q "myeos: the USB controller came" && ok "and the kernel log says the controller was late" || bad "no line in the kernel log"
+fi
 
 # 2. myeos_pmos runs postmarketOS's own version, then MyeOS's is back
 rm -f /tmp/debug_shell_exited

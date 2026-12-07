@@ -31,12 +31,17 @@
 # the rescue shell opened by a restart in the bootloader's recovery mode (myeos-rescue; check_keys in
 # initramfs-functions.sh), with `linux` in it to go on into MyeOS; and, for systemd's own start, its
 # program, libraries and unit files read into memory by the initramfs just before it starts systemd
-# (initramfs-warm-init.sh, with myeos-warm-init-list writing the list). See
+# (initramfs-warm-init.sh, with myeos-warm-init-list writing the list); and, from 7 December 2026, what the
+# services and the session open on the way to the shell read into memory by the same reader, straight
+# after systemd's files (`myeos-warm early`, from a second recorded list), the journal's move of the early
+# log to /var no longer holding up sysinit.target (myeos-unit-order), and the USB network still set up by
+# the initramfs when the kernel registers the USB controller a moment late (initramfs-functions.sh). See
 # docs/PERFORMANCE.md and docs/MYEOS-ANDROID.md, "How long a switch takes".
 #
 # Not yet built as a package: built on the phone with cargo and installed by
 # hand at the paths below (2 December 2026; the initramfs files on 4 December; myeos-warm, the
-# start boost, the D-Bus changes and the start-order changes on 6 December).
+# start boost, the D-Bus changes and the start-order changes on 6 December; the reader's second list, the
+# journal's order and the USB network's wait on 7 December).
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-boost
 pkgver=1.0.0
@@ -154,7 +159,7 @@ b0339c36b12a0b354d5d62bd9602acd2dc0e23d77c3cbb60b3f1497e35defd3fb1c3ad3d860a7e74
 81996b1755a42a254ddb2e8640302eeba1732bb6e324e66963fcf6e55875241c6736a3cdd0f35726dae37140d6725f0656f28529ca22afc50df10f71ff99a6be  boost-reset
 ad2adb957bc973e9604def09077028fcbfbc770ae277ac2d0a37f27ff9a70bd7092862fe0d6b063f15da83ea79edbaab6be7435258abb79d818f4639503843a3  myeos-boost.service
 d773abba5fbfa5dc4bc7f890a3249a5e0a977c061ed2713d248a1a47455480841123b9d7f48b18865d8a1f9f65e749245a063f68dc933ac87e06520a2ab980d6  99-zz-myeos-partitions.rules
-d3c93effc80f200a5153f70d4963586cf7cc54a7b2b433cd624c1c43febbb98311f311e3ada31f0588a439cdebba39919e54e4f49862fea58b53ed5e94581829  initramfs-functions.sh
+ada718dedc223c19910e989c74c625f5acb07975147953c4f47f596bc62f20ea9c532c3c2aa563eadbe7cff9e981b07f78633034126032f650117e5842f7b4b5  initramfs-functions.sh
 b5a03e5a44a500cf875b388435fdb692b1619102416e417aef66794ee893320968b23eb1d8d6f52b301188ea9c01f1692a33a848c235984ba725541d297be75a  50-myeos-boost.files
 b5a1b4899dc8746a692a5b776c813c6a5eef9b9aad1bb050eb515fcbb0164f6a3a323df9f6a88dff6ba706091d514284e4b0f66e55f700bf1e74987290aa30b0  50-myeos-boost.modules
 720306833ea8af9473b52e77156e0edbbb239924b4ef55510886d22be4decc6d60712e848030675e634f006c056ec7b7bac8637daab1f2f49d7dded864434a23  98-myeos-partitions.rules
@@ -165,15 +170,15 @@ df3dec80680db1b2bf851d844de3f63e76400cfa7013e4ca6e33d0cd5c7070b92ef0da7365521ed1
 f653e5465f15e042fa13c1d6440a7c44fdb87bb321bdb718999d6fc28b1ae1f9c26b277421f5b9cd98a147c3e4b2a6a6338a281fc8516bf80fad37c475695550  udev-trigger-devices.conf
 e82524044dfc39d264bd318e4a4a849c94968280137006d62dc8b15fae8b3a3606040b30f0c13775ea5a4f85699921d15b8ae5bcd2ae217d5b96465a753c4042  myeos-pulseaudio.service
 dcb9c74c97c6716734aded9d48911cba6c467b02a76226c6ee92dc0d6694cc6aa1fa79a609128bd58fd55f9ded4a4c14b2948ca40a4860e5f63992de2269cded  myeos-gvfs-early.service
-aa99e8bc1c1af22a7e176a6de32d6371430bbe82911d9cb19334335105cc16aa2d6e7849a5a7c9e019fa08ce5bd0113ed8fd781073c116f24741fbae2b5b3592  warm.rs
-e985b0deb9f4f9d74f16b92b4566b793440568d4d8c218e45cd33c687b19f869c22c474c097ac92c0bbb694d594349c196e0de942f7e066962eaa6d1d297a467  myeos-warm.service
+741a0b456daad123a50a3b4428babd4ea8701bad14a377e267be8c700ebdc4cc66175a53e6f21b5ece223578a63f2950944a4f47c8543204556aaef24a255564  warm.rs
+716e8315ddaf0ffd783b5397f2332a22097974bdf3126aa122125c6d3084e0f86ce5377494522975c2a07c8c2b7ecc728576926dda748d0535e8ee9671d998aa  myeos-warm.service
 38dfdde2a25b5b160db6bb1a2c3fc4c5154a44a150464ffeeac0c18b4e0f98d3ebb123a69a4dd6a6f2aee267aa6806884912c471413099680cced01b442f1864  myeos-xdg-config.conf
 f5619389af5d64c755e304a5691246ab08b6d4f49bba7da94b10d2ed78dbbab8ad4be10e82f42535741200674eb33b498076f93bdeeb2b8a515927f3abf8718c  polkit-gnome-hidden.desktop
-10b9317a1a6aa28ceb271bad8a1a19d219239d5a4185b013c32399d2ab3bcfdd0d9d3fffac32fe50cc20a5c8acf3052fa458c6a1a2849ffe5ecd70cac63af777  myeos-unit-order
+2837ede97ff179288a3171799b846d39d9047098bfaf734791e501517a9b0f5bd2f77240ee6af467e636a38343b119e003a48c05a6a0fa33f7093ba92b6f8805  myeos-unit-order
 bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe64348b7ff3ea80450cf1bc91dd4ae74861bfc3212b2ac402f89  myeos-flatpak.conf
 735fc958cd8f6ef65e51351a21a13aceb5854bae225fc817777c9112b72802f865a75518e7da49aca85b036e6bbb9318bddb9c3deb6974fad8f298bdfc861a75  gnome-software-no-fwupd.conf
 78e568eed3f8d28d73d00043cbe4d441d86b60b7047617e33e1db5d8343f39a897cde94058c5243687f6fcb8e3d3f01c15345fb95a7a6a2b50245a7daed7c1ea  initramfs-udev-settle.sh
 7ffc5a5c7bb1a3acdcf04ddf9f7a0b95bb60043ffddb5ee0883968b1bbf8d0bad6121ce44329d37162922d6c9fe239fb4fdc66fbd9c87ca08ebfff11cbaf8a09  myeos-rescue
-82e8ad8698b22d30ddfa61eb90b188f486bd3735c39a7a11d3bae9ed13272ff01b9786c8b64386cda05dac6e826ae71edcac80c7af51435c91140c626ac1943c  initramfs-warm-init.sh
+4245d05c7a2adb215e64429d264088f9870f02b734e3156bcfeaf584496a6b361c1c76047d7fb940a7b06a63bf849858ee93c4963331414879cd164e9363865d  initramfs-warm-init.sh
 616d0ddd038d79caa23f93207159765db2163a296dc716f359083b4e512173e1abc606464587fa4fcdbc06e4a5e90c3d5d271b39403eb98295b9df6161658a25  myeos-warm-init-list
 "

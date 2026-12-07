@@ -380,6 +380,106 @@ the shell's unit at 5.71 s, the lock screen at 8.54 s on average (8.43 to
   disks (61 of its 160 device units) taken away by marking them untracked: the
   shell's unit at 6.25 s against 6.26 s over twelve restarts.
 
+## The services' files, the journal's move and the USB controller (7 December 2026)
+
+**Reading on from systemd's files.** `myeos-warm record` now writes a second
+list beside the shell's, `boot.list`: every file opened on the root filesystem
+before the shell's first open, with the parts of each that were in memory once
+the shell had started (about 2,400 files and 360 MB; the journal and the lists
+themselves are left out). The initramfs hook now starts `myeos-warm early`
+inside the root filesystem (`chroot`) in place of its `xargs cat`: it reads
+systemd's 506 files, then the boot list's parts, then the shell list's, in
+order, as one reader at normal priority, and leaves alone what is already in
+memory. On a start that records, the two recorded lists are not read. The unit
+still reads what is missing of the shell's list at idle priority and looks at
+both lists for files an update has changed (the next start then records
+again). Without the program, the hook reads the first list as before.
+
+A traced start, and comparisons of four ordinary restarts each, in turn
+(`boot_a` rewritten for each; times after the switch to the root filesystem,
+which itself came between 2.0 and 2.6 s after the kernel's start):
+
+- **systemd's files first, with nothing before them.** A first version looked
+  at every listed file before reading any, to leave everything alone if an
+  update had changed one. That is 3,700 inodes read one at a time, 0.4 s, and
+  systemd's own files came after it: its first job at 0.73 s instead of
+  0.48 s. Now a changed file is found as it is opened, at no cost.
+- **One reader.** Three at once had everything in memory by about 4.2 s after
+  the kernel's start instead of 5.6 s, and the lock screen came no sooner
+  (6.30 s against 6.21 s). From about 3 s to the shell the boot is short of
+  CPU, not of disk: mostly six to seven of the eight cores were busy in the
+  trace. And journald's move of the early log (below) took half as long again
+  beside three readers.
+- **The shell's list too.** When `early` left it to the unit, the unit's
+  reads, at idle priority, were held back behind `early`'s until it had
+  finished; in one start of ten they ended 1.4 s after the shell had started
+  and the lock screen came 0.5 s later.
+
+**journald's move of the early log.** `systemd-journal-flush.service`
+(`journalctl --flush`) has journald copy what it has logged so far from
+`/run/log/journal` into the journal file in `/var`, about 1,100 entries. For
+each field of each entry it follows chains through the file, so it waits for
+the disk at pages all over it (0.42 s of page-fault waits in the traced start),
+the more the larger the file: 0.07 to 0.14 s just after the file is rotated,
+0.55 to 0.63 s shortly before (it rotates at about 60 MB), and a third more
+while the reader is reading. The unit is ordered before
+`systemd-tmpfiles-setup.service`, and so before sysinit.target, so that
+tmpfiles sets the modes and ACLs of a journal directory journald has just
+made. `myeos-unit-order` now takes that order out once this machine's journal
+is there (the directory's default ACLs give a new journal file the same
+access, and tmpfiles goes over them at each start); on a first start the order
+is kept. In one start the move ran from 2.89 to 3.68 s while tmpfiles-setup
+finished at 2.95 s and sysinit.target was reached at 3.39 s, as soon as udev's
+replay and the two units it starts last (the backlight's and the console's)
+were done. Compared alone over two restarts each, with the journal large
+(the move 0.46 to 0.63 s): the lock screen at 6.32 and 6.50 s against 6.46
+and 6.60 s.
+journald answers nothing for as long as the move takes; what is logged
+meanwhile waits in its sockets.
+
+**The USB controller, a moment late.** In one of the day's restarts the phone
+came up without its USB network link to a Mac whose screen was locked. The
+kernel registers the USB controller on its own, usually before `/init` starts;
+in that start its deferred probing of the USB PHY ran at 0.79 s, after `/init`
+(0.73 s). postmarketOS sets the USB network up straight after `setup_udev` and
+leaves it out for the whole start when the controller is not there. While
+`setup_udev` waited for udev, the controller always was; since 6 December it
+no longer waits. Without the initramfs's gadget, `myeos-usb-fixed-mac.service`
+had nothing to give the fixed address to, usb-signaller made a gadget of its
+own under a new random address, and a locked Mac does not connect a network
+device it has not seen. `setup_usb_network` (in `initramfs-functions.sh`) now
+waits for the controller beside the boot when it is not there yet, sets the
+network up then and says so in the kernel log ("myeos: the USB controller
+came ... ms after the USB network's step"); the rescue shell waits for that.
+Checked by `test-initramfs-functions.sh` and with a start from a test image
+that showed the controller 0.3 s late: the gadget was made at 1.18 s, the
+fixed address was given and the link came up with the Mac locked. In the 22
+ordinary restarts since, the controller was there in time.
+
+Five ordinary restarts each, the state before (with the USB network's wait)
+and the final one in turn:
+
+| after the switch to the root filesystem | before | now |
+|---|---|---|
+| session c1 to the user manager ready | 0.67 s | 0.61 s |
+| GNOME Shell's unit starts | 3.63 s (3.52 to 3.71) | 3.42 s (3.33 to 3.52) |
+| from there to the lock screen | 2.82 s | 2.92 s |
+| lock screen | 6.45 s (6.35 to 6.53) | 6.35 s (6.14 to 6.49) |
+
+After the kernel's start the lock screen came at 8.52 s on average instead of
+8.65 s (the journal had just been rotated, so its move was short in both). The
+shell's unit starts 0.2 s sooner and half of that is lost again in the shell's
+own start, which then runs beside more of the services' start. The difference
+at the lock screen is within the spread of one such round; the rounds of four
+before it gave 0.12 s for the reader alone, twice, and 0.22 s for the reader
+with the journal's order. No unit failed in any of the 54 restarts. Written
+to `boot_a`; the image from before is
+`/var/lib/boot_a-before-read-ahead.img`. Not tried: the rescue shell with this
+image (its part of the USB network's wait was run by the test script only).
+
+`boot-trace.py summary` no longer hangs when a task's run ends exactly on the
+edge of one of its 250 ms steps.
+
 ## Still open
 
 - udev still uses about 4.3 s of CPU in a boot: the 526 devices it replays
@@ -392,10 +492,15 @@ the shell's unit at 5.71 s, the lock screen at 8.54 s on average (8.43 to
   for the user manager, the price of some 470 units and a dozen unit
   directories. Fewer units would be the way (systemd 262 starts about twenty
   sockets for services a phone has no use for).
-- The daemons systemd starts next still wait for their own code to be read in
-  (journald 0.34 s, NetworkManager 0.19 s, GDM 0.09 s in one traced start);
-  the same reading ahead could cover them.
-- sysinit.target now waits for units udev's replay starts late (the
-  backlight's) and for the journal's flush to `/var` through
-  `systemd-tmpfiles-setup`.
+- From about 3 s after the kernel's start to the shell the boot is short of
+  CPU: six to seven of the eight cores are busy, and what is saved before the
+  shell is partly lost in the shell's own start. Less to start is what would
+  help now.
+- sysinit.target waits for udev's replay of the devices (0.7 s) and for the
+  two units it starts last, the backlight's and the console's.
+- journald's move of the early log no longer holds the start up, but takes
+  0.1 to 0.6 s of journald's time, the more the larger the journal file (it
+  rotates at about 60 MB; `SystemMaxUse=1G`). A smaller file would cap it.
+- The programs that start before `myeos-warm`'s recording does (journald's and
+  udevd's own) are in neither list.
 - accountsservice's timer before GDM's session.
