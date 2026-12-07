@@ -113,18 +113,43 @@ PYEOF
 fi
 got=$(ping -c "$N" -i 0.3 -W 2 -I "$DEV" 1.1.1.1 2>&1 | sed -n 's/.* \([0-9]*\) packets received.*/\1/p')
 echo "pings to 1.1.1.1 answered: ${got:-0} of $N"
+# A web page over plain HTTP and a TLS handshake, both from 1.1.1.1. A connection that opens proves
+# nothing: an operator that keeps a SIM off the internet (no credit or data allowance, data barred)
+# may still accept it, answer plain HTTP with a redirect to its own site and let TLS hang. That is
+# what Tesco Mobile did on 7 December 2026 (a 302 to tescomobile.com; the TLS handshake timed out).
 python3 - "$DEV" <<'PYEOF'
-import socket, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, sys.argv[1].encode())
-s.settimeout(8)
+import re, socket, ssl, sys
+def sock():
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, sys.argv[1].encode())
+    s.settimeout(8)
+    return s
+s = sock()
 try:
     s.connect(("1.1.1.1", 80))
-    s.sendall(b"GET / HTTP/1.0\r\nHost: 1.1.1.1\r\n\r\n")
-    ok = s.recv(64).startswith(b"HTTP/")
-except OSError:
-    ok = False
-print("web page fetched:         %s" % ("yes" if ok else "no"))
+    s.sendall(b"GET / HTTP/1.1\r\nHost: one.one.one.one\r\nConnection: close\r\n\r\n")
+    head = s.recv(4096).decode("latin1")
+    status = head.split("\r\n")[0] or "no answer"
+    # only the host: the rest of an operator's redirect may carry the line's identity
+    loc = re.search(r"(?im)^location:\s*https?://([^/?:\s]+)", head)
+    where = loc.group(1) if loc else None
+    if where and not where.endswith("one.one.one.one"):
+        status += ", sent to " + where + ": the operator's redirect, not the page"
+    elif where:
+        status += " (to the HTTPS page, as it should be)"
+except OSError as e:
+    status = "failed (%s)" % e
+s.close()
+print("web page over HTTP:       %s" % status)
+s = sock()
+try:
+    s.connect(("1.1.1.1", 443))
+    t = ssl.create_default_context().wrap_socket(s, server_hostname="one.one.one.one")
+    print("HTTPS (TLS handshake):    yes, %s" % t.version())
+    t.close()
+except (OSError, ssl.SSLError) as e:
+    print("HTTPS (TLS handshake):    no (%s)" % e)
+    s.close()
 PYEOF
 
 sleep 40

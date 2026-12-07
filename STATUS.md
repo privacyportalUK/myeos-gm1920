@@ -25,7 +25,7 @@ depend on them say so.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
 | SIM, LTE registration | One slot on UIM1; see README "Modem" | Confirmed by the owner (signal bars) |
-| Mobile data | LTE connects. Ping, DNS and HTTPS worked with Wi-Fi off on 26 November. On 29 November, roaming on Vodafone Spain, the operator's own servers answer and nothing on the internet does: the network keeps the SIM off the internet while it roams (`docs/5G.md`, stage 5, second step). To be checked again on the home network | Checked from the system |
+| Mobile data | LTE connects. Ping, DNS and HTTPS worked with Wi-Fi off on 26 November. On 29 November, roaming on Vodafone Spain, the operator's own servers answer and nothing on the internet does: the network keeps the SIM off the internet while it roams (`docs/5G.md`, stage 5, second step). On the home network (Tesco Mobile on O2, 7 December) the network sends every web request to tescomobile.com and lets nothing else out, on both systems, since the test SIM's data ran out on 2 December; Android also had its mobile data switch off (now on). See `docs/5G.md`, "Mobile data and 5G on both systems, checked again" | Checked from the system |
 | Calls | Voice call both ways | Confirmed by the owner |
 | SMS | Sent and received | Confirmed by the owner |
 | Battery and charging | bq27411 gauge; 4.35 V float, 1.95 A, with the `qcom_smbx` fix. About 1.9 A from a wall charger; a computer's 500 mA port does not keep up with the phone in use | Checked from the charger registers; charge rate read from the gauge |
