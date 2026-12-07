@@ -474,8 +474,18 @@ at the lock screen is within the spread of one such round; the rounds of four
 before it gave 0.12 s for the reader alone, twice, and 0.22 s for the reader
 with the journal's order. No unit failed in any of the 54 restarts. Written
 to `boot_a`; the image from before is
-`/var/lib/boot_a-before-read-ahead.img`. Not tried: the rescue shell with this
-image (its part of the USB network's wait was run by the test script only).
+`/var/lib/boot_a-before-read-ahead.img` (and, beside the repository,
+`myeos-boot-images/boot_a-2026-12-07-before-read-ahead.img`).
+
+**The rescue shell with this image: entered, not left.** After the commit, a
+restart into the rescue shell (`tools/slot/rescue.sh enter`) worked: the shell
+answered over the USB network, with the gadget set up and nothing mounted.
+`rescue.sh linux` then did not bring MyeOS back: the phone left USB within
+seconds, as it does when the shell's serial port is taken out, and was on
+neither USB nor Wi-Fi for the twelve minutes it was watched (the battery was
+full). Not explained yet; the same step had worked three times that day with
+the image before. Until it is, treat leaving the rescue shell with this image
+as not working: a forced restart starts MyeOS as usual.
 
 `boot-trace.py summary` no longer hangs when a task's run ends exactly on the
 edge of one of its 250 ms steps.
