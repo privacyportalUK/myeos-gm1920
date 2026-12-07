@@ -311,9 +311,15 @@ to fit.
   Tried on 6 December from the running MyeOS and from the bootloader:
   the shell was open 1.2 s after the kernel's start with nothing mounted,
   and after `linux` MyeOS started with no telnet server or shell left
-  behind. The first time, the Mac took some minutes to bring the phone's
-  USB network up in the shell (it shows a different USB device there, with a
-  serial port added, and macOS had a question about it on screen).
+  behind. In the shell the phone shows the computer a different USB device
+  from MyeOS's (a serial port added, another network address), and a Mac
+  whose screen is locked when the phone enters the shell never brings that
+  device's network up, not even once unlocked: on 7 December the phone sat
+  in the shell for 25 minutes out of reach of telnet. The serial port does
+  come up (`/dev/cu.usbmodempostmarketOS*`), and `rescue.sh` uses it when
+  there is no network (`rescue-serial.py`; `RESCUE_SERIAL=1` to choose it);
+  `rescue.sh enter` says so when the Mac's screen is locked. `linux` typed
+  on the phone's own on-screen keyboard works whatever the computer does.
 
   The volume keys still work, but the key check now comes about 1.3 s after
   the kernel's start (it was about 3 s before the initramfs stopped waiting
