@@ -11,6 +11,7 @@ PRODUCT_PACKAGES += \
     myeos-slot.conf \
     myeos-slot.rc \
     myeos-ssr.rc \
+    myeos-shutdown.rc \
     shutdownanimation.zip
 
 # init keeps SurfaceFlinger and the animation going while the system goes down, and plays

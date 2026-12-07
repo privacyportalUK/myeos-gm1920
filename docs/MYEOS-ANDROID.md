@@ -593,10 +593,10 @@ dialog to the other system's lock screen.
 
 | | MyeOS → Android | Android → MyeOS |
 |---|---|---|
-| The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December | about 5.3 s |
-| Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s |
+| The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December | about 5.3 s; 5.1 s on 7 December (the tile's way), **3.3 s** with the Bluetooth fix |
+| Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s; 6.9 to 7.9 s on 7 December |
 | The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it); 15.3 s on 7 December, **14.5 s** with the audio fix | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening; about 9 s on 7 December |
-| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s**, then 20.4 to 24.0 s on 7 December |
+| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s** on 7 December with `adb reboot`, 21.9 s the tile's way, **20.2 s** with the Bluetooth fix |
 
 MyeOS's own start after the changes of 5 December: the login screen's shell
 ready 11.7 s after the kernel's start on a restart, 12.3 s when coming from
@@ -989,8 +989,10 @@ about 5.5; aconfigd, the class path and the ART signature check (odsign,
   everything once after an update).
 - **Android to MyeOS came in at 20.4 to 20.7 s in three of the five round
   trips** after the update, and at 23.3 to 24.0 s in the other two; before
-  it, all four were 23.2 s. The difference is in Android's stop, which the
-  script does not log; not explained yet.
+  it, all four were 23.2 s. These used `adb reboot`, which skips Android's
+  own shutdown; the difference was init's 3 s wait at the end of the stop
+  (next section), most likely for the Bluetooth HAL, which with Bluetooth
+  still on sometimes ends on SIGTERM and sometimes not.
 - **Not changed, for now:**
   - Android's kernel takes 2.47 s to start init, against 0.72 s for
     MyeOS's. About 0.8 s of it is the battery gauge's driver
@@ -1009,6 +1011,43 @@ about 5.5; aconfigd, the class path and the ART signature check (odsign,
     longer waits for audioserver, it does not delay the start.
   - apexd (about 1 s), the ART signature check (0.45 s), zygote's preload
     (1.0 s) and the package manager (about 1 s) are Android's own.
+
+### Android's stop, 7 December 2026
+
+The tile restarts with `PowerManager.reboot()`: system_server's shutdown
+(the broadcast, the activity and package managers, then the radio, which
+takes 1.0 s to deregister) and then init's. Android's kernel has no pstore,
+so nothing of a stop survives it; `switch-time.sh` now restarts the tile's
+way (`svc power reboot`; `REBOOT=adb` for `adb reboot`) and watches the stop
+live: Android's log and kernel log streamed, and from the moment the
+shutdown is asked for, the services still running, every 0.2 s, from a root
+adb shell (init keeps adbd and logd until its wait for the others is over;
+`sys.powerctl` cannot be read, so system_server's exit marks init's
+takeover). The Mac notes when the phone leaves USB (Android shows it as
+"GM1920"), about when its kernel restarts.
+
+- **Init waited 3 s for the Bluetooth HAL at every stop; fixed.** When
+  system_server hands over (1.6 to 2.2 s after the restart is asked), init
+  sends SIGTERM to every service but the shutdown-critical ones, the
+  debugging ones and the shutdown animation's, and waits for them up to 3 s
+  (half of the default shutdown timeout) before SIGKILL. Some 100 services
+  end at once; the modem's peripheral manager (`vendor.per_mgr`) takes up to
+  1.5 s more to shut the modem and the secure processor down; Qualcomm's
+  Bluetooth HAL (`vendor.bluetooth-1-0-qti`) never ended, so init waited
+  the full 3 s and then killed it. Bluetooth itself is off by then.
+  `myeos-shutdown.rc` (vendor-extra) stops the HAL in init's `on shutdown`
+  step, as system_server hands over; `stop` sends SIGKILL, as init would 3 s
+  later. Build 20261207-2. Four stops against six before (the tile's way):
+  the phone left USB 3.3 s after the restart was asked instead of 5.1 s
+  (2.7 to 4.0), and Android to MyeOS took 20.2 s in all instead of 21.9 s.
+  In every stop the modem's storage write (`rmt_storage` "Done Write …
+  modem_fs") and its shutdown acknowledgement came before the phone went
+  down, as before.
+- **What is left of the stop** is system_server's own part (1.6 to 2.2 s,
+  1.0 s of it the radio's deregistration, which is worth keeping) and the
+  peripheral manager's modem shutdown (0 to 1.5 s); then about 0.4 s to the
+  restart. The bootloader after it takes 6.9 to 7.9 s, 5 s of it its
+  unlocked warning.
 
 ## Android's SAR sensor
 

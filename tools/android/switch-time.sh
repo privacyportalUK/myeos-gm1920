@@ -8,9 +8,11 @@
 #   MyeOS -> Android   `myeos-slot switch b` over SSH, as the tile does. Android's kernel start is the
 #                      computer's time when adb first answers, less Android's uptime then; Android's own
 #                      milestones (boot_progress_*, the boot animation's end) are read from its event log.
-#   Android -> MyeOS   the way back without the tile (docs/MYEOS-ANDROID.md): the slot request, then
-#                      `myeos-slot switch a` and `adb reboot`; MyeOS's kernel start from its uptime over
-#                      SSH, its lock screen from its journal.
+#   Android -> MyeOS   the way back without the tile (docs/MYEOS-ANDROID.md): the slot request and
+#                      `myeos-slot switch a`, then the restart as the tile does it (`svc power reboot`,
+#                      or with REBOOT=adb `adb reboot`); MyeOS's kernel start from its uptime over SSH,
+#                      its lock screen from its journal. Android's stop is streamed (stop-*.txt) until
+#                      adbd goes, and the moment the phone leaves USB is noted.
 #
 # Android's log is streamed from the moment adb answers: its buffers lose the early lines during the start,
 # and once Android sets its clock, `-v monotonic` times are off by a constant (switch-fixstream.py in the same
@@ -22,6 +24,8 @@ now() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
 log() { echo "$*" | tee -a "$OUT/times.txt"; }
 sub() { python3 -c "print(f'{$1 - $2:.2f}')"; }
 
+# FROM=android: Android is already running (adb root done); only the way back is timed
+if [ "${FROM:-myeos}" != android ]; then
 lk=$(ssh -o ConnectTimeout=5 myeos 'loginctl show-session c1 -p LockedHint --value' 2>/dev/null)
 [ "$lk" = yes ] || { echo "MyeOS session not locked ($lk): not switching"; exit 1; }
 
@@ -77,12 +81,34 @@ PY
 python3 "$(dirname "$0")/switch-fixstream.py" "$OUT/stream.txt" > "$OUT/fixed.txt"
 a=$(grep -m1 -o "initialization done in [0-9.]* ms" "$OUT/fixed.txt"); s=$(grep -m1 -o "StartAudioService took to complete: [0-9]*ms" "$OUT/fixed.txt")
 log "audioserver: ${a:-?}; system_server: ${s:-?}"
+fi
 
 # --- Android -> MyeOS
+# REBOOT=svc (the default) restarts the way the tile does, through PowerManager (Android's orderly
+# shutdown, with its animation); REBOOT=adb with `adb reboot`, which goes to init directly.
+# Android's log and kernel log are streamed until adbd is stopped, and the Mac watches for the phone
+# leaving USB (Android's USB device is "GM1920"), which is about when its kernel restarts.
+REBOOT=${REBOOT:-svc}
+$A logcat -b all -v monotonic > "$OUT/stop-logcat.txt" 2>&1 &
+$A shell dmesg -w > "$OUT/stop-dmesg.txt" 2>&1 &
+sleep 1
 t1=$(now)
 $A shell 'setprop sys.myeos.slot.request "a manual"; /vendor/bin/myeos-slot switch a' > "$OUT/switch-a.txt" 2>&1
 t1b=$(now)
-$A reboot > /dev/null 2>&1 &
+upr=$($A shell 'cut -d" " -f1 /proc/uptime' 2>/dev/null | tr -d '\r'); t1c=$(now)
+# From the moment the shutdown is asked for (sys.shutdown.requested; sys.powerctl, set when system_server
+# hands over to init, cannot be read), every 0.1 s: Android's uptime, whether system_server is still there,
+# and the services still running. adbd and logd are kept until init's wait for the others is over.
+$A shell 'while [ -z "$(getprop sys.shutdown.requested)" ]; do sleep 0.05; done
+	while :; do echo "$(cut -d" " -f1 /proc/uptime) ss=$(pidof system_server) $(getprop | sed -nE "s/^\[init\.svc\.([^]]*)\]: \[(running|stopping|restarting)\]$/\1/p" | tr "\n" " ")"; sleep 0.1; done' > "$OUT/stop-services.txt" 2>&1 &
+# BEFORE_REBOOT: a command run on Android as root just before the restart (for trying things)
+[ -n "${BEFORE_REBOOT:-}" ] && $A shell "$BEFORE_REBOOT" > /dev/null 2>&1 && log "before the restart: $BEFORE_REBOOT"
+if [ "$REBOOT" = adb ]; then $A reboot > /dev/null 2>&1 & else $A shell svc power reboot > /dev/null 2>&1 & fi
+tgone=
+for i in $(seq 1 1200); do
+	ioreg -p IOUSB -w0 | grep -q "GM1920" || { tgone=$(now); break; }
+	sleep 0.05
+done
 for i in $(seq 1 600); do
 	ssh -o ConnectTimeout=2 -o BatchMode=yes myeos true 2>/dev/null && break
 	sleep 0.3
@@ -90,6 +116,32 @@ done
 tm=$(now); upm=$(ssh -o ConnectTimeout=5 myeos 'cut -d" " -f1 /proc/uptime')
 km=$(sub "$tm" "$upm")
 log "android's slot switch took $(sub "$t1b" "$t1") s; myeos kernel start: $(sub "$km" "$t1") s after it began"
+# Android's last lines seen, on the Mac's clock (its uptime $upr at the Mac's $t1c)
+last() { awk '{t=$1; gsub(/[\[\]]/, "", t); if (t ~ /^[0-9.]+$/ && t+0 < 1e6) l=t} END {print l}' "$1"; }
+lk=$(sed -E 's/^\[ *//' "$OUT/stop-dmesg.txt" | last /dev/stdin)
+python3 "$(dirname "$0")/switch-fixstream.py" "$OUT/stop-logcat.txt" > "$OUT/stop-fixed.txt" 2>/dev/null
+ll=$(last "$OUT/stop-fixed.txt")
+rel() { [ -n "$1" ] && python3 -c "print(f'{$1 - $upr:.2f}')" || echo "?"; }
+# the services init was still waiting for, and until when (Android's uptime less the restart's moment)
+python3 - "$OUT/stop-services.txt" "$upr" <<'PY' | tee -a "$OUT/times.txt"
+import sys
+up = float(sys.argv[2]); take = None; seen = {}; n0 = 0
+for l in open(sys.argv[1], errors='replace'):
+    f = l.split()
+    if len(f) < 2 or not f[0].replace('.', '').isdigit() or not f[1].startswith('ss='): continue
+    t = float(f[0]) - up
+    if take is None and f[1] == 'ss=':
+        take, n0 = t, len(f) - 2
+    if take is not None:
+        for s in f[2:]: seen[s] = t
+if take is not None:
+    late = sorted(((t, s) for s, t in seen.items() if t > take + 0.5), reverse=True)
+    print(f"system_server gone (init takes over) at +{take:.2f} s with {n0} services running; still running after +{take + 0.5:.2f} s: " +
+          (", ".join(f"{s} (to +{t:.2f})" for t, s in late[:10]) or "none"))
+else:
+    print("stop-services.txt: system_server never seen gone")
+PY
+log "stop ($REBOOT): last kernel line seen +$(rel "$lk") s, last log line +$(rel "$ll") s, off USB +$([ -n "$tgone" ] && sub "$tgone" "$t1c" || echo "?") s, myeos kernel +$(sub "$km" "$t1c") s (all after the reboot was asked)"
 for i in $(seq 1 100); do
 	r=$(ssh -o ConnectTimeout=3 myeos 'journalctl -b -q -o short-monotonic | grep -m1 "autolock@myeos: locked" | cut -c2-13' 2>/dev/null)
 	[ -n "$r" ] && break

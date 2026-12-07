@@ -1,0 +1,10 @@
+# MyeOS Android: a quicker stop, so the switch to MyeOS Linux comes sooner.
+# When system_server has finished its part of a shutdown it hands over to init, which sends SIGTERM to the
+# services and waits for them, up to 3 s (half of the default shutdown timeout), before it sends SIGKILL.
+# Qualcomm's Bluetooth HAL does not end on SIGTERM, so every stop waited the full 3 s for it, after the modem's
+# shutdown (the peripheral manager, about 1.5 s) had long finished (7 December 2026). Bluetooth itself is off
+# by then (system_server turns it off first), and init would kill the HAL anyway when the 3 s are up: stopping
+# it here, as init takes over ("on shutdown" runs just before init's own steps), only ends the wait sooner.
+# `stop` sends SIGKILL.
+on shutdown
+    stop vendor.bluetooth-1-0-qti
