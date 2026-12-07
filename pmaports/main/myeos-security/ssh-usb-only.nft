@@ -1,0 +1,18 @@
+#!/usr/sbin/nft -f
+# MyeOS (myeos-security): SSH over the USB cable only (docs/SECURITY.md, "SSH").
+#
+# In force while /etc/nftables.d/49_myeos-ssh-usb-only.nft links here: "myeos-ssh wifi off" makes the
+# link and loads this, "myeos-ssh wifi on" removes both. A table of its own, looked at before
+# postmarketOS's filter table: a drop here is final whatever that table accepts later (its 50_sshd.nft
+# accepts port 22 from anywhere), and an accept here only hands the packet on to it. Loaded and removed
+# on its own, so the rest of the firewall is never reloaded for it.
+table inet myeos_ssh
+delete table inet myeos_ssh
+table inet myeos_ssh {
+	chain input {
+		type filter hook input priority -10; policy accept;
+		iifname "lo" accept
+		iifname "usb*" accept
+		tcp dport 22 drop comment "MyeOS: SSH only over USB (myeos-ssh wifi on allows other networks)"
+	}
+}

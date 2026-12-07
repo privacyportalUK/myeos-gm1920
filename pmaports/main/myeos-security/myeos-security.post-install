@@ -1,0 +1,8 @@
+#!/bin/sh
+# First install: SSH over the USB cable only until the owner says otherwise (myeos-ssh wifi on), and
+# the SSH server takes the keys-only settings. Neither can be done while an image is being built (no
+# firewall, no service manager); there the link alone is made and both take effect at the first start.
+/usr/sbin/myeos-ssh wifi off > /dev/null 2>&1 || :
+systemctl daemon-reload 2> /dev/null || :
+systemctl try-reload-or-restart sshd.service 2> /dev/null || :
+exit 0

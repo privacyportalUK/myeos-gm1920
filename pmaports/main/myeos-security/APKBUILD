@@ -1,17 +1,20 @@
-# MyeOS security features: auto-reboot, the duress credential, and starting
+# MyeOS security features: auto-reboot, the duress credential, starting
 # straight into the owner's session locked (automatic login: myeos-autologin,
-# the autolock@myeos extension, start-locked and its two user units).
+# the autolock@myeos extension, start-locked and its two user units), and SSH
+# by key only, over the USB cable only unless the owner allows other networks
+# (myeos-ssh).
 # Design and threat model: docs/SECURITY.md in the repository.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-security
 pkgver=1
-pkgrel=3
-pkgdesc="MyeOS auto-reboot, duress credential and locked automatic login"
+pkgrel=4
+pkgdesc="MyeOS auto-reboot, duress credential, locked automatic login and SSH limits"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
 depends="busybox cryptsetup util-linux-misc blkid lsblk findmnt linux-pam gdm gnome-shell"
 options="!check"
+install="$pkgname.post-install $pkgname.post-upgrade $pkgname.pre-deinstall"
 source="
 	auto-reboot.sh
 	auto-reboot.conf
@@ -27,6 +30,10 @@ source="
 	myeos-lock-check.service
 	autolock-extension.js
 	autolock-metadata.json
+	sshd-keys-only.conf
+	ssh-usb-only.nft
+	sshd-myeos-ssh.conf
+	myeos-ssh.sh
 "
 
 package() {
@@ -54,6 +61,16 @@ package() {
 	local ext="$pkgdir"/usr/share/gnome-shell/extensions/autolock@myeos
 	install -Dm644 "$srcdir"/autolock-extension.js "$ext"/extension.js
 	install -Dm644 "$srcdir"/autolock-metadata.json "$ext"/metadata.json
+
+	# SSH: keys only; over USB only while /etc/nftables.d links to the rule file
+	# (the install scripts make the link at a first install, myeos-ssh after that)
+	install -Dm644 "$srcdir"/sshd-keys-only.conf \
+		"$pkgdir"/etc/ssh/sshd_config.d/40-myeos-keys-only.conf
+	install -Dm644 "$srcdir"/ssh-usb-only.nft \
+		"$pkgdir"/usr/share/nftables.avail/49_myeos-ssh-usb-only.nft
+	install -Dm644 "$srcdir"/sshd-myeos-ssh.conf \
+		"$pkgdir"/usr/lib/systemd/system/sshd.service.d/40-myeos-ssh.conf
+	install -Dm755 "$srcdir"/myeos-ssh.sh "$pkgdir"/usr/sbin/myeos-ssh
 }
 
 sha512sums="
@@ -71,4 +88,8 @@ e38ec9e96ed80f4ab820d2fecb172bfa65b293e578816f641dcf4135e2dc2cfa45508b5f9b6f9bda
 bbccd0a90aad3da31d6afe653948312e9075792b998dd3b1857495a2db3cd33b82b15a4a21901bd1f60a045c969aafc59a39a9027108f7a7262b99571a9504ed  myeos-lock-check.service
 a16e5a1f37b61f610eea95e62fc097d9d1c73768a9ade05f7ab48a376b53b26af59bbd064f60c2abcbb4405dbce6aa266cb6ca40029f080345a2d810a3c19b2d  autolock-extension.js
 d33b5e1d352138b414ae6221e83c73ab45bbc525a5500df2f072bff4e79842ec2b24e33e16d54d1ce9ac3006aba34352336e54d4cf666d8260f2edfa73386d66  autolock-metadata.json
+e1049addc9f356a857ebab1a51eee8e64029b46d2a1a1d6eb6681fdbba20d9f750231c3ffbca48c63a5d6505c302a09024412f52711dcf36fec65e806d335a80  sshd-keys-only.conf
+8ab04164cf21508069820ee407e34d24b51cbdcf111ce317508cddbd9c94e12ec78b14dd2b9a742e30192a2f4c2e6e85c34f43fe02d476faaed70ed1837a5fd1  ssh-usb-only.nft
+a735362b509c0254a5832c8f6553e7778b0bd9cc8219cc4ff1d39af49a068c3c0cb078bf954b9a8c5eadff547c5ffc7cf403535764dff6487f5e66f64eb8cd1b  sshd-myeos-ssh.conf
+519fe1093a640aa10520f3658c0d595b92764f7407af321e080d4c88fbdaf325e39b50e9be9b1a53b78093ce65e6cc2f6a3c304de67ebd63d270b2019e78f8f0  myeos-ssh.sh
 "

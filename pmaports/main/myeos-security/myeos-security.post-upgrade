@@ -1,0 +1,11 @@
+#!/bin/sh
+# $1 is the new version, $2 the one upgraded from. Before 1-r4 the package did nothing about SSH: coming
+# from there is a first install for it (USB only). Later upgrades keep the owner's choice.
+if [ "$(apk version -t "$2" 1-r4 2> /dev/null)" = "<" ]; then
+	/usr/sbin/myeos-ssh wifi off > /dev/null 2>&1 || :
+else
+	/usr/sbin/myeos-ssh apply > /dev/null 2>&1 || :
+fi
+systemctl daemon-reload 2> /dev/null || :
+systemctl try-reload-or-restart sshd.service 2> /dev/null || :
+exit 0

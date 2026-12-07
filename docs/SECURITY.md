@@ -1,4 +1,4 @@
-# Auto-reboot, duress credential and starting locked
+# Auto-reboot, duress credential, starting locked and SSH
 
 Two features modelled on GrapheneOS, adapted to what a Linux phone without a
 secure element can and cannot do. Package: `pmaports/main/myeos-security`.
@@ -182,6 +182,64 @@ What it costs:
   screen, were both tried and changed nothing measurable, so neither is in.
 
 To undo: `sudo myeos-autologin off`, then restart.
+
+## SSH: by key only, over the USB cable only (`myeos-ssh`)
+
+Until 7 December 2026 the phone's SSH server ran with OpenSSH's and
+postmarketOS's defaults: password logins accepted, and port 22 open on every
+network. On a phone the account's password is the unlock PIN, a few digits,
+and `sudo` asks for none on the development phone, so anyone on the same
+Wi-Fi who guessed the PIN, with none of the lock screen's limits, was root.
+
+Two things changed, both in `myeos-security`:
+
+- **Logins by key only, on every network.**
+  `/etc/ssh/sshd_config.d/40-myeos-keys-only.conf` turns off password and
+  keyboard-interactive logins and all root logins. An account with no line
+  in `~/.ssh/authorized_keys` cannot log in over SSH at all.
+- **The server is reached over the USB cable only**, unless the owner allows
+  other networks. `myeos-ssh wifi off` (the default at a first install)
+  drops port 22 from every interface but `usb*` and the loopback;
+  `myeos-ssh wifi on` lets Wi-Fi and any other network in again, still by
+  key only; `myeos-ssh status` shows what is in force, what is saved for the
+  next start, and how many keys each account has.
+
+How the limit is made:
+
+- The rule is a firewall table of its own (`inet myeos_ssh`, in
+  `/usr/share/nftables.avail/49_myeos-ssh-usb-only.nft`), looked at before
+  postmarketOS's filter table. A drop there is final whatever the filter
+  table accepts later (its `50_sshd.nft` accepts port 22 from anywhere), so
+  it does not depend on the order of postmarketOS's files or on its packages
+  putting that file back.
+- The saved choice is a link to that file in `/etc/nftables.d`. The firewall
+  includes it whenever it loads, and the SSH server's unit runs
+  `myeos-ssh apply` before the server starts, so the server never listens
+  without it, also where `nftables.service` is off or late.
+- The switch loads and removes only its own table; the rest of the firewall
+  is not reloaded for it.
+
+Checked on the phone on 7 December 2026:
+
+- the server offers `publickey` only (it offered
+  `publickey,password,keyboard-interactive` before);
+- with Wi-Fi off, a login from the Mac over Wi-Fi times out while one over
+  USB works; with it on, the Wi-Fi login works, by key;
+- the limit is still there after a reload of the whole firewall, after the
+  table was removed by hand and the SSH server restarted, and after a
+  restart of the phone (in force 11 s after the kernel's start, the first
+  moment it could be asked).
+
+`test-myeos-ssh.sh` runs the switch against a pretend root with stand-ins
+for the firewall and the server (42 cases).
+
+Not covered: `sudo` still asks for no password on the development phone, so
+whoever holds one of the keys, or runs as the user, is root. The
+initramfs's rescue shell (telnet over USB, only in recovery mode) is
+separate and unchanged.
+
+To undo: `sudo myeos-ssh wifi on` for the network limit; remove
+`40-myeos-keys-only.conf` and reload `sshd` for password logins.
 
 ## Not done yet
 

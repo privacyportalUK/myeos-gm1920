@@ -1,0 +1,4 @@
+#!/bin/sh
+# Leave no link to a rule file that is about to go, and no table nothing owns.
+/usr/sbin/myeos-ssh wifi on > /dev/null 2>&1 || :
+exit 0
