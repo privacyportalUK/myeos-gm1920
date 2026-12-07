@@ -542,8 +542,8 @@ MyeOS's animation while the other system starts.
   installed `boot_a` byte for byte before the change, and after it only the
   ramdisk differed (100 more frames, the script, and the module index,
   which now lists the 5G drivers in `updates`; none of the initramfs's four
-  modules is shadowed by them). The images from before are on the phone in
-  `/var/lib/myeos-before-anim-loop/` and on the Mac.
+  modules is shadowed by them). The image from before is on the Mac
+  (the phone's `/var/lib/myeos-before-anim-loop/` was removed on 7 December).
 - **MyeOS Android** shows the same frames
   (`branding/make-android-animation.sh` makes `bootanimation.zip` and
   `shutdownanimation.zip`, laid out as `myeos.script` lays them out):
@@ -731,9 +731,10 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   dd if=boot_a.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync
   ```
 
-  The images from before are on the phone as
+  The images from before were kept as
   `/var/lib/boot_a-before-initramfs-quick.img` and
-  `/var/lib/boot_a-before-pcie-wait.img`.
+  `/var/lib/boot_a-before-pcie-wait.img` (both on the Mac since 7 December,
+  see `tools/boot/README.md`, "Where the boot images from before are").
 - **Still in the initramfs, 2.6 s:** udev's first pass and settle 1.2 s;
   the framebuffer, Plymouth and the charge hold 0.75 s; the root
   filesystem's check and mount 0.3 s.
@@ -759,7 +760,8 @@ that leg's 24.5 s takes Android's stop as the 5.3 s measured in the morning.
   and the new in turn: the switch to systemd 1.30 s after `/init` instead
   of 2.67 s, GNOME Shell's unit at 6.31 s instead of 7.70 s, the lock
   screen at 9.16 s instead of 10.51 s. Then written to `boot_a` (the image
-  from before is `/var/lib/boot_a-before-initramfs-udev.img`): eight
+  from before, `boot_a-before-initramfs-udev.img`, is on the Mac since
+  7 December): eight
   ordinary restarts, the lock screen at 9.22 s on average (8.95 to 9.59).
   Every device has the same udev properties and links as before (151 block
   devices, 960 others compared). The key check now came too early to hit by

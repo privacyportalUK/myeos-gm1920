@@ -580,3 +580,18 @@ replaced the fixes' and the fixes were not loaded. `tools/shell/merge-overlays.s
 So every start measured from 6 December 20:18 on, the comparisons of 7 December included, ran without
 fixes 0013 to 0017 and with the shell's own start. The comparisons hold (both sides of each ran the same
 way); the absolute times will be somewhat lower with the fixes in.
+
+## Leftovers cleared and the journal kept small, 7 December 2026
+
+The root filesystem held 51.0 GB, 31 GB of it left over from the work of the days before. Removed, after
+every boot image and the whole journal had been copied to the Mac and checked there: six superseded MyeOS
+Android builds in `/var/tmp/myeos-android` (29.5 GB; the installed one, compared byte for byte with slot
+B, and the one before it stay), eight older `boot_a` backups (`tools/boot/README.md` lists where they are
+now), the animation files from before 3 December, the 178 MB profiling recording of 6 December and the
+package cache's files for versions no longer installed. 19.7 GB used afterwards.
+
+The journal was at postmarketOS's 1 GB limit with two and a half days in it. `journald-size.conf`
+(`myeos-boost`, installed by hand as `/usr/lib/systemd/journald.conf.d/50-myeos-size.conf`) keeps it to
+200 MB: 189 MB and 108 starts were left after the first trim. Start-up times measured before this ran with
+the larger journal; journald's move of the early log into it, which grows with the file, has not been
+timed again.

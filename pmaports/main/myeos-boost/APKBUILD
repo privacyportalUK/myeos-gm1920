@@ -83,6 +83,7 @@ source="
 	myeos-unit-order
 	myeos-flatpak.conf
 	gnome-software-no-fwupd.conf
+	journald-size.conf
 	initramfs-udev-settle.sh
 	myeos-rescue
 	initramfs-warm-init.sh
@@ -141,6 +142,9 @@ package() {
 	install -Dm755 "$srcdir"/myeos-unit-order -t "$pkgdir"/usr/lib/systemd/system-generators
 	install -Dm644 "$srcdir"/myeos-flatpak.conf \
 		"$pkgdir"/usr/lib/environment.d/61-myeos-flatpak.conf
+	# the journal kept small: see journald-size.conf
+	install -Dm644 "$srcdir"/journald-size.conf \
+		"$pkgdir"/usr/lib/systemd/journald.conf.d/50-myeos-size.conf
 	mkdir -p "$pkgdir"/etc/systemd/system-environment-generators \
 		"$pkgdir"/etc/systemd/user-environment-generators
 	ln -s /dev/null "$pkgdir"/etc/systemd/system-environment-generators/60-flatpak-system-only
@@ -182,4 +186,5 @@ bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe643
 7ffc5a5c7bb1a3acdcf04ddf9f7a0b95bb60043ffddb5ee0883968b1bbf8d0bad6121ce44329d37162922d6c9fe239fb4fdc66fbd9c87ca08ebfff11cbaf8a09  myeos-rescue
 4245d05c7a2adb215e64429d264088f9870f02b734e3156bcfeaf584496a6b361c1c76047d7fb940a7b06a63bf849858ee93c4963331414879cd164e9363865d  initramfs-warm-init.sh
 616d0ddd038d79caa23f93207159765db2163a296dc716f359083b4e512173e1abc606464587fa4fcdbc06e4a5e90c3d5d271b39403eb98295b9df6161658a25  myeos-warm-init-list
+64442410fad2c21b837c9f1fcc32d7a0c5a7c33184044d3957fb24a1f23e8954d3a413bfc1a3bd11053847ce83ac89e9d8f2e03443f212cfbf0ab010ff000378  journald-size.conf
 "

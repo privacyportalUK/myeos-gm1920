@@ -534,7 +534,38 @@ edge of one of its 250 ms steps.
   two units it starts last, the backlight's and the console's.
 - journald's move of the early log no longer holds the start up, but takes
   0.1 to 0.6 s of journald's time, the more the larger the journal file (it
-  rotates at about 60 MB; `SystemMaxUse=1G`). A smaller file would cap it.
+  rotated at about 60 MB under `SystemMaxUse=1G`). Since 7 December the
+  journal is kept to 200 MB (`journald-size.conf`), which also makes each
+  file smaller; the move has not been timed again since.
 - The programs that start before `myeos-warm`'s recording does (journald's and
   udevd's own) are in neither list.
 - accountsservice's timer before GDM's session.
+
+## Where the boot images from before are
+
+Each time `boot_a` was rewritten, the partition's contents from before were
+kept on the phone as `/var/lib/boot_a-before-<what>.img`. A backup on the
+phone is no use when the phone does not start, so on 7 December 2026 all ten
+were copied to the Mac, beside the repository, in
+`myeos-boot-images/from-the-phone/`, with the phone's checksums
+(`SHA256SUMS.phone`, each file checked against it). The phone keeps the two
+newest, `boot_a-before-read-ahead.img` and `boot_a-before-rescue-linux.img`;
+the eight older ones were removed from it:
+
+| Image | From before |
+|---|---|
+| `boot_a-before-charge-hold.img` | the charge hold for a flat battery (28 November) |
+| `boot_a-before-5g.img` | the 5G device tree changes (2 December) |
+| `boot_a-before-initramfs-quick.img` | the quicker initramfs (4 December) |
+| `boot_a-before-pcie-wait.img` | the PCIe link wait skipped (4 December) |
+| `boot_a-before-rtc-initramfs.img` | the clock driver loaded in the initramfs (5 December) |
+| `boot_a-before-initramfs-udev.img` | udev's replay in the initramfs trimmed (6 December) |
+| `boot_a-before-rescue-mode.img` | the rescue shell by recovery mode (6 December) |
+| `boot_a-before-warm-init.img` | systemd's files read ahead (7 December) |
+| `boot_a-before-read-ahead.img` | the services' read-ahead (7 December) |
+| `boot_a-before-rescue-linux.img` | the rescue shell's `linux` fix (7 December) |
+
+The current image is `myeos-boot-images/boot_a-2026-12-07.img` (the same
+bytes as the start of the phone's `boot_a`, compared on 7 December). To go
+back to one, start it from memory first (`fastboot boot IMAGE`) and write it
+only once it has started.
