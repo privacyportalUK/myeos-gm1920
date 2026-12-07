@@ -1,0 +1,151 @@
+From acc76ae1188374cf379dbef3367234e96e18763e Mon Sep 17 00:00:00 2001
+From: MyeOS <privacyportal@mail.com>
+Date: Mon, 7 Dec 2026 15:31:09 +0100
+Subject: [PATCH] power: oplus: bq27541: the power-up smoothing settings
+ written beside the start
+
+At every start the bq27411 driver wrote its state-of-charge smoothing
+settings (cc-dead-band, OpConfigB, DODatEOC) from its probe. That took
+0.7 s, most of it polling for the gauge to leave its configuration
+mode, and the whole kernel start waited for it (OnePlus 7 Pro 5G). The
+settings are always different at power-up, since the shutdown hook
+writes the shutdown values.
+
+The write now runs as work beside the start. Just before, the probe
+reads everything the charging code asks for, so that each reader has a
+real value in its cache, and sets the suspended flag, as a system
+suspend does: while it is set the readers return those values and do
+not touch the gauge. The work clears the flag and reads again, as a
+resume does. The shutdown hook and a system suspend wait for the work
+first. The write itself is unchanged; the battery-full settings of the
+7250 platform and the other gauge types keep the write in the probe.
+
+Change-Id: Ib822acaebb2f6869b12d95c7c2cc98cecc0dc071
+---
+ drivers/power/oplus/gauge_ic/oplus_bq27541.c | 74 +++++++++++++++++++-
+ drivers/power/oplus/gauge_ic/oplus_bq27541.h |  3 +
+ 2 files changed, 74 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/power/oplus/gauge_ic/oplus_bq27541.c b/drivers/power/oplus/gauge_ic/oplus_bq27541.c
+index 8ad002e52..004df1666 100644
+--- a/drivers/power/oplus/gauge_ic/oplus_bq27541.c
++++ b/drivers/power/oplus/gauge_ic/oplus_bq27541.c
+@@ -3710,7 +3710,12 @@ static void register_gauge_devinfo(struct chip_bq27541 *chip)
+ 
+ static void bq27541_reset(struct i2c_client *client)
+ {
+-	int ui_soc = oplus_chg_get_ui_soc();
++	int ui_soc;
++
++	/* MyeOS: the power-up settings write, if it is still going, ends first */
++	if (gauge_ic && gauge_ic->smooth_work_queued)
++		flush_work(&gauge_ic->smooth_work);
++	ui_soc = oplus_chg_get_ui_soc();
+ 
+ 	if (gauge_ic->batt_zy0603) {
+ 		return;
+@@ -3762,6 +3767,9 @@ static int bq27541_pm_suspend(struct device *dev)
+ 	if (!gauge_ic) {
+ 		return 0;
+ 	}
++	/* MyeOS: the power-up settings write, if it is still going, ends first (it clears the flag) */
++	if (gauge_ic->smooth_work_queued)
++		flush_work(&gauge_ic->smooth_work);
+ 	atomic_set(&gauge_ic->suspended, 1);
+ 	return 0;
+ }
+@@ -3801,6 +3809,55 @@ bool oplus_gauge_ic_chip_is_null(void)
+ 	}
+ }
+ 
++/*
++ * MyeOS: the power-up write of the state-of-charge smoothing settings (cc-dead-band, OpConfigB, DODatEOC)
++ * took 0.7 s of the probe, most of it waiting for the gauge to leave its configuration mode (polls of
++ * 50 ms), and the whole kernel start, so Android's, waited for it (OnePlus 7 Pro 5G, 7 December 2026). It
++ * now runs as work beside the start. Just before, the probe reads everything the charging code asks for,
++ * so that each reader has a real value in its cache, and sets the suspended flag, as the system does when
++ * it suspends: while it is set the readers return those values and do not touch the gauge, so nothing reads
++ * it while it is being reconfigured. The work clears the flag and reads again, as a resume does. The
++ * shutdown hook (which writes the shutdown settings) and a system suspend wait for the work first. The
++ * write itself is unchanged; the battery-full settings of the 7250 platform, and the other gauge types,
++ * keep the write in the probe.
++ */
++static void bq27411_smooth_work(struct work_struct *work)
++{
++	struct chip_bq27541 *chip = container_of(work, struct chip_bq27541, smooth_work);
++	int rc;
++
++	rc = bq27411_modify_soc_smooth_parameter(chip, true);
++	chip->protect_check_done = true;
++	atomic_set(&chip->suspended, 0);
++	bq27541_get_battery_soc();
++	pr_info("%s: power-up settings written beside the start (rc %d)\n", __func__, rc);
++}
++
++static void bq27411_fill_reading_cache(void)
++{
++	bq27541_get_battery_soc();
++	bq27541_get_battery_mvolts();
++	bq27541_get_battery_temperature();
++	bq27541_get_average_current();
++	bq27541_get_batt_remaining_capacity();
++	bq27541_get_battery_fcc();
++	bq27541_get_battery_cc();
++	bq27541_get_battery_soh();
++	bq27541_get_battery_fc();
++	bq27541_get_battery_qm();
++	bq27541_get_battery_pd();
++	bq27541_get_battery_rcu();
++	bq27541_get_battery_rcf();
++	bq27541_get_battery_fcu();
++	bq27541_get_battery_fcf();
++	bq27541_get_battery_sou();
++	bq27541_get_battery_do0();
++	bq27541_get_battery_doe();
++	bq27541_get_battery_trm();
++	bq27541_get_battery_pc();
++	bq27541_get_battery_qs();
++}
++
+ static int bq27541_driver_probe(struct i2c_client *client,
+ 		const struct i2c_device_id *id)
+ {
+@@ -3881,8 +3938,19 @@ rerun :
+ 	fg_ic->error_occured = false;
+ 	fg_ic->need_check = true;
+ 	INIT_DELAYED_WORK(&fg_ic->afi_update, zy0603_afi_update_work);
+-	rc = bq27411_modify_soc_smooth_parameter(fg_ic, true);
+-	fg_ic->protect_check_done = true;
++	if (fg_ic->device_type == DEVICE_BQ27411 && fg_ic->modify_soc_smooth
++			&& !fg_ic->batt_zy0603 && !fg_ic->battery_full_param) {
++		/* MyeOS: beside the start (see bq27411_smooth_work) */
++		bq27411_fill_reading_cache();
++		atomic_set(&fg_ic->suspended, 1);
++		INIT_WORK(&fg_ic->smooth_work, bq27411_smooth_work);
++		fg_ic->smooth_work_queued = true;
++		queue_work(system_highpri_wq, &fg_ic->smooth_work);
++		rc = GUAGE_OK;
++	} else {
++		rc = bq27411_modify_soc_smooth_parameter(fg_ic, true);
++		fg_ic->protect_check_done = true;
++	}
+ 
+ 	if(rc == BATT_FULL_ERROR && rerun_num > 0)
+ 		goto rerun;//only for wite battery full param in guage dirver probe on 7250 platform
+diff --git a/drivers/power/oplus/gauge_ic/oplus_bq27541.h b/drivers/power/oplus/gauge_ic/oplus_bq27541.h
+index c37d5075a..0fc24d301 100644
+--- a/drivers/power/oplus/gauge_ic/oplus_bq27541.h
++++ b/drivers/power/oplus/gauge_ic/oplus_bq27541.h
+@@ -434,6 +434,9 @@ struct chip_bq27541 {
+ 	struct delayed_work afi_update;
+ 	bool afi_update_done;
+ 	bool protect_check_done;
++	/* MyeOS: the power-up settings write, beside the start (oplus_bq27541.c) */
++	struct work_struct smooth_work;
++	bool smooth_work_queued;
+ 	bool disabled;
+ 	bool error_occured;
+ 	bool need_check;
+-- 
+2.43.0
+

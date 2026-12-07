@@ -595,8 +595,8 @@ dialog to the other system's lock screen.
 |---|---|---|
 | The first system stops | about 16 s at first; 5.1 s and 7.4 s on 5 December; 1.9 to 6.9 s of journal on 7 December, **1.9 to 2.4 s** after the stop fixes | about 5.3 s; 5.1 s on 7 December (the tile's way), **3.3 s** with the Bluetooth fix |
 | Bootloader (its unlocked warning is 5 s of it) | 6.7 to 7.9 s | 6.5 to 6.9 s; 6.9 to 7.9 s on 7 December |
-| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it); 15.3 s on 7 December, **14.5 s** with the audio fix | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening; about 9 s on 7 December |
-| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December, **23.5 s** after MyeOS's stop fixes | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s** on 7 December with `adb reboot`, 21.9 s the tile's way, **20.2 s** with the Bluetooth fix |
+| The second system starts | 47 s at first; 17.4 and 17.7 s on 5 December; **15.1 s** with the SAR fix (16.9 s just before it); 15.3 s on 7 December, **14.5 s** with the audio fix, **13.7 s** with the gauge change | 22.5 s at first; 15.3 s on the morning of 5 December, 12.3 s in the evening; about 9 s on 7 December |
+| In all | about 70 s at first; **30.4 s** and **31.8 s** on 5 December; 31.3 s, then **30.5 s** with the SAR fix; **24.7 s** on 7 December, **23.5 s** after MyeOS's stop fixes, about 22.4 s with the gauge change | about 34 s at first; **27.1 s** on the morning of 5 December, **about 24.5 s** in the evening; **23.2 s** on 7 December with `adb reboot`, 21.9 s the tile's way, **20.2 s** with the Bluetooth fix |
 
 MyeOS's own start after the changes of 5 December: the login screen's shell
 ready 11.7 s after the kernel's start on a restart, 12.3 s when coming from
@@ -993,15 +993,37 @@ about 5.5; aconfigd, the class path and the ART signature check (odsign,
   own shutdown; the difference was init's 3 s wait at the end of the stop
   (next section), most likely for the Bluetooth HAL, which with Bluetooth
   still on sometimes ends on SIGTERM and sometimes not.
+- **The battery gauge's driver held up Android's kernel for 0.5 to 1.1 s;
+  changed at the owner's choice.** The bq27411 driver (`oplus_bq27541.c`)
+  writes its state-of-charge smoothing settings (cc-dead-band, OpConfigB,
+  DODatEOC) into the gauge while it probes, then polls every 50 ms, 5 to 16
+  times, for the gauge to leave its configuration mode. Its shutdown hook
+  writes other values at every shutdown, so the write at start is always
+  needed, and the whole kernel start, the charger core included (it waits
+  for the gauge: "gauge chip null, will do after battery init"), waited
+  for it. A MyeOS kernel patch (`patches/kernel+oneplus+sm8150`) runs the
+  write as work beside the start. Just before, the probe reads everything
+  the charging code asks for, so that each reader has a real value in its
+  cache (the state of charge's starts as a placeholder, 50 %), and sets the
+  driver's suspended flag, as a system suspend does: while it is set every
+  reader returns its cached value and leaves the gauge alone, so nothing
+  reads it while it is being reconfigured. The work clears the flag and
+  reads again, as a resume does; the shutdown hook and a system suspend
+  wait for the work first. The write itself is unchanged, and the other
+  gauge types and the 7250 platform's battery-full settings keep it in the
+  probe. Warp fast charging cannot start that early: it needs the charger
+  core running and the adapter's handshake. Build 20261207-3. Five starts
+  against four: init at 1.57 s instead of 2.45 s, zygote at 6.44 s instead
+  of 7.25 s, the lock screen at **13.71 s** instead of 14.53 s. In every
+  start the write ended on its own (0.5 to 1.1 s; "power-up settings
+  written beside the start (rc 0)"), the charger core started at 1.13 to
+  1.19 s instead of 1.87 to 2.25 s and its first reading was the real one
+  (100 %, as MyeOS had shown just before), the readings were sane (4.33 to
+  4.35 V, 28 to 30 °C, charging, health good), and Android's shutdown still
+  wrote the shutdown values. Not tried: a start on a Warp charger, a start
+  with the battery below 100 %, and a system suspend while the write runs
+  (not possible in the first seconds).
 - **Not changed, for now:**
-  - Android's kernel takes 2.47 s to start init, against 0.72 s for
-    MyeOS's. About 0.8 s of it is the battery gauge's driver
-    (`oplus_bq27541.c`): it writes its state-of-charge smoothing settings
-    into the gauge while it probes, and waits up to 0.65 s for the gauge to
-    leave its configuration mode. It writes other values at every shutdown
-    (`bq27541_reset`, the driver's shutdown hook), so the write at start is
-    always needed. Moving it out of the probe would leave the charger code
-    reading the gauge while it is being reconfigured.
   - SystemUI's start takes 0.89 s on its main thread before the lock screen
     can draw; 0.39 s of it is the accessibility `SystemActions` step.
   - The animation's fade: 25 frames (about 0.5 s) after the lock screen is

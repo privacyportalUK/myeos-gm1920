@@ -29,10 +29,13 @@ for dir in "$TOP"/device/oneplus/guacamoleg/patches/*/; do   # absolute: git -C 
     fi
 done
 
-# MyeOS's own patches; a project with a MyeOS commit among its last 30 counts as patched
+# MyeOS's own patches; a project with a MyeOS commit among its last 30 counts as patched. (The authors are
+# read into a variable first: with pipefail, `git log | grep -q` failed when grep quit before git had written
+# everything, as in the kernel's repository on 7 December 2026, and the patches were applied a second time.)
 for dir in "$HERE"/patches/*/; do
     proj=$(basename "$dir"); proj=${proj//+//}; p="$TOP/$proj"
-    if git -C "$p" log --format=%an -30 | grep -qx MyeOS; then
+    authors=$(git -C "$p" log --format=%an -30)
+    if grep -qx MyeOS <<<"$authors"; then
         echo "MyeOS patches already in $proj"
     elif git -C "$p" -c user.name=MyeOS -c user.email=privacyportal@mail.com am -q "$dir"*.patch; then
         echo "applied MyeOS patches to $proj"

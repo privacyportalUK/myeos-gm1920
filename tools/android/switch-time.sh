@@ -37,6 +37,8 @@ lk=$(ssh -o ConnectTimeout=5 myeos 'loginctl show-session c1 -p LockedHint --val
 [ "$lk" = yes ] || { echo "MyeOS session not locked ($lk): not switching"; exit 1; }
 
 # --- MyeOS -> Android
+# MyeOS's battery reading just before (to set Android's first readings against)
+ssh -o ConnectTimeout=5 myeos 'for f in /sys/class/power_supply/*/capacity; do echo "$(basename $(dirname $f)) $(cat $f)%"; done | tr "\n" " "' > "$OUT/myeos-battery.txt" 2>/dev/null
 t0=$(now)
 ssh -o ConnectTimeout=5 myeos 'sync; sudo -n myeos-slot switch b' > "$OUT/switch-b.txt" 2>&1 &
 # Android's adb
@@ -64,6 +66,7 @@ $A shell getprop > "$OUT/getprop.txt"
 $A logcat -b events -d -v monotonic > "$OUT/events.txt" 2>&1
 $A logcat -b all -d -v monotonic > "$OUT/logcat.txt" 2>&1
 $A shell dmesg > "$OUT/dmesg.txt" 2>&1
+$A shell dumpsys battery > "$OUT/battery.txt" 2>&1
 $A shell 'ls /data/misc/bootstat/ 2>/dev/null; cat /proc/uptime' > "$OUT/misc.txt" 2>&1
 # bigger log buffers from the next start on, so that the early lines survive (put back afterwards)
 [ -n "${LOGD_SIZE:-}" ] && $A shell "setprop persist.logd.size $LOGD_SIZE" && log "persist.logd.size set to $LOGD_SIZE"
