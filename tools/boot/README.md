@@ -480,12 +480,13 @@ to `boot_a`; the image from before is
 **The rescue shell with this image: entered, not left.** After the commit, a
 restart into the rescue shell (`tools/slot/rescue.sh enter`) worked: the shell
 answered over the USB network, with the gadget set up and nothing mounted.
-`rescue.sh linux` then did not bring MyeOS back: the phone left USB within
-seconds, as it does when the shell's serial port is taken out, and was on
-neither USB nor Wi-Fi for the twelve minutes it was watched (the battery was
-full). Not explained yet; the same step had worked three times that day with
-the image before. Until it is, treat leaving the rescue shell with this image
-as not working: a forced restart starts MyeOS as usual.
+`rescue.sh linux` then did not bring MyeOS back: SSH did not answer in its two
+minutes, and from five minutes on, when it was first looked for, to twelve
+the phone was on neither USB nor Wi-Fi (the battery had been full an hour
+before). Not explained yet; the same step had worked three times that day
+with the image before. Until it is, treat leaving the rescue shell with this
+image as not working; ordinary starts are not affected (23 in a row before
+this).
 
 `boot-trace.py summary` no longer hangs when a task's run ends exactly on the
 edge of one of its 250 ms steps.
