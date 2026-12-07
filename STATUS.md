@@ -31,7 +31,8 @@ but nobody has used it by hand.
 - **Kernel patches 0042 to 0051 are missing here.** The phone runs them
   (earpiece and second microphone, the two back cameras, the main camera's
   focus motor); they were written on the build machine and have not been
-  pushed. `kernel/patches` has 0001 to 0041 and 0052.
+  pushed. `kernel/patches` has 0001 to 0041, 0052, and 0053, which is
+  written but not in the phone's kernel yet.
 - **The eight MyeOS packages are built from this repository and installed as
   packages** (since 7 December; `tools/packages/README.md`). Not yet:
   `device-oneplus-guacamoleg` (release 7 on the phone, 14 here; what the
@@ -88,7 +89,7 @@ but nobody has used it by hand.
 | 5G | Never connected. The phone's side is in place: the 5G modem (SDX50M) is up and linked to the main modem about 43 s after every start, the main modem runs a carrier file that allows 5G, and both modems' logs can be read. On O2 the network asks for n78 measurements and the 5G modem finds the signal too weak indoors (-124.8 dBm where -117 dBm is wanted). To be tried at a window or outdoors. See `docs/5G.md` |
 | Mobile data | LTE data connects on both systems and carried a 137 MB download on 2 December. Since that day the test SIM (Tesco Mobile) is kept off the internet by the operator: its data ran out. Needs credit. See `docs/5G.md`, "Mobile data and 5G on both systems, checked again" |
 | Cameras, the rest | Dark in low light; no focus on the telephoto; photos stop at 2048x1536. Ultra-wide, front camera, pop-up motor and video are not started |
-| MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. No 5G there either. It is a development build (`userdebug`) |
+| MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. No 5G there either. It is a development build (`userdebug`). Its slot tool still has the fault fixed in MyeOS Linux on 7 December (`docs/FAULTS.md`) until its next build |
 
 ## Does not work
 
@@ -100,16 +101,20 @@ but nobody has used it by hand.
 | Modem crash recovery | While the modem was failing, the whole phone reset instead of the modem alone. Not looked at since that failure was fixed |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not follow the accelerometer again until the next login |
 
-## Known faults, not yet looked at
+## Known faults
 
-Found in the logs on 7 December:
+Each is described in `docs/FAULTS.md`.
 
-- Ten IOMMU faults at every start (stream IDs 0x800 and 0xc20).
-- Crash dumps on record: plymouthd 7, apk-polkit-server 4, pulseaudio 3,
-  gnome-shell 3, glycin-svg 3, sudo 1, myeos-slot 1.
-- The location service timed out at start in 2 of 68 starts.
-- About 170 regulator read errors per start, a side effect of kernel patch
-  0023; harmless, but they bury real errors.
+- IOMMU faults in one start of three, a second into it: the display still
+  reading the bootloader's picture. Needs a kernel change.
+- About 170 regulator read errors per start, harmless, burying real errors.
+  Kernel patch 0053 silences them; it waits for a kernel build.
+- `plymouthd` crashes as the boot animation ends, in about 1 start of 60.
+  Cause not known; nothing seen on the screen.
+- The helper behind GNOME Software's package list crashes in about 1 start
+  of 100; the location service fails to start in about 1 of 30.
+- PulseAudio and two other programs leave a crash dump when the session
+  ends. Harmless.
 
 ## Not tested yet
 
@@ -133,7 +138,7 @@ Found in the logs on 7 December:
    this repository.
 3. Suspend.
 4. Mobile data again once the SIM has credit, and 5G at a window or outdoors.
-5. The faults listed above.
+5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.
 7. Cameras: low light, telephoto focus, full resolution; then the other
@@ -156,3 +161,4 @@ Found in the logs on 7 December:
 | `docs/SECURITY.md` | Auto-reboot, duress credential, starting locked, SSH |
 | `docs/CAMERA-APP.md`, `docs/LAUNCHER.md`, `docs/ANDROID.md` | The camera app, the launcher, Android apps in a container |
 | `tools/packages/README.md` | Building the packages and installing them |
+| `docs/FAULTS.md` | The faults found in the logs: cause and state of each |

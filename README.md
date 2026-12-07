@@ -50,7 +50,8 @@ yet) is in [STATUS.md](STATUS.md); what changed and when is in
 
 The phone also runs kernel patches 0042 to 0051 (earpiece and second
 microphone, the two back cameras, the focus motor), which have not been pushed
-from the build machine yet; `kernel/patches` here has 0001 to 0041 and 0052.
+from the build machine yet; `kernel/patches` here has 0001 to 0041, 0052 and 0053 (written,
+not in the phone's kernel yet).
 
 
 The table compares this port with what the wiki lists for the 4G 7 Pro. STATUS.md has the detail and how each
@@ -146,6 +147,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `tools/wifi/`, `tools/warp/`: the Wi-Fi and Warp charging modules as built on the phone.
 - `tools/sensors/`, `tools/logo/`: a lister for the sensor DSP's sensors; a reader and writer for the bootloader's pictures.
 - `tools/packages/`: builds MyeOS's packages on a build server and compares them with the phone before they are installed.
+- `tools/logs/` and `docs/FAULTS.md`: readers for the journal's crash records and IOMMU faults, and what each fault in the logs is.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
 - `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
 - `tools/5g/`: what the stages of `docs/5G.md` were done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, a patch that gives the MHI PCI driver an entry for it, a module that hands an MHI channel to a script, the Sahara server that sends the modem its firmware, answers its storage sync and collects its crash dump (with a self-test), a QRTR service lister and packet tracers (live, and from the first moment of a boot), a helper that asks the main modem what it wants for the link to the 5G modem, a way to run a rebuilt IPA driver for one boot, a way to have the 5G modem read memory the phone's processor may not (`x50-peek.py`), a way to tell a modem that another processor has started (`ssctl-event.py`), the patches to that driver for the 5G modem's link (`ipa-imp`: the microcontroller's commands and a first proxy) and scripts that try them, a mobile data test that compares the modem's counters with the phone's, a viewer for the raw frames on the modem data link, a script that starts a test image and gets back from it, a guard that brings an unreachable test boot back, a check for modules built on the phone, and readers for its pins and boot registers.

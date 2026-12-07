@@ -8,7 +8,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-slot
 pkgver=1.3.1
-pkgrel=2
+pkgrel=3
 pkgdesc="MyeOS: A/B slot control and the MyeOS Android switch tile for the OnePlus 7 Pro 5G"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="aarch64"
@@ -69,7 +69,7 @@ package() {
 sha512sums="
 8e46528becdc015483cd799011d6046121f529c36a3c25e8bba4c39a92f710b19c75c012de308cda9fa7e27131c15deec1c112d43bf49b036ec44513822cf7e2  Cargo.toml
 c16425acd3bd221febf4a0d68b346fd338d238cf7a83358d7e285d21ebc4752285a61fe1873e9b691ba02855d38c9d5f8d0dcdafa87a43d22d2fa58ca6aa112b  Cargo.lock
-ce176d6d6a3ddbb1e57107c7105082bd90ba3b5633347a22a96f5bec91a7a1d6f07cc3551c6e4adb9933cb098d0ea9b665ab519d68fa959d56ec9ec43376434b  main.rs
+50c474b80682a6074a5f1d184a16577d08b63b772148c06f5556c1f29ab04e3c0d0b82ec52df2419efbb3cf76ea9a49488a9f0c9452e537e915139a0d3468d3d  main.rs
 d9f9fcbae524bea4cfbbe40ae94ecb1bab3e49fe5b4a45033f297b7f247d98392eb9b5fa71fbcca56d4acfdcfe55adc0c659f6dbe3ae674e55d7b619a3575644  slot.conf
 a165f89db81e73498381d9eaef39abb23da26b2be04abfe5daea1bd2ae72e7682dbe583d349a630a30934a8b03c87b1cf3b06ad3ef64ed4dd60a30cbc800cb76  myeos-slot-boot.service
 031cfa0bad44840d6d48ca2d2f1ec35e92d1032d9fb0b7526dc61ab6454b3bad34e8a89e4375a6e61bbcb6885c7ddf95e7d62c0d17e3012da7fc00b002bfcdbd  myeos-switch-slot@.service

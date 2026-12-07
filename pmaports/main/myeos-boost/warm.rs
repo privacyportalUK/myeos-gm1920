@@ -48,6 +48,23 @@ use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::time::Instant;
 
+// Output must never end the program. std's println! and eprintln! panic when the write fails, which it
+// does when stdout is a pipe whose reader has gone (`| head`, an SSH connection that dropped) or the
+// journal's end of it has closed, and the read-ahead would stop part way.
+// These two take their place for the whole file: they write and ignore the result.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 const DIR: &str = "/var/lib/myeos-warm";
 const LIST: &str = "/var/lib/myeos-warm/shell.list";
 const BOOT_LIST: &str = "/var/lib/myeos-warm/boot.list";

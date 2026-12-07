@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: A Root Guy <privacyportal@mail.com>
+Date: Mon, 7 Dec 2026 22:15:00 +0000
+Subject: [PATCH] regulator: qcom-rpmh: Don't log reads the platform cannot do
+
+On SM8150 rpmh_read() returns -EOPNOTSUPP ("soc: qcom: rpmh: Skip resource
+reads on SM8150"): the AOP firmware never answers a read. The regulator
+driver takes a failed read as "state unknown", which is right, but logs
+each one as an error: about 170 lines at every start of the OnePlus 7 Pro
+5G, three quarters of everything the kernel and the system log at error
+priority there, and real errors are lost among them.
+
+Say nothing when the answer is that reads are not supported. Any other
+failure is logged as before.
+
+Not in the phone's kernel yet (7 December 2026): written and compiled
+against 7.4-rc1's qcom-rpmh-regulator.c, it waits for the next kernel build.
+
+---
+ drivers/regulator/qcom-rpmh-regulator.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/regulator/qcom-rpmh-regulator.c b/drivers/regulator/qcom-rpmh-regulator.c
+--- a/drivers/regulator/qcom-rpmh-regulator.c
++++ b/drivers/regulator/qcom-rpmh-regulator.c
+@@ -265,7 +265,7 @@ static int _rpmh_regulator_vrm_get_volta
+ 	ret = rpmh_read(vreg->dev, &cmd);
+ 	if (!ret)
+ 		*uV = (cmd.data & RPMH_REGULATOR_VOLTAGE_MASK) * 1000;
+-	else
++	else if (ret != -EOPNOTSUPP)
+ 		dev_err(vreg->dev, "failed to read VOLTAGE ret = %d\n", ret);
+ 
+ 	return ret;
+@@ -597,7 +597,9 @@ static int rpmh_regulator_determine_init
+ 
+ 	ret = rpmh_read(vreg->dev, &cmd);
+ 	if (ret) {
+-		dev_err(vreg->dev, "failed to read ENABLE status ret = %d\n", ret);
++		/* -EOPNOTSUPP: this platform cannot read resources back at all */
++		if (ret != -EOPNOTSUPP)
++			dev_err(vreg->dev, "failed to read ENABLE status ret = %d\n", ret);
+ 
+ 		return ret;
+ 	}
+@@ -1962,7 +1964,7 @@ static int rpmh_regulator_probe(struct p
+ 			return ret;
+ 
+ 		ret = rpmh_regulator_determine_initial_mode(vreg);
+-		if (ret < 0)
++		if (ret < 0 && ret != -EOPNOTSUPP)
+ 			dev_err(dev, "failed to read initial mode for %s\n",
+ 					vreg->rdesc.name);
+ 
+-- 
+2.47.1
+

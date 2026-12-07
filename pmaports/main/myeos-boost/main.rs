@@ -30,6 +30,23 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+// Output must never end the program. std's println! and eprintln! panic when the write fails, which it
+// does when stdout is a pipe whose reader has gone (`| head`, an SSH connection that dropped) or the
+// journal's end of it has closed, and the boost would stop with it.
+// These two take their place for the whole file: they write and ignore the result.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 const CONF: &str = "/etc/myeos/boost.conf";
 // Anything sent here boosts as a touch would (tests, launches not started by
 // a touch); and what has happened, for checking

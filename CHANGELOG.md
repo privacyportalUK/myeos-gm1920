@@ -8,6 +8,13 @@ where things stand now.
 
 ## 7 December 2026
 
+- The faults in the logs looked into (7 December): all 57 crash dumps and the journal of 416 starts.
+  One was ours and could do harm: `myeos-slot` aborted when nobody read its output, which in a
+  `switch` cut off at the wrong moment would leave slot B's tables with slot A's boot LUN. Fixed
+  (`myeos-slot` 1.3.1-r3, and the same in `myeos-boost` 1.0.0-r10; `tools/slot/output-tests.py`),
+  built and installed as packages. Most other dumps are programs dying as the session ends. The
+  IOMMU faults are the display reading the bootloader's picture; they and the regulator read errors
+  need the kernel (patch 0053 written for the second). See `docs/FAULTS.md`.
 - The eight MyeOS packages built and installed as packages (7 December): `tools/packages/build.sh`
   builds them with pmbootstrap on the build server (set up in one folder there, nothing else
   touched); `compare-pkg.sh` checks each file against the phone first. Four packages failed at

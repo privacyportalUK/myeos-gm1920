@@ -3,6 +3,7 @@
 # Needs on the phone: /tmp/gpt-save, the GPTs saved before myeos-slot first wrote (the backup's
 # gpt-before-slot-tool/; slot B still bootable there), /tmp/gpt-check.py, and
 # myeos-slot built in ~/myeos-slot-src (cargo build --release). Run: sh slot-tests.sh
+# (output-tests.py, beside this file, checks that a change finishes when nobody reads its output.)
 #
 # Expected:
 #  1  refused (running slot)               5  refused (no boot image in boot_b)

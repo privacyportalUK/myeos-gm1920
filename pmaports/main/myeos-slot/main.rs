@@ -52,6 +52,24 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::OnceLock;
 
+// Output must never end the program. std's println! and eprintln! panic when the write fails, which it
+// does when stdout is a pipe whose reader has gone (`| head`, an SSH connection that dropped), and a panic
+// here aborts (Cargo.toml): in the middle of `switch` or `set-active` that would leave the slot tables half
+// changed. Seen three times with `status` piped into a command that stopped reading (2, 3 and 7 December 2026).
+// These two take their place for the whole file: they write and ignore the result.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 const INACTIVE_GUID: [u8; 16] = [
     0xd4, 0x6c, 0x03, 0x77, 0xd5, 0x03, 0xbb, 0x42, 0x8e, 0xd1, 0x37, 0xe5, 0xa8, 0x8b, 0xaa, 0x34,
 ];
