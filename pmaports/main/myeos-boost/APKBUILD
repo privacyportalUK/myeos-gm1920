@@ -94,8 +94,14 @@ build() {
 	cargo build --release --frozen --manifest-path "$srcdir"/Cargo.toml
 }
 
+# The built program: in target/release, or one folder further down (target/<triple>/release) when the
+# package is cross-compiled, as pmbootstrap does on a build machine that is not aarch64.
+_built() {
+	ls "$srcdir"/target/release/"$1" "$srcdir"/target/*/release/"$1" 2>/dev/null | head -n 1
+}
+
 package() {
-	install -Dm755 "$srcdir"/target/release/myeos-boost -t "$pkgdir"/usr/libexec/myeos
+	install -Dm755 "$(_built myeos-boost)" -t "$pkgdir"/usr/libexec/myeos
 	install -Dm755 "$srcdir"/boost-reset -t "$pkgdir"/usr/libexec/myeos
 	install -Dm644 "$srcdir"/boost.conf -t "$pkgdir"/etc/myeos
 	install -Dm644 "$srcdir"/myeos-boost.service -t "$pkgdir"/usr/lib/systemd/system
@@ -126,7 +132,7 @@ package() {
 	install -Dm644 "$srcdir"/myeos-gvfs-early.service -t "$pkgdir"/usr/lib/systemd/user
 	ln -s ../myeos-gvfs-early.service \
 		"$pkgdir"/usr/lib/systemd/user/default.target.wants/myeos-gvfs-early.service
-	install -Dm755 "$srcdir"/target/release/myeos-warm -t "$pkgdir"/usr/libexec/myeos
+	install -Dm755 "$(_built myeos-warm)" -t "$pkgdir"/usr/libexec/myeos
 	install -Dm644 "$srcdir"/myeos-warm.service -t "$pkgdir"/usr/lib/systemd/system
 	mkdir -p "$pkgdir"/usr/lib/systemd/system/sysinit.target.wants
 	ln -s ../myeos-warm.service \
@@ -182,9 +188,9 @@ f5619389af5d64c755e304a5691246ab08b6d4f49bba7da94b10d2ed78dbbab8ad4be10e82f42535
 2837ede97ff179288a3171799b846d39d9047098bfaf734791e501517a9b0f5bd2f77240ee6af467e636a38343b119e003a48c05a6a0fa33f7093ba92b6f8805  myeos-unit-order
 bc6731b2bc68e40bedc66eb1d6b0ad40989ca7bd48ef16bd4956ac71b9fda63131a94bc3d0bbe64348b7ff3ea80450cf1bc91dd4ae74861bfc3212b2ac402f89  myeos-flatpak.conf
 735fc958cd8f6ef65e51351a21a13aceb5854bae225fc817777c9112b72802f865a75518e7da49aca85b036e6bbb9318bddb9c3deb6974fad8f298bdfc861a75  gnome-software-no-fwupd.conf
+64442410fad2c21b837c9f1fcc32d7a0c5a7c33184044d3957fb24a1f23e8954d3a413bfc1a3bd11053847ce83ac89e9d8f2e03443f212cfbf0ab010ff000378  journald-size.conf
 78e568eed3f8d28d73d00043cbe4d441d86b60b7047617e33e1db5d8343f39a897cde94058c5243687f6fcb8e3d3f01c15345fb95a7a6a2b50245a7daed7c1ea  initramfs-udev-settle.sh
 7ffc5a5c7bb1a3acdcf04ddf9f7a0b95bb60043ffddb5ee0883968b1bbf8d0bad6121ce44329d37162922d6c9fe239fb4fdc66fbd9c87ca08ebfff11cbaf8a09  myeos-rescue
 4245d05c7a2adb215e64429d264088f9870f02b734e3156bcfeaf584496a6b361c1c76047d7fb940a7b06a63bf849858ee93c4963331414879cd164e9363865d  initramfs-warm-init.sh
 616d0ddd038d79caa23f93207159765db2163a296dc716f359083b4e512173e1abc606464587fa4fcdbc06e4a5e90c3d5d271b39403eb98295b9df6161658a25  myeos-warm-init-list
-64442410fad2c21b837c9f1fcc32d7a0c5a7c33184044d3957fb24a1f23e8954d3a413bfc1a3bd11053847ce83ac89e9d8f2e03443f212cfbf0ab010ff000378  journald-size.conf
 "

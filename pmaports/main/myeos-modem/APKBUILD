@@ -13,7 +13,7 @@ pkgdesc="MyeOS: main modem on a carrier file that allows 5G, 5G-first modes, sig
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
-depends="libqmi-utils modemmanager"
+depends="qmi-utils modemmanager"
 options="!check"
 source="
 	carrier-config

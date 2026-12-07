@@ -35,8 +35,14 @@ build() {
 	cargo build --release --frozen --manifest-path "$srcdir"/Cargo.toml
 }
 
+# The built program: in target/release, or one folder further down (target/<triple>/release) when the
+# package is cross-compiled, as pmbootstrap does on a build machine that is not aarch64.
+_built() {
+	ls "$srcdir"/target/release/"$1" "$srcdir"/target/*/release/"$1" 2>/dev/null | head -n 1
+}
+
 package() {
-	install -Dm755 "$srcdir"/target/release/myeos-slot -t "$pkgdir"/usr/sbin
+	install -Dm755 "$(_built myeos-slot)" -t "$pkgdir"/usr/sbin
 	install -Dm644 "$srcdir"/slot.conf -t "$pkgdir"/etc/myeos
 	install -Dm644 "$srcdir"/myeos-slot-boot.service "$srcdir"/myeos-switch-slot@.service \
 		-t "$pkgdir"/usr/lib/systemd/system

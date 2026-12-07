@@ -8,6 +8,14 @@ where things stand now.
 
 ## 7 December 2026
 
+- The eight MyeOS packages built and installed as packages (7 December): `tools/packages/build.sh`
+  builds them with pmbootstrap on the build server (set up in one folder there, nothing else
+  touched); `compare-pkg.sh` checks each file against the phone first. Four packages failed at
+  first: a dependency that does not exist in `myeos-modem`, a stale checksum in `myeos-branding`,
+  checksums out of order in `myeos-boost`, and the two Rust packages not finding cross-built
+  programs; all fixed here. 357 of 365 files were already identical on the phone. Installed one at
+  a time, verified after each and after a restart. The device, kernel and firmware packages and
+  `gnome-shell-mobile` are not built yet. See `tools/packages/README.md`.
 - Status page rewritten (7 December): STATUS.md says where things stand today, in short rows; its
   list of changes moved here, by day.
 - The 5G modem was off at every start from 5 to 7 December (found 7 December): `x50-up` counts each

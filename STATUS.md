@@ -32,19 +32,21 @@ but nobody has used it by hand.
   (earpiece and second microphone, the two back cameras, the main camera's
   focus motor); they were written on the build machine and have not been
   pushed. `kernel/patches` has 0001 to 0041 and 0052.
-- **Most of MyeOS is installed by hand.** Only `myeos-branding` and
-  `myeos-security` are installed as packages, both older than the ones here.
-  `myeos-5g`, `myeos-boost`, `myeos-modem`, `myeos-power`, `myeos-slot` and
-  `myeos-camera` were copied onto the phone file by file and their packages
-  have never been built. `device-oneplus-guacamoleg` is at release 7 on the
-  phone and 14 here; `gnome-shell-mobile` at 18 and 20.
+- **The eight MyeOS packages are built from this repository and installed as
+  packages** (since 7 December; `tools/packages/README.md`). Not yet:
+  `device-oneplus-guacamoleg` (release 7 on the phone, 14 here; what the
+  later releases added is on the phone by hand) and `gnome-shell-mobile`
+  (18 on the phone, 20 here). The first waits for the kernel and firmware
+  packages, which need the build machine; the second for a safe way to
+  upgrade the phone.
 - **Some of it runs from overlays and modules built on the phone:** the text
   launcher and gnome-shell patches 0013 to 0017 are loaded over the installed
   shell (`tools/shell/fixes.sh`, `tools/launcher/launcher.sh`); the Wi-Fi,
   IPA, MHI and QRTR drivers and the Warp module were built on the phone and
-  sit beside the kernel package's own (`updates` and `extra`).
-- **The phone has not been upgraded since late November** (248 packages
-  behind). An upgrade now could overwrite the files installed by hand.
+  sit beside the kernel package's own (`updates` and `extra`); the fixed
+  address for the USB link is installed by hand.
+- **The phone has not been upgraded since late November** (about 250
+  packages behind). An upgrade has not been tried.
 - **A clean image has never been built from this repository.**
 
 ## Works
@@ -126,8 +128,9 @@ Found in the logs on 7 December:
 ## Next
 
 1. Push kernel patches 0042 to 0051 from the build machine.
-2. Build every MyeOS package and install them as packages; then a way to
-   upgrade the phone safely; then a clean image from this repository.
+2. The device, kernel and firmware packages (after 1); a way to upgrade the
+   phone safely, and `gnome-shell-mobile` with it; then a clean image from
+   this repository.
 3. Suspend.
 4. Mobile data again once the SIM has credit, and 5G at a window or outdoors.
 5. The faults listed above.
@@ -152,3 +155,4 @@ Found in the logs on 7 December:
 | `docs/POWER.md`, `docs/WARP.md` | Flat battery, Low Power Mode, Warp charging |
 | `docs/SECURITY.md` | Auto-reboot, duress credential, starting locked, SSH |
 | `docs/CAMERA-APP.md`, `docs/LAUNCHER.md`, `docs/ANDROID.md` | The camera app, the launcher, Android apps in a container |
+| `tools/packages/README.md` | Building the packages and installing them |
