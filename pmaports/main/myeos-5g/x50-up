@@ -16,6 +16,12 @@
 # when it ends well; after two tries in a row that did not end, nothing is
 # tried until that file is deleted. The kernel option myeos.no5g turns it
 # off for one boot.
+#
+# A try cut short because the phone itself is being switched off or
+# restarted is not counted: this takes about 40 s from the start, and two
+# restarts made sooner than that (restart tests, on 5 December 2026) had
+# counted as two failures and kept the 5G modem off at every start until it
+# was noticed on 7 December.
 set -u
 LIB=/usr/libexec/myeos/5g
 STATE=/var/lib/myeos-5g
@@ -69,6 +75,16 @@ if [ "$tries" -ge 2 ]; then
 fi
 echo $((tries + 1)) > "$STATE/attempts"
 sync
+# systemd's SIGTERM. Only when the whole system is stopping: a start that systemd gave up on
+# (TimeoutStartSec) or that was stopped by hand did not finish, and stays counted.
+interrupted() {
+	[ "$(systemctl is-system-running 2>/dev/null)" = stopping ] || exit 1
+	if [ "$tries" -gt 0 ]; then echo "$tries" > "$STATE/attempts"; else rm -f "$STATE/attempts"; fi
+	sync
+	say "the phone is stopping: this try is not counted"
+	exit 0
+}
+trap interrupted TERM
 
 say "waiting for the main modem and the IPA driver's proxy"
 n=0

@@ -15,7 +15,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-5g
 pkgver=1
-pkgrel=2
+pkgrel=3
 pkgdesc="MyeOS: the SDX50M 5G modem up at start-up and linked to the main modem"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -53,7 +53,7 @@ package() {
 }
 
 sha512sums="
-ce050e4d3264af61456900f78a8c48d3ec3902b384399b78672544b2cdb18d03b150e1f2b182b288061d476ac81c5acfceac3cfa37ad850155b77c7f1d141a69  x50-up
+f09d12237f8be6c12e73e73f3ada83b279edce0e8a8d679cff273ac3754aa638f4a2938524142c04e7276f4e524bf4152dd486e94d95a9a7e7a04bec65b33e44  x50-up
 33072f2f670910bb9c3f277399b12f2a55339e42974188836f4bee9938bd1b73ca5f20906c9a014bbd9320bef2e851cd2182c8e9b3e7301752a55e7729abdfac  x50-efs
 25ad4541f9456ae7b8df6f873e6dd1d20eb3c9f38814fe29b16ccac4a917999c0bbd3693e262a0af96d347e82698ad2e02a5c37812349d731492e0ebe54ebb5d  myeos-5g.service
 efc4c23550de0211764ffa7ba471bb9f519f55651d137306f1327ea7b7c9f56e6481b64a158c72696c43b1b1513aba8dca75a1025dcab2d7e16577f493552971  myeos-5g-efs.service
