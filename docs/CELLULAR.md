@@ -38,8 +38,10 @@ until about four seconds after it stopped, then 4G again
 
 The same service puts the carrier file that allows 5G in place of the one
 the modem picks by the SIM (`docs/5G.md`). With a SIM that has a PIN it
-waits for the PIN first: a switch made while the modem is locked never
-takes effect (`docs/5G.md`, "5G connects").
+waits for the PIN first, and then for the modem to set itself up again: a
+switch made while the modem is locked, or in the 25 s after the PIN, never
+takes effect (`docs/5G.md`, "5G connects" and "A start with the SIM's
+PIN").
 
 Writing the modes has a cost of its own: afterwards the modem does no 5G
 until a carrier file is activated again (`docs/5G.md`, "Writing the network

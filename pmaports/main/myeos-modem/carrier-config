@@ -43,6 +43,26 @@ state_now() {
 	mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.state *: *//p'
 }
 
+# Is the SIM waiting for its PIN? ModemManager says so, but it shows the
+# modem only 20 to 45 s into a start; until then the modem is asked itself.
+sim_locked() {
+	case "$1" in
+	locked) return 0 ;;
+	"") qmicli -p -d qrtr://0 --uim-get-card-status 2>/dev/null |
+		grep -q "PIN1 state: 'enabled-not-verified'" ;;
+	*) return 1 ;;
+	esac
+}
+
+# Has the modem set itself up? After a PIN it starts afresh, and a switch
+# made meanwhile does not hold either.
+settled() {
+	case "$1" in
+	enabled | searching | registered | connecting | connected) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
 list() {
 	qmicli -p -d qrtr://0 --pdc-list-configs=software 2>/dev/null | awk '
 		/Description:/ { d = $0; sub(/.*Description: */, "", d) }
@@ -95,18 +115,40 @@ data_back() {
 # minutes in, and the phone was left on a file without 5G. So nothing is
 # tried while the modem is locked, and the ten minutes begin when it no
 # longer is, however long that takes.
+#
+# The start after that change still spent all three: one at 8 s, before
+# ModemManager showed the modem and so before it said "locked"; one a second
+# after the PIN, while the modem was setting itself up again (25 s as
+# "initializing"), which did not hold; and the third, which did. So the
+# modem itself is asked about the PIN until ModemManager shows it, and after
+# a PIN nothing is tried until the modem is set up (two minutes at most).
 end=$(($(date +%s) + 600))
 switched=0
 moded=0
 said=
 waiting=
+unlocked_at=
 while [ "$(date +%s)" -lt "$end" ]; do
-	if [ "$(state_now)" = locked ]; then
+	state=$(state_now)
+	if sim_locked "$state"; then
 		[ -n "$waiting" ] || echo "carrier-config: the SIM waits for its PIN; nothing is switched until it has it"
 		waiting=1
+		unlocked_at=
 		sleep 10
 		end=$(($(date +%s) + 600))
 		continue
+	fi
+	if [ -n "$waiting" ] && ! settled "$state"; then
+		now=$(date +%s)
+		if [ -z "$unlocked_at" ]; then
+			unlocked_at=$now
+			echo "carrier-config: the SIM has its PIN; waiting for the modem to set itself up"
+		fi
+		if [ $((now - unlocked_at)) -lt 120 ]; then
+			sleep 5
+			end=$(($(date +%s) + 600))
+			continue
+		fi
 	fi
 	[ -z "$waiting" ] || echo "carrier-config: the SIM is unlocked"
 	waiting=
