@@ -66,12 +66,12 @@ row was checked.
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
 | Mobile data | N | Y (LTE; see "Modem" below for what it needs. The present test SIM is kept off the internet by its operator: see STATUS.md) |
 | SMS | N | Y (confirmed by the owner) |
-| Calls | N | Y (confirmed by the owner; audio paths beyond that not characterised) |
+| Calls | N | P (they connect, confirmed by the owner, and over 4G on a network without 2G and 3G; on 8 December the Calls service was found not to start with the session and nothing routes a call's sound: STATUS.md) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix; a flat battery is held in early boot until it has charged to 5 %; see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
 | Accelerometer / sensors | untested | Y (accelerometer, light, proximity, compass through the SLPI) |
-| Audio | untested | P (speaker, earpiece and both microphones work for apps, measured by recording one with the other and confirmed by the owner by ear; calls work. Headset audio over USB-C is not done. Earpiece and second microphone need kernel patches not yet in this repository) |
+| Audio | untested | P (speaker, earpiece and both microphones work for apps, measured by recording one with the other and confirmed by the owner by ear; a call's sound is not routed yet, see Calls. Headset audio over USB-C is not done. Earpiece and second microphone need kernel patches not yet in this repository) |
 | Bluetooth | untested | P (controller up, scanning finds devices; pairing and audio untested) |
 | Camera | untested | P (main and telephoto back cameras at up to 2048x1536 and 30 frames/s, autofocus on the main one, with the MyeOS Camera app: see `docs/CAMERA-APP.md`. Dark in low light, no focus on the telephoto; ultra-wide, front camera, pop-up motor and video not started. The camera drivers are kernel patches not yet in this repository) |
 | XWayland | untested | Y (starts on demand; a GTK app run with the X11 backend gets an X11 window managed by the shell) |

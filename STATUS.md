@@ -16,9 +16,12 @@ but nobody has used it by hand.
 
 ## In short
 
-- MyeOS Linux is usable day to day: screen at 90 Hz, touch, Wi-Fi, calls, SMS,
+- MyeOS Linux is usable day to day: screen at 90 Hz, touch, Wi-Fi, SMS,
   sensors, sound, two back cameras, charging (Warp too). The lock screen shows
   8.5 s after the kernel's start.
+- Calls connect, but are not usable yet: nothing shows an incoming call, and
+  a call's sound is most likely not routed (found on 8 December; "Does not
+  work" and "Not tested yet" below).
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - 5G connected for the first time on 8 December, on Three's network: the
@@ -64,7 +67,7 @@ but nobody has used it by hand.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
-| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received | Confirmed by the owner |
+| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text was sent and a call connected over 4G on 8 December. But see "Incoming calls" and "In-call audio" below | Confirmed by the owner in November; the 8 December text and call from the system only |
 | SIM PIN | A SIM with a PIN is asked for about half a second after each unlock, for as long as it is locked. Not on the lock screen: after a start there are no calls until the phone is unlocked and the PIN typed. See `docs/CELLULAR.md` | Confirmed by the owner after a restart (8 December) |
 | Mobile signal in the top bar | 5G, 4G, 3G or 2G with up to five bars, or No signal, No SIM, SIM locked, SOS, Off. See `docs/CELLULAR.md` | Checked from the system |
 | GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou | Checked from the NMEA output, indoors |
@@ -102,6 +105,7 @@ but nobody has used it by hand.
 | Disk encryption | The disk is not encrypted; it needs a reinstall. The duress credential is written and tested against a throw-away volume but cannot be armed without it. See `docs/SECURITY.md` |
 | Headset audio | USB-C headset audio is not wired up; the port works only as a device |
 | Modem crash recovery | While the modem was failing, the whole phone reset instead of the modem alone. Not looked at since that failure was fixed |
+| Incoming calls | The Calls service is not started with the session (its user unit is not enabled, and its autostart entry is hidden under systemd), so nothing is running to show an incoming call or ring for it. It did not run once between 7 December and the test call of 8 December, for which it was started by hand. Not tried: an incoming call. See `docs/5G.md`, "Calls and texts" |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not follow the accelerometer again until the next login |
 
 ## Known faults
@@ -123,8 +127,7 @@ Each is described in `docs/FAULTS.md`.
 
 | Area | What is known |
 |---|---|
-| In-call audio | Not tested again since the earpiece work |
-| Calls and SMS on a network without 2G and 3G | The SIM in the phone since 8 December is on one (Three): the network offers no circuit-switched service, so calls and SMS must go over 4G. Not tried |
+| In-call audio | Nothing in the sound setup routes a call's sound: the UCM file has a use case for apps only, and on the test call of 8 December the call audio service found no output. Most likely silent in both directions; not confirmed by ear. See `docs/5G.md`, "Calls and texts" |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
 | Vibration for calls and notifications | Goes through the same service as the keyboard's |
@@ -133,7 +136,7 @@ Each is described in `docs/FAULTS.md`.
 | Low Power Mode switching by itself | Not seen on a real discharge and charge |
 | Charge hold on a really flat battery | Only run with a pretended level |
 | 5G on the move, and where its signal is good | Not tried: one place only, at the edge of its coverage |
-| Calls and SMS on Three | The modem says it is registered for both over 4G; no call made, no text sent |
+| Calls and SMS on Three | A text was sent and a call connected, both over 4G (8 December). Whether the text arrived and what the call sounded like is not confirmed; no incoming call or text tried |
 
 ## Next
 
@@ -142,7 +145,8 @@ Each is described in `docs/FAULTS.md`.
    phone safely, and `gnome-shell-mobile` with it; then a clean image from
    this repository.
 3. Suspend.
-4. 5G: a call and a text on Three; a walk.
+4. Calls: start the Calls service with the session and route a call's
+   sound, then a call in each direction. 5G: a walk.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.

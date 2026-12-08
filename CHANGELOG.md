@@ -8,6 +8,13 @@ where things stand now.
 
 ## 8 December 2026
 
+- A text and a call on Three (8 December): the text was sent in 1.4 s and the call connected, the other
+  phone ringing 2.3 s after dialling, both with the modem staying on 4G and its 5G leg, so over 4G as
+  this network needs. Two faults came out of it: the Calls service is not started with the session
+  (its unit is not enabled; it had not run once since 7 December), so nothing shows an incoming call;
+  and nothing in the sound setup routes a call's sound, so the call was most likely silent on this
+  phone. Neither is fixed. Whether the text arrived and what was heard is not confirmed (`docs/5G.md`,
+  "Calls and texts").
 - MyeOS Android connects to 5G (8 December): after the SIM's PIN `myeos-carrier` put `ROW_Commercial`
   in place of Three's own file (30 s from the switch to "modem uses ROW_Commercial"), the radio
   reported 5G available where it had not, and a download of 100 MB ran at 47.5 Mbit/s with a 5G level
