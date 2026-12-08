@@ -32,6 +32,11 @@ are switched off, and calls go over 2G where VoLTE is not up.
 Between uses the phone sits on 4G; 5G is added while data flows, so the top
 bar goes from 4G to 5G and back as that happens.
 
+The same service puts the carrier file that allows 5G in place of the one
+the modem picks by the SIM (`docs/5G.md`). With a SIM that has a PIN it
+waits for the PIN first: a switch made while the modem is locked never
+takes effect (`docs/5G.md`, "5G connects").
+
 ## Mobile data while the modem settles
 
 In 5 of 14 starts on 4 December 2026, mobile data stayed off for minutes

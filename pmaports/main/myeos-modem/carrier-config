@@ -32,6 +32,10 @@ modes_now() {
 	mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.current-modes *: *//p'
 }
 
+state_now() {
+	mmcli -m any -K 2>/dev/null | sed -n 's/^modem\.generic\.state *: *//p'
+}
+
 list() {
 	qmicli -p -d qrtr://0 --pdc-list-configs=software 2>/dev/null | awk '
 		/Description:/ { d = $0; sub(/.*Description: */, "", d) }
@@ -76,11 +80,29 @@ data_back() {
 # answers: so keep watch for the first 10 minutes, and put WANT back each
 # time it has gone (at most three times, so that it never keeps restarting
 # the radio).
+#
+# A SIM that waits for its PIN: while the modem is locked a switch does not
+# take effect. It is left pending, the modem keeps the file it chose, and it
+# stays so after the PIN. On 8 December 2026 the three switches were all
+# spent that way in the first 98 s of a start, the owner typed the PIN 23
+# minutes in, and the phone was left on a file without 5G. So nothing is
+# tried while the modem is locked, and the ten minutes begin when it no
+# longer is, however long that takes.
 end=$(($(date +%s) + 600))
 switched=0
 moded=0
 said=
+waiting=
 while [ "$(date +%s)" -lt "$end" ]; do
+	if [ "$(state_now)" = locked ]; then
+		[ -n "$waiting" ] || echo "carrier-config: the SIM waits for its PIN; nothing is switched until it has it"
+		waiting=1
+		sleep 10
+		end=$(($(date +%s) + 600))
+		continue
+	fi
+	[ -z "$waiting" ] || echo "carrier-config: the SIM is unlocked"
+	waiting=
 	switched_now=0
 	cur=$(modes_now)
 	if [ -n "$cur" ] && [ "$cur" != "$WANT_MODES" ] && [ "$moded" -lt 3 ]; then

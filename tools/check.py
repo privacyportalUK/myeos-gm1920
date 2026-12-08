@@ -337,6 +337,7 @@ LOCAL_TESTS = [
     ["sh", "pmaports/main/myeos-security/test-myeos-ssh.sh"],
     ["sh", "pmaports/main/myeos-power/test-charge-hold.sh"],
     ["sh", "pmaports/main/myeos-modem/test-data-back.sh"],
+    ["sh", "pmaports/main/myeos-modem/test-carrier-switch.sh"],
 ]
 
 def check_tests():
@@ -358,6 +359,7 @@ run() { # NAME COMMAND...: one RESULT line, with the last line of output
 run "test-myeos-ssh.sh (busybox ash)" busybox ash pmaports/main/myeos-security/test-myeos-ssh.sh
 run "test-charge-hold.sh (busybox ash)" busybox ash pmaports/main/myeos-power/test-charge-hold.sh
 run "test-data-back.sh (busybox ash)" busybox ash pmaports/main/myeos-modem/test-data-back.sh
+run "test-carrier-switch.sh (busybox ash)" busybox ash pmaports/main/myeos-modem/test-carrier-switch.sh
 run "test-initramfs-functions.sh (root)" sudo -n busybox ash pmaports/main/myeos-boost/test-initramfs-functions.sh
 run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest

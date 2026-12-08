@@ -21,9 +21,12 @@ but nobody has used it by hand.
   8.5 s after the kernel's start.
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
-- The biggest gaps: suspend is off, so battery life is poor; 5G has never
-  connected; the disk is not encrypted; and this repository cannot yet
-  rebuild the phone (next section).
+- 5G connected for the first time on 8 December, on Three's network: the
+  network adds a 5G leg during a download and the rate triples. Seen in a
+  few short downloads in one place only.
+- The biggest gaps: suspend is off, so battery life is poor; the disk is not
+  encrypted; and this repository cannot yet rebuild the phone (next
+  section).
 
 ## The repository is not yet the phone
 
@@ -86,7 +89,7 @@ but nobody has used it by hand.
 
 | Area | State |
 |---|---|
-| 5G | Never connected. The phone's side is in place: the 5G modem (SDX50M) is up and linked to the main modem about 43 s after every start, the main modem runs a carrier file that allows 5G, and both modems' logs can be read. On O2 the network asks for n78 measurements and the 5G modem finds the signal too weak indoors (-124.8 dBm where -117 dBm is wanted). To be tried at a window or outdoors. See `docs/5G.md` |
+| 5G | Connects on Three's network, first on 8 December: during a download the network adds a 5G leg on band n78 (3.6 GHz, -109 dBm indoors) and the rate goes from about 15 Mbit/s to 50 and more; pings pass throughout. Seen in a few downloads of a few seconds, in one place. Three of them ended early, closed from the far end, cause not found. It needs the carrier file that allows 5G, which `myeos-modem` now puts in place after the SIM's PIN (not yet seen on a real start). On O2 the signal was too weak where tested (-124.8 dBm where -117 is wanted); Vodafone refuses 5G for this phone. Not tried in MyeOS Android. See `docs/5G.md`, "5G connects" |
 | Mobile data | Works in MyeOS Linux with a SIM that has an allowance: on 8 December, on Three's network, DNS, pings, HTTP and a TLS handshake all passed. The first test SIM (Tesco Mobile) has been kept off the internet by its operator since its data ran out on 2 December. MyeOS Android has not been tried with the new SIM. See `docs/5G.md`, "A SIM that carries data" |
 | Cameras, the rest | Dark in low light; no focus on the telephoto; photos stop at 2048x1536. Ultra-wide, front camera, pop-up motor and video are not started |
 | MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. No 5G there either. It is a development build (`userdebug`). Its slot tool still has the fault fixed in MyeOS Linux on 7 December (`docs/FAULTS.md`) until its next build |
@@ -129,7 +132,7 @@ Each is described in `docs/FAULTS.md`.
 | Battery life | Not measured; suspend is off, so it is poor |
 | Low Power Mode switching by itself | Not seen on a real discharge and charge |
 | Charge hold on a really flat battery | Only run with a pretended level |
-| 5G with enough signal | See "Works in part" |
+| 5G for longer than a few seconds, and on the move | Not tried. Nor the top bar during a 5G leg (it should read 5G) |
 
 ## Next
 
@@ -138,8 +141,8 @@ Each is described in `docs/FAULTS.md`.
    phone safely, and `gnome-shell-mobile` with it; then a clean image from
    this repository.
 3. Suspend.
-4. 5G with the SIM that carries data: what its carrier file allows, then at
-   a window or outdoors. Calls and SMS on that network.
+4. 5G: why three downloads over it ended early; a long download; a start
+   with the PIN-locked SIM; MyeOS Android. Calls and SMS on Three.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.

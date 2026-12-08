@@ -8,6 +8,14 @@ where things stand now.
 
 ## 8 December 2026
 
+- 5G connects (8 December): on Three's network, with the carrier file that allows 5G active, a download
+  brings a 5G leg on band n78 (3620.64 MHz, -109 dBm indoors) within a second, and the rate goes from
+  about 15 Mbit/s to 50 and more, 89 at best; all pings pass. The first 5G connection on this phone, and
+  the first data over the link between its two modems. Three's own carrier file leaves 5G out, and the
+  switch to the other had never taken effect because it was made while the SIM waited for its PIN:
+  `carrier-config` now waits for the PIN (`myeos-modem` 1-r5, installed; `test-carrier-switch.sh`). Open:
+  three downloads ended early, closed from the far end; only a few seconds at a time, in one place
+  (`docs/5G.md`, "5G connects").
 - A SIM with a PIN is asked for (8 December): GNOME asks for a SIM's PIN once, and the shell cancels that
   prompt while the session is locked; MyeOS starts locked, so such a SIM was never asked for and "SIM
   locked" stayed in the top bar. Found when the owner put a PIN-locked SIM in. The signal extension
