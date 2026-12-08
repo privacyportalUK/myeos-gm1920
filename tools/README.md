@@ -14,6 +14,7 @@ Linux; most tools there need root.
 |---|---|---|
 | Check the repository before pushing | `check.py`; `hooks/pre-push` runs its quick part at every push | Computer |
 | Build MyeOS's packages, and compare them with the phone before installing | `packages/build.sh`, `packages/compare-pkg.sh` | Computer, then phone |
+| Upgrade MyeOS Linux's packages, with a trial on a copy first and a way back | `upgrade/upgrade.sh plan\|trial\|apply\|check\|rollback` | Computer |
 | Build the image that goes in `boot_a` | `5g/boot-a-image.sh` (the only way it is built; `/boot/boot.img` is not it) | Computer |
 | Open the rescue shell, run a command in it, leave it | `slot/rescue.sh enter\|run\|linux\|status` | Computer |
 | Install or update MyeOS Android on slot B | `slot/install-android.sh` | Phone |
@@ -48,6 +49,7 @@ Linux; most tools there need root.
 | `sensors/` | A lister for the sensor DSP's sensors | Phone, either system | Below; `docs/MYEOS-ANDROID.md`, "Android's SAR sensor" |
 | `shell/` | Timing GNOME Shell's start, and the overlay that loads shell patches before a package has them | Computer, phone | `shell/README.md` |
 | `slot/` | Tests for `myeos-slot` on copies of the partition tables, the Android installer, the rescue shell from the computer | Phone, computer | `slot/README.md`, `docs/MYEOS-ANDROID.md` |
+| `upgrade/` | Upgrading MyeOS Linux's packages in steps: a plan, a trial on a copy, the upgrade with the system copied aside, a check, a way back | Computer, phone | `upgrade/README.md`, `docs/UPGRADE.md` |
 | `usb-link/` | A fixed address for the USB network link, and a way to attach the phone afresh on a Mac | Phone, Mac | Below; `docs/5G.md`, "What is done about the USB link" |
 | `warp/` | The Warp charging module | Built on the phone | Below; `docs/WARP.md` |
 | `wifi/` | `wifi/ath10k/`: the Wi-Fi driver built without its 3 s wait at every disconnect | Built on the phone | `wifi/ath10k/README.md` |

@@ -20,3 +20,9 @@ primary-color='#0b0c0f'
 
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
+
+# System upgrades go through tools/upgrade (docs/UPGRADE.md): a trial on a copy, then the upgrade with
+# the system copied aside. GNOME Software's Updates page would run the same upgrade with one tap and no
+# copy to go back to, so it is switched off. Apps are still found and installed in Software.
+[org.gnome.software]
+allow-updates=false

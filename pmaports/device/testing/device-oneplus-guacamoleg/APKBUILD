@@ -3,7 +3,7 @@ maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=device-oneplus-guacamoleg
 pkgdesc="OnePlus 7 Pro 5G"
 pkgver=1
-pkgrel=14
+pkgrel=15
 url="https://github.com/privacyportalUK/myeos-gm1920"
 license="MIT"
 arch="aarch64"
@@ -39,6 +39,7 @@ source="
 	feedbackd-theme.json
 	iio-sensor-proxy-no-bottom-up.conf
 	81-libssc-oneplus-guacamoleg.rules
+	70-wlan-name.link
 "
 
 build() {
@@ -76,6 +77,9 @@ package() {
 		"$pkgdir"/usr/lib/systemd/system/iio-sensor-proxy.service.d/10-no-bottom-up.conf
 	install -Dm644 "$srcdir"/81-libssc-oneplus-guacamoleg.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/81-libssc-oneplus-guacamoleg.rules
+	# the Wi-Fi interface stays wlan0 under systemd 263's naming (the file says why)
+	install -Dm644 "$srcdir"/70-wlan-name.link \
+		"$pkgdir"/usr/lib/systemd/network/70-oneplus-guacamoleg-wlan.link
 }
 
 openrc() {
@@ -102,4 +106,5 @@ c61fcfb92bf058cc9e5032499f2acd3655dd8dc7202c6f50b3140b5b6cd07af434c634bc46ea7290
 037af6665ab00fbd0268cd2058184771759c009f94ba916fa69f4619170921c531349514370661e7bea3fa68485c3ed1b6e7b504f2804c6a986437ed388946b6  feedbackd-theme.json
 7819bb69978b53a3ec3a5465cb6ba8067d1450bd0e388fa94986d92e94dae30a785940de89a776bd427a73a1fbec31b0654228314a6a2666071147a2225ebe3e  iio-sensor-proxy-no-bottom-up.conf
 23dd6113dafc51272d8151dd823c096c4351a02313ac0b5ce94e369ad465a3f54729e7b8f86abc5df565425d355cf7e37c02dc714835613b045b768ec23b0068  81-libssc-oneplus-guacamoleg.rules
+5a4abe8540769c3085484a6e2caed27ffa8641023fdf723c7d287d75d2aec1d3af03f7672515c5ee53934d91d7a1855c576b56a7be052b8480c3a3d65b307c42  70-wlan-name.link
 "

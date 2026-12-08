@@ -41,9 +41,10 @@ sudo apk add --simulate --no-network -u PACKAGE...  # must list these packages a
 sudo apk add --no-network -u PACKAGE
 ```
 
-`--no-network` keeps apk to the package lists it already has: the phone has
-not been upgraded since late November, and a fresh list would offer 250
-upgrades that have not been tried.
+`--no-network` keeps apk to this one package: with the network on, newer
+package lists could bring other upgrades in beside it. Those go through
+`tools/upgrade/` (`docs/UPGRADE.md`), which also takes a new build of one of
+MyeOS's packages along when it is in this folder repository.
 
 ## What the first builds showed (7 December 2026)
 
@@ -84,11 +85,13 @@ The files as they were are on the phone in
   builds a package's dependencies first, and the kernel and firmware packages
   are made from a kernel build and a firmware tree that are on the first build
   machine, with kernel patches 0042 to 0051. The device package on the phone
-  is release 7; what releases 8 to 14 added is on the phone by hand.
-- **`gnome-shell-mobile` release 20.** It would be built against today's
-  libraries and run on a phone that has November's. Until the phone can be
-  upgraded safely, its patches 0013 to 0017 and the text launcher stay loaded
-  over the installed shell (`tools/shell/fixes.sh`, `tools/launcher/`).
+  is release 7; what releases 8 to 15 added is on the phone by hand.
+- **`gnome-shell-mobile` release 20.** It is built against the libraries of
+  the day, and until 8 December 2026 the phone had November's. Since that
+  day's upgrade (`docs/UPGRADE.md`) it can be built for the phone as it is;
+  until that is done, its patches 0013 to 0017 and the text launcher stay
+  loaded over the installed shell (`tools/shell/fixes.sh`,
+  `tools/launcher/`).
 - **On the phone by hand and in no package:** the fixed address for the USB
   link (`tools/usb-link/`), the Warp module and its two settings files
   (`tools/warp/`), the Wi-Fi, IPA, MHI and QRTR modules in the kernel's

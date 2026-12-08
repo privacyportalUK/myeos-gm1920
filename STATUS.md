@@ -42,19 +42,21 @@ but nobody has used it by hand.
 - **The nine MyeOS packages are built from this repository and installed as
   packages** (eight since 7 December, `myeos-call-audio` since the 8th;
   `tools/packages/README.md`). Not yet:
-  `device-oneplus-guacamoleg` (release 7 on the phone, 14 here; what the
+  `device-oneplus-guacamoleg` (release 7 on the phone, 15 here; what the
   later releases added is on the phone by hand) and `gnome-shell-mobile`
   (18 on the phone, 20 here). The first waits for the kernel and firmware
-  packages, which need the build machine; the second for a safe way to
-  upgrade the phone.
+  packages, which need the build machine; the second can be built now that
+  the phone has today's libraries (upgraded on 8 December), and has not
+  been yet.
 - **Some of it runs from overlays and modules built on the phone:** the text
   launcher and gnome-shell patches 0013 to 0017 are loaded over the installed
   shell (`tools/shell/fixes.sh`, `tools/launcher/launcher.sh`); the Wi-Fi,
   IPA, MHI and QRTR drivers and the Warp module were built on the phone and
   sit beside the kernel package's own (`updates` and `extra`); the fixed
   address for the USB link is installed by hand.
-- **The phone has not been upgraded since late November** (about 250
-  packages behind). An upgrade has not been tried.
+- **`boot_a` starts with the initramfs from before the upgrade of
+  8 December.** The upgrade made a new one in `/boot`; an image for `boot_a`
+  has not been built from it (`docs/UPGRADE.md`, "The boot image").
 - **A clean image has never been built from this repository.**
 
 ## Works
@@ -66,6 +68,7 @@ but nobody has used it by hand.
 | Display | DSI panel with DSC, 90 Hz, backlight | Confirmed by the owner; 89.8 frames a second measured |
 | Touch | Samsung S6SY761 | Confirmed by the owner |
 | 3D acceleration | GNOME Shell on freedreno (Adreno 640). No GPU faults since kernel patch 0039 | Soak test in the kernel log; confirmed by the owner on the panel |
+| Package upgrades | In steps from the computer: a plan, a trial on a copy, the upgrade with the system copied aside, a check, and a way back through the rescue shell (`tools/upgrade/`, `docs/UPGRADE.md`). GNOME Software's Updates page is off. Last upgraded 8 December 2026 | Done once, 277 packages; the way back rehearsed in the rescue shell, not yet needed |
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
@@ -130,6 +133,7 @@ Each is described in `docs/FAULTS.md`.
 |---|---|
 | A call's sound, the rest | Heard clearly by the owner on a call of 8 December. Not yet: mute during a call (it silences the microphone's path with no call up), and each direction and output said one by one. The volume of a call cannot be changed. See `docs/CALLS.md` |
 | Incoming calls | GNOME Calls is started with the session since 8 December (it had never run in the background before). Not yet seen after a restart, and no incoming call tried. See `docs/CALLS.md` |
+| The phone since the upgrade of 8 December | Checked from the system (no failed unit, the tests, Wi-Fi, the modem registered). Not yet gone through by hand on the new versions: an SMS, 5G, sound from the speaker, the cameras, rotation, haptics, the switch to Android and back (`docs/UPGRADE.md`) |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
 | Vibration for calls and notifications | Goes through the same service as the keyboard's |
@@ -143,9 +147,9 @@ Each is described in `docs/FAULTS.md`.
 ## Next
 
 1. Push kernel patches 0042 to 0051 from the build machine.
-2. The device, kernel and firmware packages (after 1); a way to upgrade the
-   phone safely, and `gnome-shell-mobile` with it; then a clean image from
-   this repository.
+2. The device, kernel and firmware packages (after 1); `gnome-shell-mobile`
+   release 20 built against the upgraded phone's libraries, and `boot_a`'s
+   image with the new initramfs; then a clean image from this repository.
 3. Suspend.
 4. Calls: an incoming call, mute during a call, and a way to change a
    call's volume. 5G: a walk.
@@ -174,5 +178,6 @@ Each is described in `docs/FAULTS.md`.
 | `docs/CAMERA-APP.md`, `docs/LAUNCHER.md`, `docs/ANDROID.md` | The camera app, the launcher, Android apps in a container |
 | `tools/README.md` | Every tool: which one for which job, what each folder holds, where it runs |
 | `tools/packages/README.md` | Building the packages and installing them |
+| `docs/UPGRADE.md`, `tools/upgrade/README.md` | Upgrading the repositories' packages: plan, trial on a copy, the way back; what the first run found |
 | `README.md`, "Before pushing" | `tools/check.py`: the checks, and the hook that runs them before a push |
 | `docs/FAULTS.md` | The faults found in the logs: cause and state of each |

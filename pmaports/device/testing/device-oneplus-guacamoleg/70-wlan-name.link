@@ -1,0 +1,14 @@
+# MyeOS (device-oneplus-guacamoleg): the Wi-Fi interface keeps the kernel's name, wlan0.
+#
+# From systemd 263, udev names a network interface that has an alias in the device tree after that alias:
+# at the upgrade of 8 December 2026 the phone's Wi-Fi (alias "wifi0") came up as wld0. The saved Wi-Fi
+# networks are tied to wlan0 and no longer connected, and MyeOS's own tools name wlan0 (docs/UPGRADE.md,
+# "The first run"). With no name policy that applies, udev leaves the name alone. The other two lines are
+# those of systemd's 99-default.link, which this file takes the place of for Wi-Fi interfaces.
+[Match]
+Type=wlan
+
+[Link]
+NamePolicy=keep
+AlternativeNamesPolicy=database onboard slot path mac
+MACAddressPolicy=persistent

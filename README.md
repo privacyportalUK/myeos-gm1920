@@ -149,6 +149,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `tools/wifi/`, `tools/warp/`: the Wi-Fi and Warp charging modules as built on the phone.
 - `tools/sensors/`, `tools/logo/`: a lister for the sensor DSP's sensors; a reader and writer for the bootloader's pictures.
 - `tools/check.py`: every check the repository has, in one command (syntax, package checksums, nothing that identifies a phone or a person, the tools' index, the tests); `tools/hooks/pre-push` runs the quick ones before anything is pushed. See "Before pushing" below.
+- `tools/upgrade/` and `docs/UPGRADE.md`: upgrading the repositories' packages on the phone in steps: a plan, a trial of the whole upgrade on a copy, the upgrade itself with the system copied aside first, a check, and a way back through the rescue shell.
 - `tools/packages/`: builds MyeOS's packages on a build server and compares them with the phone before they are installed.
 - `tools/logs/` and `docs/FAULTS.md`: readers for the journal's crash records and IOMMU faults, and what each fault in the logs is.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.

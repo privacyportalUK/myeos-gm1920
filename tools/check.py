@@ -339,13 +339,15 @@ LOCAL_TESTS = [
     ["sh", "pmaports/main/myeos-modem/test-data-back.sh"],
     ["sh", "pmaports/main/myeos-modem/test-carrier-switch.sh"],
     [sys.executable, "pmaports/main/myeos-call-audio/call-audio", "--selftest"],
+    ["sh", "tools/upgrade/test-rollback.sh"],
+    [sys.executable, "tools/upgrade/report.py", "--selftest"],
 ]
 
 def check_tests():
     for cmd in LOCAL_TESTS:
         p = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         out = (p.stdout + p.stderr).strip().splitlines()
-        report(p.returncode == 0, "test " + cmd[-1], out[-1] if out else "no output",
+        report(p.returncode == 0, "test " + " ".join(cmd[1:]), out[-1] if out else "no output",
                [l for l in out if "FAIL" in l][:10] if p.returncode else ())
 
 PHONE_SCRIPT = r'''
@@ -362,6 +364,8 @@ run "test-charge-hold.sh (busybox ash)" busybox ash pmaports/main/myeos-power/te
 run "test-data-back.sh (busybox ash)" busybox ash pmaports/main/myeos-modem/test-data-back.sh
 run "test-carrier-switch.sh (busybox ash)" busybox ash pmaports/main/myeos-modem/test-carrier-switch.sh
 run "test-initramfs-functions.sh (root)" sudo -n busybox ash pmaports/main/myeos-boost/test-initramfs-functions.sh
+run "test-rollback.sh (busybox ash)" busybox ash tools/upgrade/test-rollback.sh
+run "report.py --selftest" python3 tools/upgrade/report.py --selftest
 run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest
 run "call-audio --selftest" python3 pmaports/main/myeos-call-audio/call-audio --selftest
@@ -387,7 +391,7 @@ def check_phone(host, files):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for f in files:
-            if f.startswith(("pmaports/main/", "tools/slot/", "tools/5g/sahara",
+            if f.startswith(("pmaports/main/", "tools/slot/", "tools/upgrade/", "tools/5g/sahara",
                              "tools/android/vendor-extra/myeos-carrier/")):
                 tar.add(f)
         save = os.environ.get("GPT_SAVE")

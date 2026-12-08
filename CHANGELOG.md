@@ -8,6 +8,20 @@ where things stand now.
 
 ## 8 December 2026
 
+- The phone's packages upgraded, by a procedure with a way back (8 December): `tools/upgrade/`
+  plans an upgrade, tries the whole of it on a copy of `/usr`, `/etc` and `/boot` with the
+  packages' scripts, then copies the system aside and upgrades the phone to exactly what the trial
+  installed; `rollback` puts the copy back from the rescue shell, and `rehearse` tries that there
+  on pretend systems (51 of 51 cases). First run: 273 packages upgraded and 4 new, systemd 263-rc1,
+  ModemManager, PipeWire and wpa_supplicant among them; no failed unit after the restart, every
+  test passes, the lock screen as soon as before. The first trial stopped on a real conflict:
+  Alpine's `alpine-release` now carries `/usr/lib/os-release`, which `myeos-branding` owns
+  (1-r7 takes it over). One fault showed only on the running phone: systemd 263 names the Wi-Fi
+  interface `wld0`, and the saved networks, tied to `wlan0`, did not connect; a link file in the
+  device package (release 15, on the phone by hand) keeps `wlan0`. GNOME Software's Updates page,
+  which would run the same upgrade with no copy, is switched off (`myeos-branding` 1-r8). `boot_a`
+  still starts with the old initramfs. Not yet gone through by hand on the new versions
+  (`docs/UPGRADE.md`).
 - A call's sound, and GNOME Calls in the background (8 December): a new package, `myeos-call-audio`.
   Its `call-audio` answers on the session bus where callaudiod would, which cannot switch this
   phone's sound with PulseAudio 17: for a call it puts the sound server on the earpiece's profile,

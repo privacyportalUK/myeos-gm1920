@@ -1,19 +1,22 @@
 # MyeOS identity: OS name, boot animation, system icon and the default look
-# (text launcher, pinned apps, plain dark background).
+# (text launcher, pinned apps, plain dark background). Its defaults also switch
+# off GNOME Software's Updates page: system upgrades go through tools/upgrade.
 # The images are rendered by branding/make-logo.py in the repository root;
 # run branding/build-assets.sh after changing the logo.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-branding
 pkgver=1
-pkgrel=6
+pkgrel=8
 pkgdesc="MyeOS name, logo and boot animation (built by PrivacyPortal)"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT AND CC-BY-SA-4.0"
 depends="postmarketos-bootsplash"
 # os-release belongs to postmarketos-release and the splash defaults to
-# postmarketos-bootsplash; this package is allowed to take both over.
-replaces="postmarketos-release postmarketos-bootsplash"
+# postmarketos-bootsplash; this package is allowed to take both over. And, since Alpine 3.25.0's
+# alpine-release, /usr/lib/os-release is in that package too: without it here, apk refuses to upgrade
+# alpine-release over this package's file (found by the upgrade trial of 8 December 2026, docs/UPGRADE.md).
+replaces="postmarketos-release postmarketos-bootsplash alpine-release"
 replaces_priority=200
 options="!check"
 # Hides GNOME Classic from the login screen (see the post-install script)
@@ -52,7 +55,7 @@ ffd64a919bf162e6fb54acbf0104ad7b389d4cee919a18c5a8f8ba1a81cc19fc157d3440a544837b
 a53c1d453dfb0a8e357227ae95003afac5aef18d05f2e8caef2a90761a47cb227a9f25ccaf5e6be8964640a0c6ae11f4d723dfafce53ec125f4b31f52ae33bec  myeos.script
 28a3e4e0b4d1d450472e6d9429712512715dff9f3ca55f879b15cde9eeb6581a18424c56448aa2d3b152542fc8bae71da54be058d6cc93b4948b13349395f0e0  plymouthd.conf
 faf8570e1800828ba458af163c23814fe6f1262a1c5a75cb9f27d0cbdbf3ee044b802ffc5b1112b419fd274d5c474980e0ad74b82aa579606be7d230ef0d2338  os-release
-c64f22175b35a074bb371ba6bc93482d60b3b4c494da2c85b412cc939a06a710eba48785a7e07f86c3246fad7685aeb34da9a1eda6f1d117863daf38a6da8e75  20_myeos.gschema.override
+70c2477d099cf3c33fc2708f649c8ae32d4f4566e7cbe76f98e1c18a09693c7de3d5d5f3797b112305930b0e6ac6d05aba3a23d445cf60e8255abf1a98fa19f9  20_myeos.gschema.override
 1ab4687843d7e625c3ffc7f0774c361ba554975fa8cad7d3f763f227930ae0e2181003ec2ef1bda18ba7cd86d5b35f303b33d8a53df27af5b017ea894dd8aafe  myeos-logo.svg
 b75670baeb08a8aaf15425d009451c2705b610a0c62100d8b7f858484d490e3c6aae6078647fdd9ca072bebb2ef4288aefac75baa4dbbc80d2daadc3f9a75e27  myeos-wallpaper.png
 "
