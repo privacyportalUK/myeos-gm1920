@@ -147,11 +147,32 @@ Checked on 8 December 2026:
 - Installed as a package: the bus starts it in callaudiod's place, and
   GNOME Calls is wanted by the session.
 
+**A call through it, answered by the owner** (the same afternoon, after
+that day's upgrade of the phone's packages). Dialled from GNOME Calls;
+nothing was set by hand.
+
+| Time after dialling | What |
+|---|---|
+| 2 s | GNOME Calls has asked for call mode: the earpiece's profile, both routes on, the voice device running. `call-audio` logs "call mode: earpiece" |
+| 4 s | the other phone rings |
+| 6 s | answered |
+| 22 s | the speaker asked for over the bus, as the call screen's button asks: the speaker's profile, the rest unchanged |
+| 26 s | the call is ended at the other end, 20 s after the answer. "default mode": the profile back, the routes off, the voice device closed |
+
+The owner's word: the call was heard clearly, and the text sent earlier
+had arrived. Which direction was heard was not said. The modem stayed on 4G
+with its 5G leg throughout, the kernel logged nothing, and callaudiod not a
+line. The phone's microphone, recorded through the sound server, read 43 to
+176 per half second before the call, 153 to 1,189 while the call was on the
+earpiece, 508 to 1,149 on the speaker, and 19 to 89 once the call was over.
+
 Not yet:
 
-- **A call through the installed program, heard by a person:** the far end
-  in the earpiece and on the speaker, this phone's microphone at the far
-  end, and mute. Everything above was read from the system.
+- **Mute during a call.** The call ended before that step. With no call up
+  it silences the microphone's path (above).
+- **Each direction and each output by ear:** the far end in the earpiece
+  and on the speaker, and this phone's microphone at the far end, said one
+  by one.
 - **GNOME Calls starting by itself** after a restart, and an incoming call
   shown and ringing.
 - **The volume of a call cannot be changed.** The volume keys change the

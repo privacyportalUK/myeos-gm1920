@@ -16,8 +16,11 @@ where things stand now.
   while it is open). Speaker and mute go through it; everything is put back when the call ends, also
   after a stop or a kill. A link starts GNOME Calls with the session. Installed. Checked from the
   system with no call up, and by the microphone's level on a call with the routes set by hand
-  (quiet room 18 to 91, the call up to 22,138). Not yet: a call through it that a person listened
-  to, an incoming call, and a way to change a call's volume (`docs/CALLS.md`).
+  (quiet room 18 to 91, the call up to 22,138). Then a call through it, dialled from GNOME Calls with
+  nothing set by hand: answered by the owner and heard clearly; the speaker switched over the bus;
+  everything back by itself when the call ended. The owner also confirmed the afternoon's text had
+  arrived. Not yet: mute during a call, an incoming call, and a way to change a call's volume
+  (`docs/CALLS.md`).
 - A text and a call on Three (8 December): the text was sent in 1.4 s and the call connected, the other
   phone ringing 2.3 s after dialling, both with the modem staying on 4G and its 5G leg, so over 4G as
   this network needs. Two faults came out of it: the Calls service is not started with the session
