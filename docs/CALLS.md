@@ -197,9 +197,10 @@ one. The modem was on `ROW_Commercial`, the carrier file that allows 5G
 - ModemManager showed no call in the 150 s that were watched, so GNOME
   Calls, which was running, had nothing to show or ring for. The owner saw
   no call on the phone either.
-- A text was stored on the phone at the moment of the call. It was not
-  read here. If it is the network's notice of a missed call, the network
-  tried and could not deliver the call.
+- A text was stored on the phone at the moment of the call, which looked
+  like the network's notice of a missed call. It was not: the message
+  store's newest entries are two short ordinary texts with a sending time
+  half an hour earlier, when the phone was restarting, delivered late.
 - The modem said it was registered with the network's 4G calling service,
   with voice available, before and after. The outgoing call had gone out
   on that registration.

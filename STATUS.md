@@ -144,7 +144,7 @@ Each is described in `docs/FAULTS.md`.
 | Low Power Mode switching by itself | Not seen on a real discharge and charge |
 | Charge hold on a really flat battery | Only run with a pretended level |
 | 5G on the move, and where its signal is good | Not tried: one place only, at the edge of its coverage |
-| Texts on Three, incoming | A text was stored on the phone on 8 December (at the moment of the incoming call that did not arrive); what it was is not known. No text sent to the phone on purpose |
+| Texts on Three, incoming | Two short texts were received and stored on 8 December, half an hour after they were sent: the phone was restarting when they were sent and its SIM waited for its PIN after that. Nothing more tried |
 
 ## Next
 
