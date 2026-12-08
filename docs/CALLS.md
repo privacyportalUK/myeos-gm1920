@@ -275,7 +275,11 @@ Two things about it:
 - **No number.** The modem gives none (above), so ModemManager has none
   and GNOME Calls shows an unknown caller. Where the caller's number is to
   be had on this modem is not known: no field of its notice has a digit.
-  Open.
+  During a second incoming call, ten minutes later and also taken, the
+  modem was asked for its list of calls (`voice-watch.py --ask`): the
+  answer has the call (conversation, voice (IP), incoming) and again no
+  remote party number and no digit. Whether the calling phone withholds
+  its number is not known either. Open.
 - **No ring was heard by the microphone, and that is the phone's
   setting.** GNOME Calls asked for its ring ("Feedback 'phone-incoming-call'
   triggered successfully") and it ended at once: the feedback profile is

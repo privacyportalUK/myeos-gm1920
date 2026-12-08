@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""voice-watch.py [SECONDS]: print what the main modem says about calls.
+"""voice-watch.py [--ask] [SECONDS]: print what the main modem says about calls.
 
 Asks the modem's voice service, over QRTR and beside ModemManager, to send
 this program its call notices, and prints every one for SECONDS (default
@@ -12,7 +12,12 @@ what such a notice has instead (docs/CALLS.md).
 Digits are printed as "d", so no telephone number reaches the output or a
 log. Changes nothing in the modem. Needs root (the QRTR socket).
 
+With --ask it also asks the modem once, at the start, for its list of calls
+("Get All Call Info") and prints the answer's fields the same way: for use
+while a call is up.
+
   sudo python3 voice-watch.py 120
+  sudo python3 voice-watch.py --ask 5
 """
 import select
 import socket
@@ -23,7 +28,8 @@ import time
 VOICE = 9
 CTRL_PORT = 0xFFFFFFFE
 NEW_SERVER, NEW_LOOKUP = 4, 10
-NAMES = {0x0003: "Indication Register", 0x002E: "All Call Status", 0x0053: "Speech Codec"}
+NAMES = {0x0003: "Indication Register", 0x002E: "All Call Status", 0x002F: "Get All Call Info",
+         0x0053: "Speech Codec"}
 STATES = {1: "origination", 2: "incoming", 3: "conversation", 4: "cc in progress", 5: "alerting",
           6: "hold", 7: "waiting", 8: "disconnecting", 9: "end", 10: "setup"}
 TYPES = {0: "voice", 2: "voice (IP)", 3: "video (IP)", 9: "emergency", 10: "emergency (IP)"}
@@ -84,7 +90,9 @@ def lookup(sock, service):
 
 
 def main():
-    seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 300
+    args = [a for a in sys.argv[1:] if a != "--ask"]
+    ask = "--ask" in sys.argv[1:]
+    seconds = float(args[0]) if args else 300
     sock = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
     servers = [s for s in lookup(sock, VOICE) if s[0] == 0]
     if not servers:
@@ -94,6 +102,8 @@ def main():
     # call notices on (0x13), and the others that say something about a call
     fields = b"".join(struct.pack("<BHB", t, 1, 1) for t in (0x13, 0x12, 0x14, 0x15, 0x18, 0x1B))
     sock.sendto(struct.pack("<BHHH", 0, 1, 0x0003, len(fields)) + fields, modem)
+    if ask:
+        sock.sendto(struct.pack("<BHHH", 0, 2, 0x002F, 0), modem)
     start = time.monotonic()
     print("listening to the modem's voice service for %d s" % seconds, flush=True)
     while True:
@@ -112,10 +122,10 @@ def main():
         print("%7.1f s  %s 0x%04x %s: fields %s" % (
             time.monotonic() - start, what, msg, NAMES.get(msg, ""),
             " ".join("0x%02x(%d)" % (t, len(v)) for t, v in fl)), flush=True)
-        if kind == 2:
+        if kind == 2 and msg != 0x002F:
             continue
         for t, v in fl:
-            if msg == 0x002E and t == 0x01:
+            if msg in (0x002E, 0x002F) and t == (0x01 if msg == 0x002E else 0x10):
                 for line in calls(v):
                     print("             " + line, flush=True)
             else:
