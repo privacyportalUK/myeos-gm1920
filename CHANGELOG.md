@@ -8,6 +8,13 @@ where things stand now.
 
 ## 8 December 2026
 
+- MyeOS Android with the Three SIM (8 December): data works there (Three's own access point, picked by
+  Android; a 100 MB download at 42.5 Mbit/s on three 4G carriers) and it is registered for calls and
+  texts over 4G. No 5G: the cell is not said to offer it, as in MyeOS Linux while the modem is on the
+  carrier file it picks for this SIM, and Android has nothing that switches the file. Three's proxy cuts
+  a download short there too. Back in MyeOS Linux, the first start on `myeos-modem` 1-r9: one switch
+  after the PIN, data on the profile made for this SIM, and the service past its ten-minute mark
+  without ModemManager losing the modem (`docs/5G.md`, "MyeOS Android with this SIM").
 - 5G after a change of network mode, at any time (8 December): `carrier-config` no longer ends after
   its ten minutes. It listens to ModemManager and, after a change of the modes that still allows 5G,
   activates the active carrier file once more; the chosen modes stay (`myeos-modem` 1-r9, installed;
