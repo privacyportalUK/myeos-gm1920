@@ -434,8 +434,9 @@ choice is kept in the same way. Only Three was tried.
   "H3G_UK_Commercial's settings for calls are on ROW_Commercial (wrote 25
   settings in 8 groups; all read back as saved)". So it does it by
   itself. The owner's call rang inside those 31 s and showed "unknown":
-  the reason for 1-r11's sooner write. A call after a start with 1-r11 is
-  still to come.
+  the reason for 1-r11's sooner write. At 22:28, in that same start, the
+  owner called again: "i can see the number", and ModemManager had it, on
+  4G and 5G. A start with 1-r11's sooner write is still to come.
 - **MyeOS Android: written, not yet installed.** Its switch of the
   carrier file is a program of its own (`myeos-carrier`, in Rust). It
   keeps and writes the settings in the same way since commit 7e82007,
