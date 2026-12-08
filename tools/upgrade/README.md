@@ -14,6 +14,7 @@ tools/upgrade/upgrade.sh apply            # copy aside, then the real one
 tools/upgrade/upgrade.sh check
 tools/upgrade/upgrade.sh rollback         # only if it went wrong
 tools/upgrade/upgrade.sh rehearse         # tries the way back in the rescue shell, on pretend systems
+tools/upgrade/upgrade.sh rehearse IMAGE   # the same with a new boot_a image, started from memory
 ```
 
 | File | Runs on | What it does |

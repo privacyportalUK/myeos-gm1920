@@ -564,6 +564,7 @@ the eight older ones were removed from it:
 | `boot_a-before-warm-init.img` | systemd's files read ahead (7 December) |
 | `boot_a-before-read-ahead.img` | the services' read-ahead (7 December) |
 | `boot_a-before-rescue-linux.img` | the rescue shell's `linux` fix (7 December) |
+| `boot_a-before-upgrade-initramfs.img` | the initramfs of the upgraded packages (8 December; `docs/UPGRADE.md`). On the phone too |
 
 The current image is `myeos-boot-images/boot_a-2026-12-07.img` (the same
 bytes as the start of the phone's `boot_a`, compared on 7 December). To go

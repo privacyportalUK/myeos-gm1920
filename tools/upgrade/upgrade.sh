@@ -1,5 +1,6 @@
 #!/bin/sh
-# upgrade.sh plan [--refresh] | trial [--keep] | apply | check | rollback [BOOT_A.IMG] | rehearse | status | clean [--yes]
+# upgrade.sh plan [--refresh] | trial [--keep] | apply | check | rollback [BOOT_A.IMG] | rehearse [BOOT_A.IMG] |
+#            status | clean [--yes]
 #
 # Upgrades MyeOS Linux's packages from the computer, in steps, with a way back. docs/UPGRADE.md has the
 # procedure and what each step is for; in short:
@@ -13,7 +14,9 @@
 #             the bootloader, for a phone that no longer starts: give a copy of boot_a's image
 #   rehearse  the way back tried where it would run: restarts into the rescue shell, mounts the root
 #             filesystem as rollback does and runs rollback.sh's tests there, on pretend systems, with
-#             the initramfs's own shell. Touches nothing of the system; then starts MyeOS again
+#             the initramfs's own shell. Touches nothing of the system; then starts MyeOS again. With a
+#             boot_a image that is not on the phone yet, that image is started from memory (through
+#             the bootloader): its rescue shell is tried before the image is written
 #   status    where an upgrade stands
 #   clean     lists the trial and the copies of earlier upgrades on the phone; --yes deletes them
 #
@@ -28,6 +31,8 @@ DIR=${MYEOS_UPGRADE_DIR:-/var/lib/myeos-upgrade}
 T=$DIR/tools
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
 RESCUE=$REPO/tools/slot/rescue.sh
+FB=${FASTBOOT:-$HOME/.local/android-platform-tools/platform-tools/fastboot}
+command -v "$FB" > /dev/null 2>&1 || FB=fastboot
 
 push() { # the phone's side, and the names of the packages MyeOS builds itself, which an upgrade must leave.
 	# Each file arrives by a rename: a step still running there keeps the file it started with.
@@ -176,17 +181,47 @@ rollback)
 	user_side
 	;;
 rehearse)
-	[ "$("$RESCUE" status)" = MyeOS ] || { echo "the phone is not running MyeOS: $("$RESCUE" status)" >&2; exit 1; }
-	push
-	"$RESCUE" enter || exit 1
-	# the tests make their pretend systems on the root filesystem itself, where a rollback's renames happen
-	in_rescue 'mkdir -p /myeos-root/var/lib/myeos-upgrade/rehearsal &&
-	TMPDIR=/myeos-root/var/lib/myeos-upgrade/rehearsal sh /myeos-root/var/lib/myeos-upgrade/tools/test-rollback.sh; t=$?
-	rmdir /myeos-root/var/lib/myeos-upgrade/rehearsal; [ $t = 0 ]'
-	rc=$?
+	where=$("$RESCUE" status)
+	if [ -n "${2:-}" ]; then
+		[ -r "$2" ] || { echo "no such image: $2" >&2; exit 1; }
+		if [ "$where" = MyeOS ]; then
+			push
+			# shellcheck disable=SC2086
+			$SSH "$PHONE" 'sync; sudo -n systemctl reboot --reboot-argument=bootloader' > /dev/null 2>&1
+			# Not rescue.sh status here: its ssh can hang on a connection made as the phone went down.
+			n=0
+			until [ -n "$("$FB" devices 2> /dev/null)" ]; do
+				n=$((n + 1))
+				[ $n -le 60 ] || { echo "the phone did not reach the bootloader within a minute" >&2; exit 1; }
+				sleep 1
+			done
+		elif [ "$where" != "bootloader (fastboot)" ]; then
+			echo "the phone is neither running MyeOS nor in the bootloader: $where" >&2
+			exit 1
+		fi
+		# from the bootloader the tools are the ones last copied to the phone
+		"$RESCUE" enter "$2" || exit 1
+	else
+		[ "$where" = MyeOS ] || { echo "the phone is not running MyeOS: $where" >&2; exit 1; }
+		push
+		"$RESCUE" enter || exit 1
+	fi
+	# The tests make their pretend systems on the root filesystem itself, where a rollback's renames
+	# happen. What they print is kept there too and read once MyeOS is up again: over the shell's serial
+	# port, the way in when its network does not come up, the output does not always come back.
+	in_rescue 'U=/myeos-root/var/lib/myeos-upgrade; rm -f $U/rehearse.log; mkdir -p $U/rehearsal &&
+	TMPDIR=$U/rehearsal sh $U/tools/test-rollback.sh > $U/rehearse.log 2>&1; t=$?
+	tail -n 5 $U/rehearse.log; rmdir $U/rehearsal; [ $t = 0 ]' > /dev/null 2>&1
 	"$RESCUE" linux || exit 1
-	[ $rc = 0 ] && echo "the way back works in the rescue shell" || echo "THE REHEARSAL FAILED (above)" >&2
-	exit $rc
+	# shellcheck disable=SC2086
+	log=$($SSH "$PHONE" "sudo -n cat $DIR/rehearse.log" 2> /dev/null)
+	printf '%s\n' "$log" | tail -n 5
+	if printf '%s\n' "$log" | tail -n 1 | grep -qE '^[1-9][0-9]* passed, 0 failed$'; then
+		echo "the way back works in the rescue shell"
+	else
+		echo "THE REHEARSAL FAILED, or did not run: $DIR/rehearse.log on the phone has what it printed" >&2
+		exit 1
+	fi
 	;;
 *)
 	sed -n '2,/^set -u/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'

@@ -170,6 +170,17 @@ with the initramfs's own shell and tools. Then it starts MyeOS again. Run it
 before relying on the way back for the first time, and again after a change
 to the initramfs or to `rollback.sh`.
 
+What the tests print is kept on the phone (`rehearse.log`) and read once
+MyeOS is up again; the verdict is that file's last line. Over the rescue
+shell's serial port, which is the way in when its network does not come up,
+a command's output does not always come back.
+
+`upgrade.sh rehearse BOOT_A.IMG` does the same with a boot image that is not
+on the phone yet: it restarts into the bootloader, starts that image from
+memory with its rescue shell, runs the tests and goes on into MyeOS on that
+image. Nothing is written. This is how a new image for `boot_a` is tried
+before it is written.
+
 ### clean
 
 `upgrade.sh clean` lists what is kept on the phone from earlier upgrades and
@@ -184,15 +195,35 @@ initramfs, the packages' scripts make a new `/boot/initramfs` and
 `/boot/boot.img`, and the phone goes on starting with the old initramfs in
 `boot_a`, which mounts the root filesystem as before.
 
-To bring `boot_a` up to date afterwards, when convenient: build its image
-from the new `/boot/boot.img` with `tools/5g/boot-a-image.sh` (never write
-`/boot/boot.img` itself), start the result once from memory with
-`tools/5g/testboot.sh`, and only then write it, keeping the image it
-replaces. MyeOS's own versions of three of the initramfs's steps
-(`pmaports/main/myeos-boost/initramfs-functions.sh`) are written against
-postmarketOS's; after an upgrade of `postmarketos-initramfs`, run
-`test-initramfs-functions.sh` (`tools/check.py --phone` does) before building
-an image.
+To bring `boot_a` up to date afterwards. MyeOS's own versions of three of the
+initramfs's steps (`pmaports/main/myeos-boost/initramfs-functions.sh`) are
+written against postmarketOS's, so after an upgrade of
+`postmarketos-initramfs` run `tools/check.py --phone` first: it runs
+`test-initramfs-functions.sh` on the phone. Then, with the computer's screen
+unlocked:
+
+```sh
+scp myeos:/boot/boot.img .
+tools/5g/boot-a-image.sh boot.img boot_a.img      # never write /boot/boot.img itself
+tools/upgrade/upgrade.sh rehearse boot_a.img      # from memory: its rescue shell, then MyeOS on it
+tools/upgrade/upgrade.sh check                    # and a look at the phone
+```
+
+Only then write it, on the phone as root, keeping the image it replaces, and
+read it back:
+
+```sh
+dd if=/dev/disk/by-partlabel/boot_a of=/var/lib/boot_a-before-WHAT.img bs=4M
+dd if=boot_a.img of=/dev/disk/by-partlabel/boot_a bs=4M conv=fsync; sync
+cmp -n "$(stat -c %s boot_a.img)" /dev/disk/by-partlabel/boot_a boot_a.img
+```
+
+Restart once to see it start from flash (the kernel's "Freeing initrd
+memory" line gives the initramfs's size, which tells the old from the new).
+Keep a copy of the new image and of the one from before on the computer: the
+way into the rescue shell from the bootloader needs the first, and a backup
+on the phone is no use when the phone does not start
+(`tools/boot/README.md`, "Where the boot images from before are").
 
 ## What is kept on the phone
 
@@ -204,6 +235,7 @@ All in `/var/lib/myeos-upgrade`:
 | `plan.list` | The last plan: one line per package, `kind name old new` |
 | `trial.log`, `trial-report.txt` | apk's own words in the last trial, and its report |
 | `run-trial.log`, `run-apply.log` | What the last `trial` and `apply` printed, kept by the systemd unit they ran as |
+| `rehearse.log` | What `rollback.sh`'s tests printed in the rescue shell at the last `rehearse` |
 | `trial.ok` | The plan of a trial that passed and has not been applied yet |
 | `trial/` | The trial's copy, while it runs or after `--keep` |
 | `before-DATE/` | The copy an upgrade was applied over: `usr`, `etc`, `boot`, the list of `packages`, the `plan`, `apply.log`, `etc-changes`, `rollback.sh` (3.4 GB) |
@@ -265,10 +297,19 @@ The phone had 1,304 packages and had not been upgraded since late November.
   given when the interface appears on a running system.
 - **GNOME Software's Updates page** is switched off since that day
   (`myeos-branding` 1-r8).
-- **Left as it is:** `boot_a` still starts with the initramfs from before the
-  upgrade, with udev 262 in it and 263 in the system. A new image has not
-  been built. When one is, look at the Wi-Fi interface's name on its first
-  start from memory: the link file is not in the initramfs.
+- **The boot image** followed the same afternoon. The image built from the
+  upgraded phone's `/boot/boot.img` was started from memory, with its rescue
+  shell, and then written to `boot_a` and started from flash: no failed unit,
+  Wi-Fi as `wlan0` (the new initramfs has no link files and no rule that
+  names network interfaces, so the name is still given in the system), the
+  lock screen 9.2 s after the kernel's start. The image from before is on the
+  phone as `/var/lib/boot_a-before-upgrade-initramfs.img` and on the Mac.
+- **Still open:** the rollback tests in the new image's rescue shell. The
+  Mac's screen had locked when the image was started from memory, so the
+  shell was reached over its serial port, and the tests' output did not come
+  back; the shell opened, took the commands and went on into MyeOS, which is
+  all that was seen. `rehearse` keeps the output on the phone since then.
+  It has to be run once more.
 
 ## The routine
 
