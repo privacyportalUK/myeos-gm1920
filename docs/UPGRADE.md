@@ -37,7 +37,7 @@ Software.
 
 | What can go wrong | What stands in its way |
 |---|---|
-| A repository gets a higher version of a package MyeOS builds itself (the shell, the sensor proxy, the device package), and the upgrade replaces MyeOS's | `plan` stops. It knows these packages by their source: every folder under `pmaports/` here that has an `APKBUILD`. A new build of MyeOS's own, put in the phone's folder repository, is let through |
+| A repository gets a higher version of a package MyeOS builds itself (the shell, the sensor proxy, the device package, and since 8 December 2026 ModemManager with the patch that lets an incoming call over 4G through, `docs/CALLS.md`), and the upgrade replaces MyeOS's | `plan` stops. It knows these packages by their source: every folder under `pmaports/` here that has an `APKBUILD`. A new build of MyeOS's own, put in the phone's folder repository, is let through |
 | A new package carries a file that one of MyeOS's packages owns | apk refuses, in the trial, where it costs nothing |
 | A program MyeOS built against the old libraries no longer finds a library or a symbol in the new ones | The trial has the C library's loader try every program and library of MyeOS's own packages, and of no package, in the upgraded copy |
 | A package file that was changed by hand on the phone is overwritten | `plan` stops and names the file and its package |
@@ -148,9 +148,9 @@ new version keeps the new data.
 A package installed after the copy was made is not in the copy's `/usr`: a
 rollback takes it off the phone, with apk's record of it, and it has to be
 installed again. `apk info -v`, compared with the copy's `packages` and
-`plan`, says which those are. After the first run that was
-`myeos-call-audio`, installed a few minutes after the upgrade, and
-`myeos-branding` 1-r8.
+`plan`, says which those are. By the evening of the first run that was
+`myeos-call-audio`, `myeos-branding` 1-r8 and MyeOS's build of ModemManager
+(five packages).
 
 From a phone that no longer starts: with the phone in the bootloader
 (fastboot), run `upgrade.sh rollback BOOT_A.IMG` with a copy of boot_a's
@@ -325,4 +325,7 @@ The phone had 1,304 packages and had not been upgraded since late November.
 - **When `plan` stops for one of MyeOS's packages.** A repository now has a
   higher version than MyeOS's build. Build MyeOS's anew from the newer source
   (`tools/packages/build.sh`) and install it first, or hold the package at
-  its version with `apk add 'NAME=VERSION'` until that is done.
+  its version with `apk add 'NAME=VERSION'` until that is done. ModemManager
+  is the one this will happen to first: Alpine packages a new snapshot of it
+  every few weeks. After an upgrade that brings a new ModemManager, MyeOS's
+  or not, try an incoming call.
