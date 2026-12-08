@@ -8,6 +8,13 @@ where things stand now.
 
 ## 8 December 2026
 
+- `boot_a` with the upgraded packages' initramfs (8 December): the image built from the phone's new
+  `/boot/boot.img` was started from memory with its rescue shell, written to `boot_a` and started from
+  flash. No failed unit, Wi-Fi as `wlan0`, the lock screen at 9.2 s. `upgrade.sh rehearse IMAGE` is
+  how a new image's rescue shell is tried before the image is written, and `rehearse` now keeps the
+  tests' output on the phone: on this run the Mac's screen had locked, the shell was reached over its
+  serial port and the output did not come back, so the rollback tests have not yet been seen to pass
+  in the new image's rescue shell (`docs/UPGRADE.md`, "The boot image").
 - An incoming call did not reach the phone (8 December): the owner called it on Three with the modem
   on `ROW_Commercial`. ModemManager saw no call in 150 s and a text was stored at that moment; the
   modem said it was registered for calls over 4G, and an outgoing call had worked nine minutes
@@ -39,8 +46,9 @@ where things stand now.
   (quiet room 18 to 91, the call up to 22,138). Then a call through it, dialled from GNOME Calls with
   nothing set by hand: answered by the owner and heard clearly; the speaker switched over the bus;
   everything back by itself when the call ended. The owner also confirmed the afternoon's text had
-  arrived. Not yet: mute during a call, an incoming call, and a way to change a call's volume
-  (`docs/CALLS.md`).
+  arrived. After two restarts later that afternoon GNOME Calls was up by itself (8.7 s after the
+  kernel's start) and `call-audio` came on the bus's demand (11.7 s). Not yet: mute during a call,
+  an incoming call, and a way to change a call's volume (`docs/CALLS.md`).
 - A text and a call on Three (8 December): the text was sent in 1.4 s and the call connected, the other
   phone ringing 2.3 s after dialling, both with the modem staying on 4G and its 5G leg, so over 4G as
   this network needs. Two faults came out of it: the Calls service is not started with the session

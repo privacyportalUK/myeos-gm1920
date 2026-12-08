@@ -146,6 +146,10 @@ Checked on 8 December 2026:
   was, and put back by the next start.
 - Installed as a package: the bus starts it in callaudiod's place, and
   GNOME Calls is wanted by the session.
+- After a restart (two that afternoon; the times are the second one's):
+  GNOME Calls was started by the session by itself, from 8.1 s after the
+  kernel's start and up at 8.7 s; `call-audio` was started on the bus's
+  demand at 11.5 s and up 0.2 s later; no callaudiod, and no unit failed.
 
 **A call through it, answered by the owner** (the same afternoon, after
 that day's upgrade of the phone's packages). Dialled from GNOME Calls;
@@ -173,7 +177,8 @@ Not yet:
 - **Each direction and each output by ear:** the far end in the earpiece
   and on the speaker, and this phone's microphone at the far end, said one
   by one.
-- **GNOME Calls starting by itself** after a restart.
+- **Whether GNOME Calls' start holds the lock screen back.** It starts
+  about when the lock screen shows and takes 0.6 s. Not measured.
 - **An incoming call.** The one tried did not reach the phone: see the
   next section.
 - **The volume of a call cannot be changed.** The volume keys change the

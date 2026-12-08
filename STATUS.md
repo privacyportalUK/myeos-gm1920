@@ -54,9 +54,6 @@ but nobody has used it by hand.
   IPA, MHI and QRTR drivers and the Warp module were built on the phone and
   sit beside the kernel package's own (`updates` and `extra`); the fixed
   address for the USB link is installed by hand.
-- **`boot_a` starts with the initramfs from before the upgrade of
-  8 December.** The upgrade made a new one in `/boot`; an image for `boot_a`
-  has not been built from it (`docs/UPGRADE.md`, "The boot image").
 - **A clean image has never been built from this repository.**
 
 ## Works
@@ -68,7 +65,7 @@ but nobody has used it by hand.
 | Display | DSI panel with DSC, 90 Hz, backlight | Confirmed by the owner; 89.8 frames a second measured |
 | Touch | Samsung S6SY761 | Confirmed by the owner |
 | 3D acceleration | GNOME Shell on freedreno (Adreno 640). No GPU faults since kernel patch 0039 | Soak test in the kernel log; confirmed by the owner on the panel |
-| Package upgrades | In steps from the computer: a plan, a trial on a copy, the upgrade with the system copied aside, a check, and a way back through the rescue shell (`tools/upgrade/`, `docs/UPGRADE.md`). GNOME Software's Updates page is off. Last upgraded 8 December 2026 | Done once, 277 packages; the way back rehearsed in the rescue shell, not yet needed |
+| Package upgrades | In steps from the computer: a plan, a trial on a copy, the upgrade with the system copied aside, a check, and a way back through the rescue shell (`tools/upgrade/`, `docs/UPGRADE.md`). GNOME Software's Updates page is off. Last upgraded 8 December 2026 | Done once, 277 packages, and `boot_a` rewritten with the new initramfs the same day. The way back was rehearsed in the rescue shell before the upgrade and has not been needed; its tests have not yet been seen to pass in the new boot image's rescue shell |
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
@@ -133,7 +130,7 @@ Each is described in `docs/FAULTS.md`.
 | Area | What is known |
 |---|---|
 | A call's sound, the rest | Heard clearly by the owner on a call of 8 December. Not yet: mute during a call (it silences the microphone's path with no call up), and each direction and output said one by one. The volume of a call cannot be changed. See `docs/CALLS.md` |
-| The Calls app after a restart | GNOME Calls is started with the session since 8 December (it had never run in the background before). Not yet seen after a restart. See `docs/CALLS.md` |
+| The Calls app's start and the lock screen | GNOME Calls is started with the session since 8 December (it had never run in the background before): seen after two restarts, up 8.7 s after the kernel's start. That is about when the lock screen shows, and its start takes 0.6 s; whether it holds the lock screen back is not measured. See `docs/CALLS.md` |
 | The phone since the upgrade of 8 December | Checked from the system (no failed unit, the tests, Wi-Fi, the modem registered). Not yet gone through by hand on the new versions: an SMS, 5G, sound from the speaker, the cameras, rotation, haptics, the switch to Android and back (`docs/UPGRADE.md`) |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
@@ -149,8 +146,8 @@ Each is described in `docs/FAULTS.md`.
 
 1. Push kernel patches 0042 to 0051 from the build machine.
 2. The device, kernel and firmware packages (after 1); `gnome-shell-mobile`
-   release 20 built against the upgraded phone's libraries, and `boot_a`'s
-   image with the new initramfs; then a clean image from this repository.
+   release 20 built against the upgraded phone's libraries; then a clean
+   image from this repository.
 3. Suspend.
 4. Calls: why an incoming call does not arrive (first the carrier file:
    a call with the modem on Three's own), then mute during a call and a
