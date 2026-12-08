@@ -14,8 +14,9 @@ where things stand now.
   one at 8 s, before ModemManager showed the modem as locked, and one a second after the PIN, while the
   modem was setting itself up, both wasted. It now asks the modem itself about the PIN until
   ModemManager shows it, and after a PIN waits for the modem to be set up (`myeos-modem` 1-r8,
-  installed; `test-carrier-switch.sh` has that start; not yet seen on a start). `docs/5G.md`, "A start
-  with the SIM's PIN".
+  installed; `test-carrier-switch.sh` has that start). Seen on a second start the same day: no switch
+  while locked, one switch after the PIN, 5G offered, a 12 s download with a 5G level in 12 of 13
+  seconds. `docs/5G.md`, "A start with the SIM's PIN".
 - 5G on Three measured further (8 December): the three downloads that ended early were Three's web
   proxy, not the phone. It answers for ports 443 and 80 itself (the phone is told "connected" to a
   server of ours where nothing listens) and cuts a large HTTPS download short when the request asked the
