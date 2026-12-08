@@ -8,6 +8,10 @@ where things stand now.
 
 ## 8 December 2026
 
+- `upgrade.sh status` lists the packages installed or changed since the last upgrade (8 December):
+  a rollback puts `/usr` back whole and so undoes those as well, and `rollback` now shows the list
+  before it asks. That night it was `myeos-call-audio`, MyeOS's ModemManager, `myeos-modem` 1-r10 and
+  `myeos-branding` 1-r8 (`docs/UPGRADE.md`, "rollback").
 - The caller's number on an incoming call (8 December): every caller had shown as "unknown", in MyeOS
   Android as well (no number, presentation "unknown", which is not "withheld"), and what this log
   said that afternoon, that the calling phone withholds its number, was a misreading and is

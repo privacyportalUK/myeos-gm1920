@@ -348,6 +348,34 @@ check() {
 
 sizes() { du -sxm "$@" 2> /dev/null | awk '{ printf "  %6d MB  %s\n", $1, $2 }'; }
 
+since() { # COPY: the packages installed, changed or taken off after the upgrade made over that copy. A
+	# rollback undoes these as well, because it puts /usr back whole. "After the upgrade" is the copy's
+	# package list with the upgrade's plan applied to it.
+	[ -s "$1/packages" ] && [ -e "$1/plan" ] || return 0
+	apk info -v 2> /dev/null | sort > "$W/now.packages"
+	awk '
+		function name(p) { sub(/-[0-9][^-]*-r[0-9]+$/, "", p); return p }
+		function version(p) { return substr(p, length(name(p)) + 2) }
+		FILENAME == ARGV[1] { if ($3 != "-") gone[$2 "-" $3] = 1; if ($4 != "-") after[$2 "-" $4] = 1; next }
+		FILENAME == ARGV[2] { copy[name($0)] = version($0); if (!($0 in gone)) after[$0] = 1; next }
+		{ now[name($0)] = 1 }
+		!($0 in after) {
+			n = name($0)
+			if (!(n in copy)) print "  " $0 ": installed since; a rollback takes it off"
+			else if (copy[n] == version($0)) print "  " $0 ": as in the copy again"
+			else print "  " $0 ": the copy has " copy[n] "; a rollback puts that back"
+		}
+		END {
+			for (p in after) {
+				n = name(p)
+				if (n in now) continue
+				if (n in copy) print "  " n ": taken off since; a rollback puts " copy[n] " back"
+				else print "  " n ": came with the upgrade and was taken off since"
+			}
+		}
+	' "$1/plan" "$1/packages" "$W/now.packages" | sort
+}
+
 status() {
 	if [ -s "$B/plan.list" ]; then say "plan: $(grep -c . "$B/plan.list") packages, made $(date -r "$B/plan.list" '+%-d %B %H:%M')"; else say "plan: none"; fi
 	if [ -s "$B/trial.ok" ]; then
@@ -362,7 +390,11 @@ status() {
 	done
 	if D=$(cd "$B/before" 2> /dev/null && pwd -P); then
 		if [ -e "$D/rolled-back" ]; then say "last upgrade: over the copy of $(cat "$D/complete"), rolled back on $(cat "$D/rolled-back")"
-		elif [ -e "$D/applied" ]; then say "last upgrade: over the copy of $(cat "$D/complete"), apk exit $(cat "$D/applied"); the way back is $D"
+		elif [ -e "$D/applied" ]; then
+			say "last upgrade: over the copy of $(cat "$D/complete"), apk exit $(cat "$D/applied"); the way back is $D"
+			say "packages installed or changed since that upgrade:"
+			since "$D" > "$W/since"
+			if [ -s "$W/since" ]; then cat "$W/since"; else say "  none"; fi
 		else say "a copy of $(cat "$D/complete" 2> /dev/null || echo "an unfinished attempt") with no upgrade over it: $D"; fi
 	else
 		say "last upgrade: none made with this tool"

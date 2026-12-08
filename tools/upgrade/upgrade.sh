@@ -17,7 +17,8 @@
 #             the initramfs's own shell. Touches nothing of the system; then starts MyeOS again. With a
 #             boot_a image that is not on the phone yet, that image is started from memory (through
 #             the bootloader): its rescue shell is tried before the image is written
-#   status    where an upgrade stands
+#   status    where an upgrade stands, and the packages installed or changed since it, which a
+#             rollback undoes as well
 #   clean     lists the trial and the copies of earlier upgrades on the phone; --yes deletes them
 #
 # The phone's side is on-phone.sh, with report.py and rollback.sh; they are copied to
@@ -153,6 +154,8 @@ rollback)
 		echo
 		echo "This restarts the phone into the rescue shell and puts /usr, /boot and what the upgrade changed"
 		echo "in /etc back as the copy above has them. Nothing is deleted; boot_a is not touched."
+		echo "The packages listed above as installed or changed since the upgrade go back with it, and"
+		echo "have to be installed again afterwards."
 		if [ "${YES:-}" != 1 ]; then
 			printf 'Go on? [y/N] '
 			read -r answer

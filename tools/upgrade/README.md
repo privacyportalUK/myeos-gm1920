@@ -12,6 +12,7 @@ tools/upgrade/upgrade.sh trial            # the whole upgrade on a copy
 tools/upgrade/upgrade.sh apply            # copy aside, then the real one
 #   restart the phone
 tools/upgrade/upgrade.sh check
+tools/upgrade/upgrade.sh status           # where it stands; what was installed since, which a rollback undoes too
 tools/upgrade/upgrade.sh rollback         # only if it went wrong
 tools/upgrade/upgrade.sh rehearse         # tries the way back in the rescue shell, on pretend systems
 tools/upgrade/upgrade.sh rehearse IMAGE   # the same with a new boot_a image, started from memory
