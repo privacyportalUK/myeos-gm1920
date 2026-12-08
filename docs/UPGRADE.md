@@ -145,6 +145,13 @@ and the replaced files are kept in `after-DATE` beside the copy. `/var` and
 `/home` are not put back; a program that has rewritten its own data for a
 new version keeps the new data.
 
+A package installed after the copy was made is not in the copy's `/usr`: a
+rollback takes it off the phone, with apk's record of it, and it has to be
+installed again. `apk info -v`, compared with the copy's `packages` and
+`plan`, says which those are. After the first run that was
+`myeos-call-audio`, installed a few minutes after the upgrade, and
+`myeos-branding` 1-r8.
+
 From a phone that no longer starts: with the phone in the bootloader
 (fastboot), run `upgrade.sh rollback BOOT_A.IMG` with a copy of boot_a's
 image; the rescue shell is then started from memory and nothing is written
