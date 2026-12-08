@@ -18,6 +18,13 @@
 # back to 3G, then 2G, by itself. "5G preferred" means standalone 5G and the
 # modem refuses it (docs/5G.md, sixth step).
 #
+# After the modes are written the modem does no 5G until a carrier file is
+# activated again (seen on 8 December 2026: the cell is no longer said to
+# offer 5G, minutes later still, and activating the file that was already
+# active brings it back in 2 s). At a start the switch to WANT comes after
+# the modes anyway; where no switch follows, the active file is activated
+# once more.
+#
 # And it brings mobile data back when NetworkManager has given up on it while the modem was still settling
 # (data_back below).
 set -u
@@ -105,10 +112,14 @@ while [ "$(date +%s)" -lt "$end" ]; do
 	waiting=
 	switched_now=0
 	cur=$(modes_now)
+	moded_now=0
 	if [ -n "$cur" ] && [ "$cur" != "$WANT_MODES" ] && [ "$moded" -lt 3 ]; then
 		echo "carrier-config: modes were \"$cur\"; setting \"$WANT_MODES\""
-		mmcli -m any --set-allowed-modes="$MODES" --set-preferred-mode="$PREFERRED" > /dev/null 2>&1 ||
+		if mmcli -m any --set-allowed-modes="$MODES" --set-preferred-mode="$PREFERRED" > /dev/null 2>&1; then
+			moded_now=1
+		else
 			echo "carrier-config: the modem did not take those modes"
+		fi
 		moded=$((moded + 1))
 	fi
 	configs=$(list)
@@ -133,6 +144,12 @@ while [ "$(date +%s)" -lt "$end" ]; do
 	*)
 		[ -n "$active" ] && [ "$active" != "$said" ] && echo "carrier-config: modem uses $active"
 		said=$active
+		if [ "$moded_now" -eq 1 ]; then
+			id=$(echo "$configs" | awk -F'|' '$1 == "Active" { print $3 }')
+			echo "carrier-config: the modes were written; activating $active again, which 5G needs"
+			qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
+			switched_now=1
+		fi
 		;;
 	esac
 	# Not straight after a switch: the modem drops its connections and attaches again first

@@ -1,0 +1,83 @@
+# What the top bar's mobile signal says, live, once a second for 36 s, with
+# the wall-clock time of each reading (myeos-modem, cellular@myeos). Run a
+# download over mobile data beside it (tools/5g/mobile-get.py) to see the
+# label go from 4G to 5G when the network adds a 5G leg and back when it
+# takes it away; tools/5g/leg-watch.py says when the leg was there.
+js global.settings.set_strv('enabled-extensions', ['cellular@myeos'])
+sleep 4
+js globalThis._i = Main.extensionManager.lookup('cellular@myeos').stateObj._indicator
+js Main.messageTray.getSources().forEach(s => s.destroy())
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+shot at-16s
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+shot at-22s
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1
+print [(Date.now() / 1000).toFixed(1), _i._label.text, _i._bars._bars, _i._shown?.level ?? null]
+sleep 1

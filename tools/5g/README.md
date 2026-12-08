@@ -114,3 +114,6 @@ What the phone runs to keep the 5G file active is `pmaports/main/myeos-modem`.
 | `nr-watch.sh [SECS]` | Keeps a little traffic going and watches for a 5G leg: the 5G signal, the modem's bands, QRTR between the two modems |
 | `walk-test.sh [SECS]` | The same unplugged, for a walk: records the 5G modem's levels and notes a 5G leg |
 | `band-survey.sh BAND...` | Camps on each LTE band in turn and says what its cell says about 5G; puts every band back at the end |
+| `leg-watch.py SECS [OUT]` | A line a second while something else makes the traffic: is there a 5G leg, the 4G and 5G levels, the rate in and out, the modem's and the hottest core's temperature |
+| `mobile-get.py [--wifi] [--keep] [--max BYTES] [--rate MBIT] URL` | Downloads a web address over mobile data (or Wi-Fi) and says how it ended: complete, closed by the far end, or cut without TLS's closing message. Without `--keep` it asks the server to close at the end, which is what shows Three's proxy cutting a download short |
+| `via-mobile.py HOST PORT [LOG]` | One TCP connection out over mobile data, its two ends on standard input and output. As ssh's `ProxyCommand` on the computer it puts an ssh session to a server of ours across the phone's mobile data, so both ends can be watched; port 22 is not touched by an operator's web proxy |

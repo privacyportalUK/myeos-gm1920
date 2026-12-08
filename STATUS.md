@@ -22,8 +22,8 @@ but nobody has used it by hand.
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - 5G connected for the first time on 8 December, on Three's network: the
-  network adds a 5G leg during a download and the rate triples. Seen in a
-  few short downloads in one place only.
+  network adds a 5G leg during a download, and it held through one of 90 s.
+  Where it was tested the 5G signal is weak and 4G alone is nearly as fast.
 - The biggest gaps: suspend is off, so battery life is poor; the disk is not
   encrypted; and this repository cannot yet rebuild the phone (next
   section).
@@ -89,8 +89,8 @@ but nobody has used it by hand.
 
 | Area | State |
 |---|---|
-| 5G | Connects on Three's network, first on 8 December: during a download the network adds a 5G leg on band n78 (3.6 GHz, -109 dBm indoors) and the rate goes from about 15 Mbit/s to 50 and more; pings pass throughout. Seen in a few downloads of a few seconds, in one place. Three of them ended early, closed from the far end, cause not found. It needs the carrier file that allows 5G, which `myeos-modem` now puts in place after the SIM's PIN (not yet seen on a real start). On O2 the signal was too weak where tested (-124.8 dBm where -117 is wanted); Vodafone refuses 5G for this phone. Not tried in MyeOS Android. See `docs/5G.md`, "5G connects" |
-| Mobile data | Works in MyeOS Linux with a SIM that has an allowance: on 8 December, on Three's network, DNS, pings, HTTP and a TLS handshake all passed. The first test SIM (Tesco Mobile) has been kept off the internet by its operator since its data ran out on 2 December. MyeOS Android has not been tried with the new SIM. See `docs/5G.md`, "A SIM that carries data" |
+| 5G | Connects on Three's network, first on 8 December: during a download the network adds a 5G leg on band n78 (3.6 GHz, -109 to -114 dBm indoors). A download of 90 s kept it throughout (516 MB, 46 Mbit/s, the phone at about 40 °C), and the top bar reads 5G while it is up (seen in the off-screen shell, not on the screen). At that signal it adds little: 4G alone gave 31 to 41 Mbit/s in the same place; upload is about 3.5 Mbit/s. It needs the carrier file that allows 5G, which `myeos-modem` puts in place after the SIM's PIN (not yet seen on a real start), and after the network modes are written the file must be activated again, which `myeos-modem` does at a start; a change of mode made later in Settings leaves 5G off until the next start. On O2 the signal was too weak where tested (-124.8 dBm where -117 is wanted); Vodafone refuses 5G for this phone. Not tried in MyeOS Android. See `docs/5G.md`, "5G on Three, measured further" |
+| Mobile data | Works in MyeOS Linux with a SIM that has an allowance: on 8 December, on Three's network, DNS, pings, HTTP and TLS all passed, and about 2.7 GB of downloads went through. Three passes web traffic through a proxy that cuts a large HTTPS download short when the program asked the server to close the connection at the end (9 of 9 so, 8 of 8 complete when it is kept open, as a browser does); nothing on the phone changes that. Bursts of incoming packets were being dropped inside the phone; fixed on 8 December (`myeos-modem` 1-r6). The first test SIM (Tesco Mobile) has been kept off the internet by its operator since its data ran out on 2 December. MyeOS Android has not been tried with the new SIM. See `docs/5G.md`, "5G on Three, measured further" |
 | Cameras, the rest | Dark in low light; no focus on the telephoto; photos stop at 2048x1536. Ultra-wide, front camera, pop-up motor and video are not started |
 | MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. No 5G there either. It is a development build (`userdebug`). Its slot tool still has the fault fixed in MyeOS Linux on 7 December (`docs/FAULTS.md`) until its next build |
 
@@ -132,7 +132,8 @@ Each is described in `docs/FAULTS.md`.
 | Battery life | Not measured; suspend is off, so it is poor |
 | Low Power Mode switching by itself | Not seen on a real discharge and charge |
 | Charge hold on a really flat battery | Only run with a pretended level |
-| 5G for longer than a few seconds, and on the move | Not tried. Nor the top bar during a 5G leg (it should read 5G) |
+| 5G on the move, and where its signal is good | Not tried: one place only, at the edge of its coverage |
+| Calls and SMS on Three | The modem says it is registered for both over 4G; no call made, no text sent |
 
 ## Next
 
@@ -141,8 +142,8 @@ Each is described in `docs/FAULTS.md`.
    phone safely, and `gnome-shell-mobile` with it; then a clean image from
    this repository.
 3. Suspend.
-4. 5G: why three downloads over it ended early; a long download; a start
-   with the PIN-locked SIM; MyeOS Android. Calls and SMS on Three.
+4. 5G: a start with the PIN-locked SIM; a call and a text on Three; 5G
+   after a change of mode in Settings; a walk; MyeOS Android.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.

@@ -30,12 +30,23 @@ if anything changed them (`MODES` and `PREFERRED` in
 are switched off, and calls go over 2G where VoLTE is not up.
 
 Between uses the phone sits on 4G; 5G is added while data flows, so the top
-bar goes from 4G to 5G and back as that happens.
+bar goes from 4G to 5G and back as that happens. On 8 December 2026 the
+off-screen shell read it through a download on Three: 4G with three bars,
+5G with one bar (−112 dBm) from the second the modem measured a 5G level
+until about four seconds after it stopped, then 4G again
+(`tools/launcher/5g-leg.steps`).
 
 The same service puts the carrier file that allows 5G in place of the one
 the modem picks by the SIM (`docs/5G.md`). With a SIM that has a PIN it
 waits for the PIN first: a switch made while the modem is locked never
 takes effect (`docs/5G.md`, "5G connects").
+
+Writing the modes has a cost of its own: afterwards the modem does no 5G
+until a carrier file is activated again (`docs/5G.md`, "Writing the network
+modes switches 5G off"). So where the service writes the modes and no
+switch of file follows, it activates the active file once more. A change of
+network mode made in Settings after the service's ten minutes is not
+covered: 5G then stays off until the next start.
 
 ## Mobile data while the modem settles
 

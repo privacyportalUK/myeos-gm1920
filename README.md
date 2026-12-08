@@ -87,7 +87,7 @@ row was checked.
 | Warp charging | - | P (works with a Warp adapter: about 2.7 A into the battery against 1.95 A without, a kernel module in `tools/warp/` loaded at start-up; the lock screen shows the level to 0.1 % and "Warp charging"; see `docs/WARP.md`) |
 | Auto-lock | - | Y (quick settings tile: screen off and locked after 30 s to 30 min, or never; Low Power Mode keeps a time you chose; see `docs/POWER.md`. Not yet used by the owner) |
 | Mobile signal in the top bar | - | Y (5G, 4G, 3G or 2G with up to five bars, live, or No signal, No SIM, SIM locked, SOS, Off; 5G only while really on 5G; replaces GNOME's cellular icon; see `docs/CELLULAR.md`) |
-| 5G | - | P (connected for the first time on 8 December 2026, on Three's network: a 5G leg on band n78 during a download, about three times the 4G rate. Seen in a few short downloads in one place; the SDX50M is brought up and linked to the main modem at every start. See `docs/5G.md`) |
+| 5G | - | P (connected for the first time on 8 December 2026, on Three's network: a 5G leg on band n78 during a download, kept through one of 90 s at 46 Mbit/s. Tested in one place with a weak 5G signal, where 4G alone is nearly as fast; the SDX50M is brought up and linked to the main modem at every start. See `docs/5G.md`) |
 | Second system | - | Y (MyeOS Android, LineageOS 24, on slot B; a tile on each side restarts into the other in about 20 s. See `docs/MYEOS-ANDROID.md`) |
 | Suspend | - | N (switched off; see STATUS.md) |
 
@@ -107,7 +107,7 @@ Notes for debugging:
 - The modem reports operating mode `shutting-down` until something sets it online. That is how this firmware starts.
 - While the modem was asserting with a registered SIM, the whole phone reset instead of restarting only the modem. That has not been looked at since the assert went away.
 
-Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and the rest of 5G (the SDX50M is powered, loaded with its firmware and linked to the main modem at every start by `myeos-5g`, with a bridge in QRTR so that the two modems hear of each other; on 8 December 2026 Three's network added a 5G leg during downloads, the first 5G connection, but only short ones in one place have been tried and three ended early: see `docs/5G.md`).
+Still open: suspend (after a suspend/resume cycle the modem stopped answering over GLINK; not retested since the power-domain fix) and the rest of 5G (the SDX50M is powered, loaded with its firmware and linked to the main modem at every start by `myeos-5g`, with a bridge in QRTR so that the two modems hear of each other; on 8 December 2026 Three's network added a 5G leg during downloads, the first 5G connection, tested in one place with a weak 5G signal: see `docs/5G.md`).
 
 ### Charging
 

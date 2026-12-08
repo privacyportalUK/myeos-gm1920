@@ -1,0 +1,7 @@
+# Mobile data arrives from the modem in bundles of many packets, and the
+# kernel hands them on through a queue that holds net.core.netdev_max_backlog
+# of them. At the kernel's own 1000 a fast download overflows it: several
+# hundred packets are thrown away in one go and have to be sent again
+# (docs/5G.md, "Packets dropped inside the phone"). 10000 is what this
+# phone's Android sets for the same path.
+net.core.netdev_max_backlog = 10000

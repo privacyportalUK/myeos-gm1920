@@ -8,6 +8,24 @@ where things stand now.
 
 ## 8 December 2026
 
+- 5G on Three measured further (8 December): the three downloads that ended early were Three's web
+  proxy, not the phone. It answers for ports 443 and 80 itself (the phone is told "connected" to a
+  server of ours where nothing listens) and cuts a large HTTPS download short when the request asked the
+  server to close at the end: 9 of 9 cut, 8 of 8 complete with the connection kept open, all complete
+  over Wi-Fi and over ssh. A download of 90 s kept its 5G leg throughout (516 MB, 46 Mbit/s); upload is
+  about 3.5 Mbit/s; the top bar reads 5G while the leg is up; the modem is registered for calls and texts
+  over 4G. At −110 to −114 dBm the leg adds little: 4G alone gave 31 to 41 Mbit/s there, so the first
+  day's "15 to 50" overstated it. New tools: `tools/5g/via-mobile.py`, `mobile-get.py`, `leg-watch.py`,
+  `tools/launcher/5g-leg.steps` (`docs/5G.md`, "5G on Three, measured further").
+- Incoming packets no longer dropped in bursts (8 December): during downloads through that proxy the
+  kernel threw away several hundred packets at a time (traced to `gro_cells_receive`, `CPU_BACKLOG`):
+  its queue for them holds 1000 and mobile data arrives in larger bursts. Now 10000, as this phone's
+  Android has it (`myeos-modem` 1-r6, installed): ten downloads, none dropped.
+- 5G after the network modes are written (8 December): writing the modes through ModemManager leaves
+  the modem without 5G until a carrier file is activated again. `carrier-config` now activates the
+  active file once more after it has written them (`myeos-modem` 1-r7, installed;
+  `test-carrier-switch.sh`; seen on the phone's modem). A change of mode made later in Settings is not
+  covered.
 - 5G connects (8 December): on Three's network, with the carrier file that allows 5G active, a download
   brings a 5G leg on band n78 (3620.64 MHz, -109 dBm indoors) within a second, and the rate goes from
   about 15 Mbit/s to 50 and more, 89 at best; all pings pass. The first 5G connection on this phone, and

@@ -1,13 +1,13 @@
 # MyeOS modem settings: a carrier settings file that allows 5G, the network
 # modes (5G first), mobile data back after a start where NetworkManager gave
-# up while the modem settled, the mobile signal in the top bar, and the SIM's
-# PIN prompt asked for again after an unlock. See docs/5G.md and
-# docs/CELLULAR.md. test-data-back.sh and test-carrier-switch.sh are run by
-# tools/check.py.
+# up while the modem settled, the mobile signal in the top bar, the SIM's
+# PIN prompt asked for again after an unlock, and room for the bursts of
+# packets mobile data arrives in. See docs/5G.md and docs/CELLULAR.md.
+# test-data-back.sh and test-carrier-switch.sh are run by tools/check.py.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-modem
 pkgver=1
-pkgrel=5
+pkgrel=7
 pkgdesc="MyeOS: main modem on a carrier file that allows 5G, 5G-first modes, signal in the top bar"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -20,6 +20,7 @@ source="
 	myeos-carrier-config.service
 	cellular-extension.js
 	cellular-metadata.json
+	mobile-data.sysctl
 "
 
 package() {
@@ -36,11 +37,15 @@ package() {
 	local ext="$pkgdir"/usr/share/gnome-shell/extensions/cellular@myeos
 	install -Dm644 "$srcdir"/cellular-extension.js "$ext"/extension.js
 	install -Dm644 "$srcdir"/cellular-metadata.json "$ext"/metadata.json
+
+	install -Dm644 "$srcdir"/mobile-data.sysctl \
+		"$pkgdir"/usr/lib/sysctl.d/60-myeos-mobile-data.conf
 }
 sha512sums="
-7f7c37a4778f658c044e5945b030a09ee762e5b180a518de72986b8ba48d9ccc7fe278f6910324880f06617b980fdc40044b283e60df4aca2072f17bb76af6cd  carrier-config
+2132a7de569002e735ea799822ad4b942ccd124aa64b192b2d268c5a4166d1814f212c58a41facce0edb33d1c47381a346c64fa6281610b09116d9fd104d510d  carrier-config
 885bcf0e231a9a7b3ef4897e23c6183c0c0ced4e5edb8b5a02d513c786dac5270708907be7743b752a90fa97e1931c7a2a4ccbff4e9153e9fead3130b7a73b24  carrier.conf
 3c9bb3b5259ffd9c11dd907df4044d76eab03ea9ceb773f76ba8396af641fcd24e6aa5491707c4699b4c7e20ff0eb5752bd7edd1eead60a375e20fc344a115dd  myeos-carrier-config.service
 1b8173a0ff437169092ab4fed7423bc250934901ccb351fa1b8ecd25ea93f79e2f548f553a2676e0297d69d0dd9d664293a7833cee7c1d206e228189ff723ea6  cellular-extension.js
 d54a6bf43ba42bd3b9950879cd15ca437ae72af3a9562e6ac70228ed1529e4e1629d91580bc3fb32504772b322bb5b973f732224a6dc1932722313954dae2bd9  cellular-metadata.json
+45bd795787bfff3788adee1bf26813cc6b682f5a2c4e31027a994c59c786db552435b7b014639b2c40f6b1c3426cdf31274e5903c79ce5b0da4ab311fbd93ac0  mobile-data.sysctl
 "
