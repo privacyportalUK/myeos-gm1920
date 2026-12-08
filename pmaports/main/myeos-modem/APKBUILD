@@ -6,7 +6,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-modem
 pkgver=1
-pkgrel=3
+pkgrel=4
 pkgdesc="MyeOS: main modem on a carrier file that allows 5G, 5G-first modes, signal in the top bar"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -40,6 +40,6 @@ sha512sums="
 7ab99160f8b9aa14f90a6631893c2199ae2deb708d898a8b46b586a0bea158ee7a71665ab6addeb67b914c14bb5a0b0d77532334deaddfef937718cea5e23cfb  carrier-config
 885bcf0e231a9a7b3ef4897e23c6183c0c0ced4e5edb8b5a02d513c786dac5270708907be7743b752a90fa97e1931c7a2a4ccbff4e9153e9fead3130b7a73b24  carrier.conf
 3c9bb3b5259ffd9c11dd907df4044d76eab03ea9ceb773f76ba8396af641fcd24e6aa5491707c4699b4c7e20ff0eb5752bd7edd1eead60a375e20fc344a115dd  myeos-carrier-config.service
-23ec134adebcc7599f6bfb84e9779a01596f876ceac04ec8358058bb98000db80e7c72545a70aa4c75795071b91bd3175a8a701c3083053fe779a2363d3afcac  cellular-extension.js
+1b8173a0ff437169092ab4fed7423bc250934901ccb351fa1b8ecd25ea93f79e2f548f553a2676e0297d69d0dd9d664293a7833cee7c1d206e228189ff723ea6  cellular-extension.js
 d54a6bf43ba42bd3b9950879cd15ca437ae72af3a9562e6ac70228ed1529e4e1629d91580bc3fb32504772b322bb5b973f732224a6dc1932722313954dae2bd9  cellular-metadata.json
 "

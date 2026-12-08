@@ -22,9 +22,8 @@ but nobody has used it by hand.
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - The biggest gaps: suspend is off, so battery life is poor; 5G has never
-  connected; the test SIM is kept off the internet by its operator; the disk
-  is not encrypted; and this repository cannot yet rebuild the phone (next
-  section).
+  connected; the disk is not encrypted; and this repository cannot yet
+  rebuild the phone (next section).
 
 ## The repository is not yet the phone
 
@@ -63,6 +62,7 @@ but nobody has used it by hand.
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
 | SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received | Confirmed by the owner |
+| SIM PIN | A SIM with a PIN is asked for about half a second after each unlock, for as long as it is locked. Not on the lock screen: after a start there are no calls until the phone is unlocked and the PIN typed. See `docs/CELLULAR.md` | Confirmed by the owner after a restart (8 December) |
 | Mobile signal in the top bar | 5G, 4G, 3G or 2G with up to five bars, or No signal, No SIM, SIM locked, SOS, Off. See `docs/CELLULAR.md` | Checked from the system |
 | GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou | Checked from the NMEA output, indoors |
 | Battery and charging | bq27411 gauge; 4.35 V, 1.95 A from a wall charger; about 2.7 A from a Warp adapter, which needs a replug after a session. See `docs/WARP.md` | Charger registers and the gauge; Warp measured on 2 December |
@@ -87,7 +87,7 @@ but nobody has used it by hand.
 | Area | State |
 |---|---|
 | 5G | Never connected. The phone's side is in place: the 5G modem (SDX50M) is up and linked to the main modem about 43 s after every start, the main modem runs a carrier file that allows 5G, and both modems' logs can be read. On O2 the network asks for n78 measurements and the 5G modem finds the signal too weak indoors (-124.8 dBm where -117 dBm is wanted). To be tried at a window or outdoors. See `docs/5G.md` |
-| Mobile data | LTE data connects on both systems and carried a 137 MB download on 2 December. Since that day the test SIM (Tesco Mobile) is kept off the internet by the operator: its data ran out. Needs credit. See `docs/5G.md`, "Mobile data and 5G on both systems, checked again" |
+| Mobile data | Works in MyeOS Linux with a SIM that has an allowance: on 8 December, on Three's network, DNS, pings, HTTP and a TLS handshake all passed. The first test SIM (Tesco Mobile) has been kept off the internet by its operator since its data ran out on 2 December. MyeOS Android has not been tried with the new SIM. See `docs/5G.md`, "A SIM that carries data" |
 | Cameras, the rest | Dark in low light; no focus on the telephoto; photos stop at 2048x1536. Ultra-wide, front camera, pop-up motor and video are not started |
 | MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. No 5G there either. It is a development build (`userdebug`). Its slot tool still has the fault fixed in MyeOS Linux on 7 December (`docs/FAULTS.md`) until its next build |
 
@@ -121,7 +121,7 @@ Each is described in `docs/FAULTS.md`.
 | Area | What is known |
 |---|---|
 | In-call audio | Not tested again since the earpiece work |
-| A SIM with a PIN | The PIN prompt is asked for after each unlock while the SIM is locked (since 8 December). Tried on the off-screen shell; not yet seen on the phone after a start. See `docs/CELLULAR.md` |
+| Calls and SMS on a network without 2G and 3G | The SIM in the phone since 8 December is on one (Three): the network offers no circuit-switched service, so calls and SMS must go over 4G. Not tried |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
 | Vibration for calls and notifications | Goes through the same service as the keyboard's |
@@ -138,7 +138,8 @@ Each is described in `docs/FAULTS.md`.
    phone safely, and `gnome-shell-mobile` with it; then a clean image from
    this repository.
 3. Suspend.
-4. Mobile data again once the SIM has credit, and 5G at a window or outdoors.
+4. 5G with the SIM that carries data: what its carrier file allows, then at
+   a window or outdoors. Calls and SMS on that network.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.

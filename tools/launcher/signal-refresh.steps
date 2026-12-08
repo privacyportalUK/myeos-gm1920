@@ -1,0 +1,38 @@
+# The signal refresh (myeos-modem, cellular@myeos): asked of ModemManager whenever an enabled modem reports
+# no refresh rate, so also after a SIM's PIN, when the modem is set up afresh. The modem here is made up
+# (its state and rate are set by hand, its Setup calls are counted and made to fail or to work), so nothing
+# is asked of the phone's own modem. Run with the extension under test in the off-screen shell's own data
+# folder, as sim-prompt.steps says.
+js global.settings.set_strv('enabled-extensions', ['cellular@myeos'])
+sleep 4
+print [Main.extensionManager.lookup('cellular@myeos')?.state, String(Main.extensionManager.lookup('cellular@myeos')?.error ?? ''), Main.extensionManager.lookup('cellular@myeos')?.path]
+js globalThis._i = Main.extensionManager.lookup('cellular@myeos').stateObj._indicator
+print ['live', _i._label.text, _i._setupAskedAt instanceof Map, _i._prop(_i._modem(), 'org.freedesktop.ModemManager1.Modem.Signal', 'Rate', 0)]
+js { globalThis._f = {State: 2, Rate: 0, fail: true, calls: 0}; const sig = {call: (m, args, flags, t, c, cb) => { _f.calls++; const fail = _f.fail; if (!fail) _f.Rate = args.deepUnpack()[0]; cb({call_finish: () => { if (fail) throw new Error('made to fail'); }}, null); }}; globalThis._obj = {get_interface: i => i.endsWith('.Signal') ? sig : {}, get_object_path: () => '/fake/1'}; globalThis._real = _i._prop.bind(_i); _i._prop = (o, iface, name, fallback = null) => o !== _obj ? _real(o, iface, name, fallback) : name === 'State' ? _f.State : name === 'Rate' ? _f.Rate : fallback; globalThis._later = () => _i._setupAskedAt.set('/fake/1', _i._setupAskedAt.get('/fake/1') - 16000); }
+# 1. locked, then starting: not asked
+js _i._ensureSignalRate(_obj)
+js { _f.State = 1; _i._ensureSignalRate(_obj); }
+print ['1 locked, starting', _f.calls]
+# 2. enabled, and ModemManager refuses: asked once, and not again at once
+js { _f.State = 6; _i._ensureSignalRate(_obj); _i._ensureSignalRate(_obj); _i._ensureSignalRate(_obj); }
+print ['2 enabled, refused', _f.calls, _f.Rate]
+# 3. 16 seconds later, refused again: asked a second time
+js { _later(); _i._ensureSignalRate(_obj); _i._ensureSignalRate(_obj); }
+print ['3 later, refused', _f.calls, _f.Rate]
+# 4. 16 seconds later it works: asked a third time, and the rate is set
+js { _later(); _f.fail = false; _i._ensureSignalRate(_obj); }
+print ['4 later, taken', _f.calls, _f.Rate]
+# 5. the rate is set: not asked again, however much later
+js { _later(); _i._ensureSignalRate(_obj); _later(); _i._ensureSignalRate(_obj); }
+print ['5 set', _f.calls, _f.Rate]
+# 6. the modem set up afresh (a SIM's PIN): the rate is gone, the modem registered: asked again
+js { _later(); _f.Rate = 0; _f.State = 8; _i._ensureSignalRate(_obj); }
+print ['6 set up afresh', _f.calls, _f.Rate]
+# 7. a quicker rate somebody else set is left alone; a slower one is not
+js { _later(); _f.Rate = 1; _i._ensureSignalRate(_obj); }
+print ['7 quicker', _f.calls, _f.Rate]
+js { _later(); _f.Rate = 10; _i._ensureSignalRate(_obj); }
+print ['7 slower', _f.calls, _f.Rate]
+# 8. back to the phone's own modem
+js { _i._prop = _real; }
+print ['live again', _i._prop(_i._modem(), 'org.freedesktop.ModemManager1.Modem', 'State', 0), _i._prop(_i._modem(), 'org.freedesktop.ModemManager1.Modem.Signal', 'Rate', 0)]

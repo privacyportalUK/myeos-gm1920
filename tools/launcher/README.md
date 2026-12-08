@@ -37,6 +37,7 @@ line of JavaScript, print what one gives, wait, take a screenshot.
 | `long-names.steps` | An app name too long for the screen (with `FAKE_APPS=1`) |
 | `cellular.steps` | The mobile signal in the top bar (`myeos-modem`): live, then each state put on by hand |
 | `sim-prompt.steps` | Nothing: it checks that a SIM waiting for its PIN is asked for again after each unlock (`myeos-modem`), with the asking replaced by a counter and the modem's state put on by hand. Needs the extension under test in the off-screen shell's own data folder (`SHELL_ENV=XDG_DATA_HOME=...`, see the file) |
+| `signal-refresh.steps` | Nothing: it checks that the signal refresh is asked of ModemManager whenever an enabled modem reports none (`myeos-modem`), on a made-up modem whose `Setup` calls are counted. Needs the extension under test in the off-screen shell's own data folder, as `sim-prompt.steps` |
 | `charging.steps` | The charging view on the lock screen (`myeos-power`) |
 | `screen-timeout.steps` | The Auto-lock tile in quick settings (`myeos-power`) |
 | `slot-switch.steps` | The MyeOS Android tile in quick settings (`myeos-slot`); Restart is never pressed |

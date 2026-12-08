@@ -77,6 +77,19 @@ From the level of the network type shown, as ModemManager reports it
 | 3G | RSCP | −115 dBm | −105 | −95 | −85 | −75 |
 | 2G | RSSI | −105 dBm | −97 | −89 | −81 | −73 |
 
+ModemManager takes the request for a refresh only from a modem that is
+enabled, and the refresh is gone again when the modem is set up afresh, as
+after a SIM's PIN. The extension first asked once per modem, so a modem that
+turned up locked or still starting never got one: it then had no levels, the
+bars came from the overall quality, and 5G, which is shown only while a 5G
+level is measured, could not show at all. Found on 8 December 2026 with a
+SIM that has a PIN. Since `myeos-modem` 1-r4 it goes by the refresh rate the
+modem reports and asks whenever an enabled modem has none, at most every
+15 seconds. `tools/launcher/signal-refresh.steps` runs that on the off-screen
+shell with a made-up modem: not asked while locked or starting; asked once
+when enabled, again 15 s after a refusal, not again once set, again after
+the modem is set up afresh; a quicker rate somebody else set is left alone.
+
 Without a level it uses ModemManager's overall signal quality, a fifth of it
 per bar. To avoid flicker:
 - a level has to pass a threshold by 2 dB to change the bars;
@@ -125,10 +138,17 @@ for its PIN or PUK; not while locked, not when registered, not for another
 kind of lock, not without a modem, and not if the SIM was unlocked between
 the unlock and the asking. Checked that way on 8 December 2026, against the
 phone's live modem too (it read "SIM locked" and the wait for a PIN from the
-real SIM). On the phone itself the restart of `gsd-wwan` was done by hand
-with the session unlocked, and its prompt opened. The extension's own part
-on the real session waits for the next start, because the shell reads an
-extension's code once, when the session starts.
+real SIM).
+
+Seen on the phone the same day, after a restart with the PIN-locked SIM in:
+`gsd-wwan` asked 37 s after the start, with the lock screen up, and the
+prompt was dropped as before. The owner unlocked the phone 23 minutes after
+the start;
+the extension asked 0.55 s after the unlock, the prompt was open when looked
+for 5 s later, the owner typed the PIN, and the modem was registered 36 s
+after the unlock, with mobile data a second after that. The shell reads an
+extension's code once, when the session starts, so a changed extension shows
+from the next start.
 
 ## Where it is
 

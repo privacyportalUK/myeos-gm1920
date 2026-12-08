@@ -47,6 +47,7 @@ const STATE_FAILED = -1;
 const STATE_LOCKED = 2;
 const STATE_DISABLED = 3;
 const STATE_DISABLING = 4;
+const STATE_ENABLED = 6;
 const STATE_REGISTERED = 8;
 // MMModemStateFailedReason
 const FAILED_SIM_MISSING = 2;
@@ -74,6 +75,7 @@ const THRESHOLDS = {
 const HYSTERESIS_DB = 2;
 const NR_HOLD_MS = 4000;
 const SIGNAL_RATE_S = 2;
+const SIGNAL_RETRY_MS = 15000;
 const SAFETY_POLL_S = 5;
 
 /** a level from ModemManager's Signal dictionaries, or null */
@@ -184,7 +186,7 @@ class CellularIndicator extends SystemIndicator {
         this._nrLevel = null;
         this._override = null;       // for pictures: a state put on by hand
         this._modemPath = null;
-        this._setupAsked = new Set();
+        this._setupAskedAt = new Map();   // modem path -> when its signal refresh was last asked for
 
         this._sessionLocked = Main.sessionMode.isLocked;
         Main.sessionMode.connectObject('updated', () => this._sessionChanged(), this);
@@ -249,16 +251,26 @@ class CellularIndicator extends SystemIndicator {
         return v ? v.recursiveUnpack() : null;
     }
 
-    /** ask ModemManager to refresh signal levels, once per modem */
+    // Ask ModemManager to refresh the signal levels. It takes that only from
+    // a modem that is enabled, and the rate is gone again when the modem is
+    // set up afresh, as after a SIM's PIN. Asked once per modem, as this
+    // first did, a modem that was locked or still starting when it turned up
+    // never got its refresh: the bars then came from ModemManager's overall
+    // quality and 5G could not show at all (found on 8 December 2026 with a
+    // SIM that has a PIN). So this goes by the rate the modem reports, every
+    // time, and asks whenever it is not set, at most every 15 seconds.
     _ensureSignalRate(object) {
-        const path = object.get_object_path();
         const sig = object.get_interface(IFACE_SIGNAL);
-        if (!sig || this._setupAsked.has(path))
+        if (!sig || this._prop(object, IFACE_MODEM, 'State', 0) < STATE_ENABLED)
             return;
         const rate = this._prop(object, IFACE_SIGNAL, 'Rate', 0);
-        this._setupAsked.add(path);
         if (rate > 0 && rate <= SIGNAL_RATE_S)
             return;
+        const path = object.get_object_path();
+        const now = GLib.get_monotonic_time() / 1000;
+        if (now - (this._setupAskedAt.get(path) ?? -Infinity) < SIGNAL_RETRY_MS)
+            return;
+        this._setupAskedAt.set(path, now);
         sig.call('Setup', new GLib.Variant('(u)', [SIGNAL_RATE_S]), Gio.DBusCallFlags.NONE,
             5000, null, (p, res) => {
                 try {

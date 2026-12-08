@@ -13,8 +13,17 @@ where things stand now.
   locked" stayed in the top bar. Found when the owner put a PIN-locked SIM in. The signal extension
   now has GNOME's prompt asked for again after each unlock while the SIM still waits for its PIN or PUK
   (`myeos-modem` 1-r3, installed; `docs/CELLULAR.md`, "A SIM with a PIN"). Tried on the off-screen shell
-  through lock and unlock (`tools/launcher/sim-prompt.steps`); on the phone it starts with the next
-  session.
+  through lock and unlock (`tools/launcher/sim-prompt.steps`). Seen on the phone after a restart: the
+  prompt opened half a second after the owner's unlock, and the SIM registered 36 s later.
+- The top bar's signal levels after a SIM's PIN (8 December): the extension asked ModemManager for its
+  2-second signal refresh once per modem, and a modem that turned up locked never got it: no levels, so
+  bars from the overall quality and no 5G ever shown. It now asks whenever an enabled modem reports no
+  refresh (`myeos-modem` 1-r4, installed; `tools/launcher/signal-refresh.steps`; `docs/CELLULAR.md`,
+  "How the bars are worked out").
+- A SIM that carries data (8 December): on Three's network MyeOS Linux passes every mobile data test
+  (DNS, pings, HTTP, TLS), the first time since 2 December. No 5G leg in 40 s indoors; the modem keeps
+  Three's own carrier file in place of the one that allows 5G; calls there need 4G calling, not tried
+  (`docs/5G.md`, "A SIM that carries data").
 
 - An index for the tools (8 December): `tools/README.md` says which tool does which job, what each of
   the 17 folders holds, where it runs (the computer, the phone, the build server) and which document
