@@ -8,19 +8,26 @@ where things stand now.
 
 ## 8 December 2026
 
+- The caller's number on an incoming call (8 December, open): every call shows as from an unknown
+  caller. The same call with the phone in MyeOS Android shows the same way (no number, presentation
+  "unknown", which is not "withheld"), so the number is lost in the modem or before it, and what this
+  log said that afternoon, that the calling phone withholds its number, was a misreading and is
+  withdrawn. The same is reported for other Qualcomm phones with calls over 4G on Three. New tools
+  record and read a call's SIP messages from the modem's own log (`tools/5g/diag-direct.py --logs`,
+  `sip-log-boot.service`, `sip-log.py`), and `voice-watch.py --all` asks the modem for all it has on
+  a call (`docs/CALLS.md`, "The caller's number").
 - Which computers MyeOS Android's adb accepts (8 December): read on the phone in Android (build
   20261208) as root over adb. 1 computer, the Mac this work is done from; USB debugging on, wireless
   debugging off, root over adb on, SELinux enforcing, the allowed connection time not set, so the
   default of 7 days (`docs/MYEOS-ANDROID.md`, "A development build: what is open and what is not").
 - Why incoming calls did not ring, and a patched ModemManager (8 December): the modem reports an
-  incoming call over 4G from a withheld number, which is what the calling phone turned out to be
-  doing, without the remote party number, and ModemManager dropped every such report
+  incoming call over 4G without the remote party number, and ModemManager dropped every such report
   ("Ignoring All Call Status indication"), so no call existed for GNOME Calls. Read straight from the
   modem with the new `tools/5g/voice-watch.py`, the same on both carrier files.
   `pmaports/temp/modemmanager` is Alpine's package of the phone's snapshot with one patch that makes
   the number optional; release 10 is installed, with mobile data, 5G and the registration for calls
   back after it. Tried that evening: the owner's call arrived and was taken on the phone, shown as
-  from an unknown caller, rightly; a call from a phone that shows its number is not yet tried. The
+  from an unknown caller (see the entry on the caller's number). The
   ring was silent because the phone's
   feedback profile is. Also found: a restart of ModemManager alone leaves the phone unregistered for
   calls until 81voltd is restarted (`docs/CALLS.md`).

@@ -232,10 +232,8 @@ list had an entry for it (`src/mm-broadband-modem-qmi.c`,
 outgoing call has the dialled number in field 0x10, which is why those
 work. These incoming calls had no field 0x10, so the whole notice was
 dropped: no call existed for GNOME Calls to show, and the call ended
-unanswered half a minute later. They came from a phone that withholds its
-number (below); on a network with 2G or 3G such a call still comes with
-field 0x10, an empty number and a mark that it is withheld, and over 4G
-this modem leaves the field out.
+unanswered half a minute later. Why the modem leaves the field out is the
+subject of "The caller's number" below.
 
 **The fix: ModemManager with one patch.** `pmaports/temp/modemmanager` is
 Alpine's package of the snapshot the phone had (1.25.95 of 17 November
@@ -282,11 +280,7 @@ Two things about it:
   During a second incoming call, ten minutes later and also taken, the
   modem was asked for its list of calls (`voice-watch.py --ask`): the
   answer has the call (conversation, voice (IP), incoming) and again no
-  remote party number and no digit. **The phone that made these calls
-  withholds its number** (the owner's word, afterwards), so an unknown
-  caller is the right thing to show. Not yet tried: a call from a phone
-  that shows its number. Such a call should carry the number in field
-  0x10 and be shown with it, and may never have been dropped at all.
+  remote party number and no digit. See "The caller's number" below.
 - **No ring was heard by the microphone, and that is the phone's
   setting.** GNOME Calls asked for its ring ("Feedback 'phone-incoming-call'
   triggered successfully") and it ended at once: the feedback profile is
@@ -302,3 +296,55 @@ did not try again. The modem said "not registered" for calls for the next
 five minutes, until `systemctl restart 81voltd`; it was registered again
 26 s after that. A start of the phone does not have the problem. After
 any restart of ModemManager on a running phone, restart 81voltd.
+
+## The caller's number (8 December 2026, open)
+
+Every incoming call shows as from an unknown caller. This document said
+for a few hours that the phone the calls came from withholds its number.
+That rested on a misreading of the owner's answer and is withdrawn: the
+owner's phone shows its number.
+
+**What is established.**
+
+- The modem's voice service has no number for the call, anywhere: not in
+  its notices as the call rings, is taken and ends, not in its answer for
+  that one call ("Get Call Info") and not in its list of calls
+  (`tools/5g/voice-watch.py --all`). No notice of the kind that carries
+  more about a call (0x0062) comes, with every kind asked for.
+- **MyeOS Android shows the same.** The phone was restarted into MyeOS
+  Android (build 20261208, Qualcomm's own telephony from the modem up)
+  and called from the same phone: it rang, with no number. Qualcomm's IMS
+  service logged the call with an empty number and presentation 3; the
+  telephony layer the same ("nump = 3"); Android's call log has the call
+  with presentation 3 and no number. 3 is "unknown"; a caller who
+  withholds the number is 2, "restricted". So the number is lost in the
+  modem or never reaches it. ModemManager and GNOME Calls show what they
+  are given.
+- The same is reported for other Qualcomm phones with calls over 4G on a
+  network whose settings the modem's carrier file does not carry, Three
+  in the United Kingdom among them: every caller unknown, the number
+  empty with presentation 3 from the modem, on the maker's system and on
+  others alike, and right again with calls over 4G switched off (which
+  Three, with no 2G or 3G, does not allow). For instance LineageOS's
+  issue 4480 and the /e/OS forum's "Activating VoLTE on Fairphone 6
+  results in Unknown caller ID". None of those reports ends in a fix on
+  the phone.
+
+**What the phone's firmware has for Three.** The carrier file that gives
+5G here is the general one (`ROW_Commercial`). The firmware also has
+Three's own (`H3G_UK_Commercial`), and its settings for calls differ from
+the general one's: the name the phone gives itself to the network ("H3G
+UK Qualcomm"; the general file leaves it empty), a "three.co.uk" entry
+and two bytes of switches in the common IMS settings, the registration
+and SIP timers, and which services are on. Earlier that day calls were
+tried with Three's file activated by hand and came without a number too,
+but whether the modem's IMS part takes such settings without a restart
+was not checked then.
+
+**What is being done.** Calls over 4G are SIP messages between the modem
+and the network, and the modem can log each one. `diag-direct.py --logs
+0x156E` asks for that log, `sip-log-boot.service` runs it for one boot,
+and `sip-log.py` prints each message's first line and the lines that say
+who is calling, every digit as "d". The INVITE of an incoming call will
+show whether Three sends the number, and in which line; the REGISTER
+shows which settings the modem's IMS part is running with.
