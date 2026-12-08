@@ -65,7 +65,7 @@ but nobody has used it by hand.
 | Display | DSI panel with DSC, 90 Hz, backlight | Confirmed by the owner; 89.8 frames a second measured |
 | Touch | Samsung S6SY761 | Confirmed by the owner |
 | 3D acceleration | GNOME Shell on freedreno (Adreno 640). No GPU faults since kernel patch 0039 | Soak test in the kernel log; confirmed by the owner on the panel |
-| Package upgrades | In steps from the computer: a plan, a trial on a copy, the upgrade with the system copied aside, a check, and a way back through the rescue shell (`tools/upgrade/`, `docs/UPGRADE.md`). GNOME Software's Updates page is off. Last upgraded 8 December 2026 | Done once, 277 packages, and `boot_a` rewritten with the new initramfs the same day. The way back was rehearsed in the rescue shell before the upgrade and has not been needed; its tests have not yet been seen to pass in the new boot image's rescue shell |
+| Package upgrades | In steps from the computer: a plan, a trial on a copy, the upgrade with the system copied aside, a check, and a way back through the rescue shell (`tools/upgrade/`, `docs/UPGRADE.md`). GNOME Software's Updates page is off. Last upgraded 8 December 2026 | Done once, 277 packages, and `boot_a` rewritten with the new initramfs the same day. The way back was rehearsed in the rescue shell before the upgrade and again on the new boot image (51 of 51 cases); it has not been needed |
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |

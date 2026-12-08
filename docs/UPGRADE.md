@@ -304,12 +304,12 @@ The phone had 1,304 packages and had not been upgraded since late November.
   names network interfaces, so the name is still given in the system), the
   lock screen 9.2 s after the kernel's start. The image from before is on the
   phone as `/var/lib/boot_a-before-upgrade-initramfs.img` and on the Mac.
-- **Still open:** the rollback tests in the new image's rescue shell. The
-  Mac's screen had locked when the image was started from memory, so the
-  shell was reached over its serial port, and the tests' output did not come
-  back; the shell opened, took the commands and went on into MyeOS, which is
-  all that was seen. `rehearse` keeps the output on the phone since then.
-  It has to be run once more.
+- **The way back, rehearsed again on the new image:** 51 of 51 cases in the
+  rescue shell that is now in `boot_a`, 29 s from the restart to MyeOS
+  answering. That took a second run. On the first, when the image was
+  started from memory, the Mac's screen had locked, the shell was reached
+  over its serial port, and the tests' output did not come back; `rehearse`
+  keeps the output on the phone since then.
 
 ## The routine
 

@@ -13,8 +13,8 @@ where things stand now.
   flash. No failed unit, Wi-Fi as `wlan0`, the lock screen at 9.2 s. `upgrade.sh rehearse IMAGE` is
   how a new image's rescue shell is tried before the image is written, and `rehearse` now keeps the
   tests' output on the phone: on this run the Mac's screen had locked, the shell was reached over its
-  serial port and the output did not come back, so the rollback tests have not yet been seen to pass
-  in the new image's rescue shell (`docs/UPGRADE.md`, "The boot image").
+  serial port and the output did not come back. Run again from the written image: 51 of 51 cases in
+  the new rescue shell (`docs/UPGRADE.md`, "The boot image").
 - An incoming call did not reach the phone (8 December): the owner called it on Three with the modem
   on `ROW_Commercial`. ModemManager saw no call in 150 s and a text was stored at that moment; the
   modem said it was registered for calls over 4G, and an outgoing call had worked nine minutes
