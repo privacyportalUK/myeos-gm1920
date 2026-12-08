@@ -6,6 +6,20 @@ document that has the detail. Entries were written on the day and are kept as th
 entry says is "not yet built" or "installed by hand" may have moved on since, and STATUS.md says
 where things stand now.
 
+## 8 December 2026
+
+- An index for the tools (8 December): `tools/README.md` says which tool does which job, what each of
+  the 17 folders holds, where it runs (the computer, the phone, the build server) and which document
+  says more. Five more folders have a page of their own that names every file (`5g`, `android`,
+  `camera`, `launcher`, `slot`, beside `boot`, `packages` and `shell`, which had one); the small
+  ones are listed file by file in the index. The nine
+  scripts that lay loose at the top of `tools/`, helpers from the first bring-up on the build
+  machine, are now in `tools/bringup/` with a page saying what they were. `tools/check.py` has a new
+  check, "index": a file under `tools/` that no page names fails it, and so does a folder the index
+  leaves out (ten planted faults caught, two harmless additions let through). `docs/5G.md` opens
+  with where 5G stands and a table of its stages and steps with where each ended; its first
+  paragraph still said that nothing joined the two modems.
+
 ## 7 December 2026
 
 - One command for every check (7 December): `tools/check.py` checks the syntax of every script, each

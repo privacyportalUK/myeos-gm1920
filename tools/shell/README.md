@@ -104,7 +104,10 @@ which loads them through `G_RESOURCE_OVERLAYS` from the shell's next start.
 A guard there switches it off if the shell crashes or fails within a minute
 of its start. `fixes.sh remove` takes it all away; do that once the package
 is installed. (`launcher.sh try` sets `G_RESOURCE_OVERLAYS` too, in a drop-in
-read after this one: while it is on, these patches are not loaded.)
+read after this one, and systemd keeps only the last assignment: until
+7 December 2026 these patches were not loaded while it was on. Both now
+install `merge-overlays.sh` on the phone, which writes a third drop-in,
+`60-myeos-overlays.conf`, with the entries of every one that is on.)
 
 With the timing overlay on top of the patches (one start each), the shell's
 UI build took 0.54 s instead of 0.77 s, `autolock@myeos` was enabled at

@@ -1,5 +1,5 @@
 #!/bin/bash
-# testboot.sh <name> [snippet.dtsi]
+# mkb.sh <name> [snippet.dtsi]
 # Build a test DTB = sm8150-oneplus-guacamoleg.dts (+ optional snippet appended),
 # then a header-v2 boot.img (export kernel+initramfs) with a verbose cmdline
 # and the initramfs debug shell, written to out/boot-<name>.img.

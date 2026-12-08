@@ -143,14 +143,15 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `docs/LAUNCHER.md`: the text launcher's design, the rules it follows, and how to capture it off-screen; `tools/launcher/` is the capture tool.
 - `docs/5G.md`: how the 5G modem is wired, what mainline lacks for it, and the order of work.
 - `docs/PERFORMANCE.md`: the measured performance audit, including the assessment of a Rust rewrite, and the second look of 2 December (touch boost `myeos-boost`, the lost CPU floor, package work at idle priority).
+- `tools/README.md`: the index of everything under `tools/`: which tool for which job, what each folder holds, where it runs and which document says more.
 - `tools/boot/` and `tools/shell/`: how a start is traced and profiled, before the session and inside GNOME Shell, with what each found (their README files); `tools/shell/fixes.sh` also loads the shell patches that wait for a package build.
 - `tools/wifi/`, `tools/warp/`: the Wi-Fi and Warp charging modules as built on the phone.
 - `tools/sensors/`, `tools/logo/`: a lister for the sensor DSP's sensors; a reader and writer for the bootloader's pictures.
-- `tools/check.py`: every check the repository has, in one command (syntax, package checksums, nothing that identifies a phone or a person, the tests); `tools/hooks/pre-push` runs the quick ones before anything is pushed. See "Before pushing" below.
+- `tools/check.py`: every check the repository has, in one command (syntax, package checksums, nothing that identifies a phone or a person, the tools' index, the tests); `tools/hooks/pre-push` runs the quick ones before anything is pushed. See "Before pushing" below.
 - `tools/packages/`: builds MyeOS's packages on a build server and compares them with the phone before they are installed.
 - `tools/logs/` and `docs/FAULTS.md`: readers for the journal's crash records and IOMMU faults, and what each fault in the logs is.
 - `scripts/`: firmware extraction from your own partition dumps, kernel build and packaging.
-- `tools/`: helpers used during bring-up (downstream DTB query, test boot images, journal pull, module install over SSH).
+- `tools/bringup/`: helpers from the first bring-up on the build machine (downstream DTB query, test boot images, journal pull, module install over SSH); a record, not maintained.
 - `tools/5g/`: what the stages of `docs/5G.md` were done with: a test boot image with PCIe switched on, the 5G modem's power-on sequence, a patch that gives the MHI PCI driver an entry for it, a module that hands an MHI channel to a script, the Sahara server that sends the modem its firmware, answers its storage sync and collects its crash dump (with a self-test), a QRTR service lister and packet tracers (live, and from the first moment of a boot), a helper that asks the main modem what it wants for the link to the 5G modem, a way to run a rebuilt IPA driver for one boot, a way to have the 5G modem read memory the phone's processor may not (`x50-peek.py`), a way to tell a modem that another processor has started (`ssctl-event.py`), the patches to that driver for the 5G modem's link (`ipa-imp`: the microcontroller's commands and a first proxy) and scripts that try them, a mobile data test that compares the modem's counters with the phone's, a viewer for the raw frames on the modem data link, a script that starts a test image and gets back from it, a guard that brings an unreachable test boot back, a check for modules built on the phone, and readers for its pins and boot registers.
 - `tools/usb-link/`: a fixed address for the phone's USB network link, so that a Mac whose screen is locked does not ignore the phone after a restart, and a tool for the Mac that attaches the phone afresh without touching the cable. See `docs/5G.md`, stage 5, second step.
 - `tools/screen/`: a picture of the phone's screen as it is, through GNOME's own screenshot shortcut (`look.sh`, run on the Mac).
@@ -160,7 +161,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 ## Before pushing
 
 ```sh
-tools/check.py                  # about ten seconds: syntax, packages, identifiers, the tests that run anywhere
+tools/check.py                  # about ten seconds: syntax, packages, identifiers, the tools' index, the tests
 tools/check.py --phone          # under a minute more: what needs the phone (its shell, root, the Rust build)
 tools/check.py --install-hook   # once: the quick checks then run before every push
 ```

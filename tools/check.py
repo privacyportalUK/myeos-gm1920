@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check.py: every check this repository has, in one command.
 
-    tools/check.py                 syntax, packages, identifiers, and the tests that run anywhere
+    tools/check.py                 syntax, packages, identifiers, the tools' index, and the tests that run anywhere
     tools/check.py --quick         the same without the tests (what the pre-push hook runs)
     tools/check.py --phone [HOST]  also what needs the phone (default HOST: myeos): the tests in its own
                                    shell, the Rust programs built without a warning, the self-tests
@@ -17,6 +17,8 @@ What is checked:
   identifiers  nothing that names one phone or one person: MAC addresses, IMEI- and SIM-like numbers,
                UUIDs, public IP addresses, private keys (patterns; tools/check-allow.txt lists the
                harmless ones), and, word for word, every entry of the private list
+  index        every file under tools/ is named in the nearest README.md at or above its folder, and every
+               folder there in tools/README.md, whose last section has the rule
   commits      (pre-push, and --history) no AI attribution lines, and the project's author address
   tests        the scripted tests; with --phone the ones that need Linux, busybox or root
 
@@ -238,6 +240,59 @@ def check_identifiers(files):
         scan_text(lambda no, f=f: "%s:%d" % (f, no), t, allow, never, found)
     note = "%d text files; " % n + ("%d private entries" % len(never[0]) if never else "NO private list at %s: word-for-word check skipped" % NEVER)
     report(not found, "identifiers", note, found[:40])
+
+# ---------------------------------------------------------------- index
+
+def named(text, name):
+    """Is this file name in the text, as a name of its own? ("a.sh" is not named by "a.sh.in" or "xa.sh")"""
+    return re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", text) is not None
+
+def named_dir(text, name):
+    """The same for a folder written with its slash; what follows the slash does not matter."""
+    return re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(name), text) is not None
+
+def check_index(files):
+    """tools/ stays findable: every file is named in the nearest README.md at or above its folder. A folder's
+    own README may cover a whole sub-folder by naming it with its slash, and a numbered patch beside it by
+    its number. tools/README.md, the last stop, must name every folder directly under tools/, and each file
+    of a folder with no README of its own by its path from tools/."""
+    tools = [f for f in files if f.startswith("tools/")]
+    readmes = {os.path.dirname(f): text_of(f) or "" for f in tools if os.path.basename(f) == "README.md"}
+    if "tools" not in readmes:
+        report(False, "index", "", ["tools/README.md is missing"])
+        return
+    def nearest(d):
+        while d not in readmes:
+            d = os.path.dirname(d)
+        return d
+    bad, n = [], 0
+    for d in sorted({f.split("/")[1] for f in tools if f.count("/") >= 2}):
+        if not named_dir(readmes["tools"], d + "/"):
+            bad.append("tools/README.md does not name the folder %s/" % d)
+    for f in tools:
+        d, base = os.path.split(f)
+        if base == "README.md":
+            if d != "tools":                # a folder's own page must be reachable from the one above
+                up = nearest(os.path.dirname(d))
+                rel = os.path.relpath(d, up) + "/"
+                if not named_dir(readmes[up], rel):
+                    bad.append("%s/README.md does not name %s, which has a README of its own" % (up, rel))
+            continue
+        n += 1
+        up = nearest(d)
+        rel, text = os.path.relpath(f, up), readmes[up]
+        ok = named(text, rel)
+        if not ok and up != "tools":
+            parts = rel.split("/")
+            ok = any(named_dir(text, "/".join(parts[:i]) + "/") for i in range(1, len(parts)))
+            number = re.match(r"(\d{4})-.*\.patch$", rel)
+            if not ok and number:
+                ok = named(text, number.group(1))
+        if not ok:
+            bad.append("%s is not named in %s/README.md" % (f, up))
+    report(not bad, "index", "%d files under tools/, %d READMEs" % (n, len(readmes)), bad[:40])
+
+# ---------------------------------------------------------------- commits
 
 def added_lines(rev_args):
     """(commit, file, line number, text) for every line the commits add."""
@@ -470,6 +525,7 @@ def main():
     check_syntax(files)
     check_packages(files)
     check_identifiers(files)
+    check_index(files)
     if "--history" in a:
         check_commits(["--all"], "history")
     if "--quick" not in a and "--push" not in a:
