@@ -17,6 +17,7 @@
 // for 4 seconds after its signal goes, so the display does not flicker.
 //
 // It also sees to it that a SIM with a PIN is asked for: see _sessionChanged.
+// And that the prompt for it brings up the number pad: see _simPrompt.
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -58,6 +59,9 @@ const LOCK_SIM_PIN = 2;
 const LOCK_SIM_PUK = 4;
 // GNOME's service that asks for a SIM's PIN (gsd-wwan), by the unit that starts it
 const SIM_PROMPT_UNIT = 'org.gnome.SettingsDaemon.Wwan.target';
+// and the title it gives its prompt, for a PIN, a PUK and a new PIN alike
+const SIM_PROMPT_TITLE = 'Unlock SIM card';
+const SIM_PROMPT_DOMAIN = 'gnome-settings-daemon';
 const ASK_AFTER_UNLOCK_MS = 600;
 // MMModem3gppRegistrationState
 const REG_HOME = 1;
@@ -452,9 +456,52 @@ function _noSignal() {
 }
 
 export default class CellularExtension extends Extension {
+    // A SIM's PIN is digits, so its prompt gets the number pad. gsd-wwan asks
+    // through the shell's keyring prompt, whose entry is a password entry, and
+    // for one of those the on-screen keyboard shows letters (the owner, 8
+    // December 2026: "no pin pad for the sim pin?!"). The prompt is found as
+    // it is added to the shell's dialogs, known by its title, and its entries
+    // (the PIN, and the second one for a new PIN after a PUK) are marked as
+    // holding digits; the keyboard then shows its digits layout. Other
+    // keyring prompts keep the letters.
+    _simPrompt(dialog) {
+        const prompt = dialog?.prompt;
+        if (!prompt || !dialog._passwordEntry)
+            return;
+        const titles = [SIM_PROMPT_TITLE, GLib.dgettext(SIM_PROMPT_DOMAIN, SIM_PROMPT_TITLE)];
+        const mark = () => {
+            if (!titles.includes(prompt.title))
+                return;
+            for (const entry of [dialog._passwordEntry, dialog._confirmEntry])
+                entry?.clutter_text.set_input_purpose(Clutter.InputContentPurpose.DIGITS);
+        };
+        // the title comes after the dialog; the prompt goes with its dialog
+        prompt.connect('notify::title', mark);
+        mark();
+    }
+
     enable() {
         this._indicator = new CellularIndicator();
         this._place();
+
+        // the number pad for the SIM's prompt; whatever goes wrong here, the signal stays in the top bar
+        try {
+            this._dialogs = Main.layoutManager.modalDialogGroup;
+            this._dialogAdded = this._dialogs.connect('child-added', (_group, dialog) => {
+                // added while it is still being built: look once it is
+                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    try {
+                        this._simPrompt(dialog);
+                    } catch (e) {
+                        console.warn(`cellular@myeos: the SIM prompt was not given the number pad: ${e.message}`);
+                    }
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
+        } catch (e) {
+            console.warn(`cellular@myeos: no watch for the SIM prompt: ${e.message}`);
+            this._dialogAdded = 0;
+        }
     }
 
     /** next to GNOME's network indicator, whose cellular icons it hides */
@@ -495,6 +542,10 @@ export default class CellularExtension extends Extension {
     }
 
     disable() {
+        if (this._dialogAdded)
+            this._dialogs?.disconnect(this._dialogAdded);
+        this._dialogAdded = 0;
+        this._dialogs = null;
         if (this._placeTimer)
             GLib.source_remove(this._placeTimer);
         this._placeTimer = 0;

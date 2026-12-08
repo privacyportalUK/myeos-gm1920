@@ -14,8 +14,10 @@
 #
 # The operator's settings for calls: a stand-in for ims-settings notes each "save" and "apply" with the
 # made-up time and the file then active, and the made-up modem remembers whose settings for calls it has:
-# an activation puts the activated file's own in place, an "apply" the kept ones. The real ims-settings
-# and the real carrier.conf are never used here.
+# an activation puts the activated file's own in place, an "apply" the kept ones, and a "diff" says 25
+# differ when the modem's are not the kept ones. IMS_LATE=N makes the modem put the active file's own
+# back once more N s after an activation, as a modem that was not done would. The real ims-settings and
+# the real carrier.conf are never used here.
 #
 # After its ten minutes the script listens to ModemManager with "gdbus monitor". The stand-in for gdbus
 # plays out the changes of mode a run was given, each some made-up seconds after the last (a change
@@ -78,7 +80,7 @@ tick=$(cat "$T/tick")
 if [ "$tick" -lt $(($(cat "$T/locked_until") + $(cat "$T/init_for"))) ]; then locked=1; else locked=0; fi
 # a modem that goes back to the file it picked by the SIM, some seconds after every switch
 if [ -s "$T/back_after" ] && [ -s "$T/switched_at" ] && [ $((tick - $(cat "$T/switched_at"))) -ge "$(cat "$T/back_after")" ]; then
-	echo H3G_UK_Commercial > "$T/active"; : > "$T/switched_at"
+	echo H3G_UK_Commercial > "$T/active"; : > "$T/switched_at"; echo H3G_UK_Commercial > "$T/ims_on"
 fi
 case "$*" in
 *--pdc-list-configs=software*)
@@ -92,7 +94,8 @@ case "$*" in
 	a="$*"; c=${a##*id-of-}
 	echo "$tick $locked $c" >> "$T/activations"
 	if [ "$locked" = 1 ]; then echo "$c" > "$T/pending"
-	else echo "$c" > "$T/active"; : > "$T/pending"; echo "$tick" > "$T/switched_at"; echo on > "$T/nr"; echo "$c" > "$T/ims_on"; fi ;;
+	else echo "$c" > "$T/active"; : > "$T/pending"; echo "$tick" > "$T/switched_at"; echo on > "$T/nr"; echo "$c" > "$T/ims_on"
+		[ ! -s "$T/ims_late" ] || echo $((tick + $(cat "$T/ims_late"))) > "$T/ims_late_at"; fi ;;
 *--uim-get-card-status*)
 	if [ "$tick" -lt "$(cat "$T/locked_until")" ]; then echo "	PIN1 state: 'enabled-not-verified'"
 	elif [ "$(cat "$T/locked_until")" -gt 0 ]; then echo "	PIN1 state: 'enabled-verified'"
@@ -108,7 +111,14 @@ printf '#!/bin/sh\n' > "$t/bin/journalctl"
 cat > "$t/bin/ims-settings" <<'F'
 #!/bin/sh
 echo "$(cat "$T/tick") $1 $(basename "$2") $(cat "$T/active")" >> "$T/ims"
+# a modem that was not done: it puts the active file's own settings back once more
+if [ -s "$T/ims_late_at" ] && [ "$(cat "$T/tick")" -ge "$(cat "$T/ims_late_at")" ]; then
+	cat "$T/active" > "$T/ims_on"; : > "$T/ims_late_at"
+fi
 case "$1" in
+diff)
+	if [ "$(cat "$T/ims_on")" = "$(cat "$2" 2> /dev/null)" ]; then n=0; else n=25; fi
+	echo "ims-settings: $n setting(s) differ from the saved ones" ;;
 save)
 	if [ -s "$T/ims_nosave" ]; then echo "ims-settings: the modem has no IMS settings service"; exit 2; fi
 	mkdir -p "$(dirname "$2")"; cat "$T/ims_on" > "$2"
@@ -137,6 +147,7 @@ run() { # locked until (s), goes back after (s, or empty), limit of the made-up 
 	# "apply" fail first), IMS_NOSAVE (a "save" fails), IMS_KEPT (a set kept at an earlier start), CONF (lines
 	# for carrier.conf)
 	: > "$t/ims"; cat "$t/active" > "$t/ims_on"; echo "${IMS_FAIL:-0}" > "$t/ims_fail"; printf '%s' "${IMS_NOSAVE:-}" > "$t/ims_nosave"
+	printf '%s' "${IMS_LATE:-}" > "$t/ims_late"; : > "$t/ims_late_at"
 	rm -rf "$t/keep"; [ -z "${IMS_KEPT:-}" ] || { mkdir "$t/keep"; echo "$IMS_KEPT" > "$t/keep/ims-$IMS_KEPT.json"; }
 	printf '%s\n' "${CONF:-}" > "$t/carrier.conf"
 	# the shell's own word about a run that was ended ("Terminated") goes nowhere
@@ -144,7 +155,7 @@ run() { # locked until (s), goes back after (s, or empty), limit of the made-up 
 		sh "$src" > "$t/out" 2>&1 & echo $! > "$t/pid"; wait; } 2> /dev/null
 	saves=$(grep -c " save " "$t/ims"); applies=$(grep -c " apply " "$t/ims")
 	# a shell may keep what was set in front of "run": the next run starts plain
-	IMS_FAIL=; IMS_NOSAVE=; IMS_KEPT=; CONF=
+	IMS_FAIL=; IMS_NOSAVE=; IMS_KEPT=; CONF=; IMS_LATE=
 	later=$(awk -v w="$(cat "$t/watch_from")" 'w != "" && $1 >= w && $1 > 0' "$t/activations" | wc -l | tr -d ' ')
 	while_locked=$(awk '$2 == 1' "$t/activations" | wc -l | tr -d ' ')
 	unlocked=$(awk '$2 == 0' "$t/activations" | wc -l | tr -d ' ')
@@ -157,10 +168,11 @@ check() { # name, got, expected
 run 0 "" 100000
 check "no PIN: switched once, at once" "$while_locked/$unlocked/$first/$(cat "$t/active")" "0/1/0/ROW_Commercial"
 check "no PIN: nothing said about waiting" "$(grep -c "waits for its PIN" "$t/out")" 0
-check "no PIN: the SIM's file's settings for calls kept before the switch, written 30 s after it" "$(tr '\n' ';' < "$t/ims")" "0 save ims-H3G_UK_Commercial.json H3G_UK_Commercial;30 apply ims-H3G_UK_Commercial.json ROW_Commercial;"
+check "no PIN: the SIM's file's settings for calls kept before the switch, written 6 s after it (two looks), looked at once a round later" "$(awk '{ printf "%s %s %s;", $1, $2, $4 }' "$t/ims")" "0 save H3G_UK_Commercial;3 diff ROW_Commercial;6 diff ROW_Commercial;6 apply ROW_Commercial;36 diff ROW_Commercial;"
 check "no PIN: the modem ends on the wanted file with the SIM's file's settings for calls" "$(cat "$t/active")/$(cat "$t/ims_on")" "ROW_Commercial/H3G_UK_Commercial"
 check "no PIN: both said" "$(grep -c "kept H3G_UK_Commercial's settings for calls (saved 14 groups, 115 settings)" "$t/out")/$(grep -c "H3G_UK_Commercial's settings for calls are on ROW_Commercial" "$t/out")" "1/1"
-check "no PIN: after its ten minutes it listens for changes of mode, and says so" "$(cat "$t/watch_from")/$(grep -c "watching for changes of the network modes" "$t/out")" "600/1"
+# (606, not 600: the two looks before the settings for calls are written took 6 s of the first round)
+check "no PIN: after its ten minutes it listens for changes of mode, and says so" "$(cat "$t/watch_from")/$(grep -c "watching for changes of the network modes" "$t/out")" "606/1"
 
 run 1380 "" 100000
 check "PIN after 23 minutes: nothing switched while locked" "$while_locked" 0
@@ -207,12 +219,12 @@ check "a modem that never sets itself up after the PIN: tried after two minutes 
 
 run 0 "" 100000 "" "" 0 0 "50|allowed: 3g, 4g, 5g; preferred: 4g"
 check "later, a mode chosen that keeps 5G: the active file activated again, 5G on, the choice kept" "$later/$(cat "$t/active")/$(cat "$t/nr")/$(cat "$t/modes")" "1/ROW_Commercial/on/allowed: 3g, 4g, 5g; preferred: 4g"
-check "later, a mode chosen that keeps 5G: the activation took the settings for calls away, and they are written again 30 s after it" "$applies/$(awk 'END { print $1 "/" $2 "/" $4 }' "$t/ims")/$(cat "$t/ims_on")" "2/683/apply/ROW_Commercial/H3G_UK_Commercial"
-check "later, a mode chosen that keeps 5G: three seconds after the change, and said" "$(awk 'END { print $1 }' "$t/activations")/$(grep -c "activating ROW_Commercial again" "$t/out")" "653/1"
+check "later, a mode chosen that keeps 5G: the activation took the settings for calls away, and they are written again 6 s after it" "$applies/$(awk '$2 == "apply" { l = $1 "/" $2 "/" $4 } END { print l }' "$t/ims")/$(cat "$t/ims_on")" "2/665/apply/ROW_Commercial/H3G_UK_Commercial"
+check "later, a mode chosen that keeps 5G: three seconds after the change, and said" "$(awk 'END { print $1 }' "$t/activations")/$(grep -c "activating ROW_Commercial again" "$t/out")" "659/1"
 
 run 0 "" 100000 "" "" 0 0 "50|allowed: 2g, 3g, 4g; preferred: 4g
 100|allowed: 2g, 3g, 4g, 5g; preferred: 4g"
-check "later, 5G taken out and put back: nothing done without 5G, activated once it is back" "$later/$(grep -c "no 5G in them" "$t/out")/$(cat "$t/nr")/$(awk 'END { print $1 }' "$t/activations")" "1/1/on/756"
+check "later, 5G taken out and put back: nothing done without 5G, activated once it is back" "$later/$(grep -c "no 5G in them" "$t/out")/$(cat "$t/nr")/$(awk 'END { print $1 }' "$t/activations")" "1/1/on/762"
 
 run 0 "" 100000 "" "" 0 0 "50|allowed: 2g, 3g, 4g, 5g; preferred: 4g"
 check "later, a signal with the modes as they were: nothing done" "$later/$(grep -c "the modes are now" "$t/out")" "0/0"
@@ -221,10 +233,16 @@ run 0 "" 100000 "allowed: 2g, 3g, 4g; preferred: 4g"
 check "modes written and the SIM's own file: settings for calls written once, after the switch" "$saves/$applies/$(cat "$t/active")/$(cat "$t/ims_on")" "1/1/ROW_Commercial/H3G_UK_Commercial"
 
 IMS_FAIL=2 run 0 "" 100000
-check "settings for calls that do not take twice: tried again each round, third time right" "$applies/$(grep -c "did not all take" "$t/out")/$(awk '$2 == "apply" { printf "%s ", $1 }' "$t/ims")/$(cat "$t/ims_on")" "3/2/30 60 90 /H3G_UK_Commercial"
+check "settings for calls that do not take twice: tried again each round, third time right" "$applies/$(grep -c "did not all take" "$t/out")/$(awk '$2 == "apply" { printf "%s ", $1 }' "$t/ims")/$(cat "$t/ims_on")" "3/2/6 36 66 /H3G_UK_Commercial"
 
 IMS_FAIL=99 run 0 "" 100000
 check "settings for calls that never take: five tries, said, and left" "$applies/$(grep -c "five tries" "$t/out")/$(cat "$t/active")/$(cat "$t/ims_on")" "5/1/ROW_Commercial/ROW_Commercial"
+
+IMS_LATE=10 run 0 "" 100000
+check "a modem that puts the wanted file's settings back 10 s after the switch: seen a round later and written again" "$(awk '$2 == "apply" { printf "%s ", $1 }' "$t/ims")/$(grep -c "settings for calls back after they were written; writing them again" "$t/out")/$(cat "$t/ims_on")" "6 36 /1/H3G_UK_Commercial"
+
+IMS_LATE=4 run 0 "" 100000
+check "a modem that is still putting settings in place at the first looks: written once they hold" "$(awk '$2 == "apply" { printf "%s ", $1 }' "$t/ims")/$(cat "$t/ims_on")" "6 /H3G_UK_Commercial"
 
 IMS_NOSAVE=1 run 0 "" 100000
 check "settings for calls that cannot be read, none kept before: the switch is made all the same, nothing written, said" "$unlocked/$applies/$(cat "$t/active")/$(grep -c "could not be read (the modem has no IMS settings service); calls run on ROW_Commercial's" "$t/out")" "1/0/ROW_Commercial/1"

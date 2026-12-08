@@ -281,12 +281,15 @@ Two things about it:
   modem was asked for its list of calls (`voice-watch.py --ask`): the
   answer has the call (conversation, voice (IP), incoming) and again no
   remote party number and no digit. See "The caller's number" below.
-- **No ring was heard by the microphone, and that is the phone's
-  setting.** GNOME Calls asked for its ring ("Feedback 'phone-incoming-call'
+- **No ring was heard by the microphone, and that is the alert slider.**
+  GNOME Calls asked for its ring ("Feedback 'phone-incoming-call'
   triggered successfully") and it ended at once: the feedback profile is
-  "silent", set in the owner's settings (the default is "full"). In "full"
-  the theme plays the ring tone, in "quiet" it vibrates; neither was
-  tried.
+  "silent". This document first put that down to the owner's settings;
+  it is the phone's alert slider, the three-way switch on its side, which
+  sets the profile (`fbd-alert-slider`, part of feedbackd): top is
+  "silent" (no ring, no vibration, no taps from the keyboard either),
+  middle "quiet" (vibration only), bottom "full" (the ring tone as well).
+  The slider stood at the top. Neither of the other two was tried.
 
 **A restart of ModemManager alone loses calls over 4G.** Found when the
 patched one was started. 81voltd, which sets up the data connection for
@@ -400,16 +403,22 @@ Two things that were looked at and left:
 - **`carrier-config`** uses it: just before it replaces the file the
   modem chose by the SIM, it keeps that file's IMS settings
   (`/var/lib/myeos-modem/ims-NAME.json`, root only); on its next round,
-  30 s after the general file was activated, it writes them back. An
-  activation puts a file's own settings in place again, so they are
-  written again after every one, the one that follows a change of the
-  network modes too. If the settings cannot be read at a start, the set
+  30 s after the general file was activated, it writes them back. A
+  switch to another file puts that file's own settings in place;
+  activating the file that is already active leaves them as they are
+  (tried: nothing differed for a minute after it), and they are looked at
+  after one all the same. If the settings cannot be read at a start, the set
   kept at an earlier one is used. Five tries, then it is left. A modem
   that starts on the general file already is left alone: nothing is known
   then about the SIM's operator. `CARRY_IMS="no"` in
   `/etc/myeos/carrier.conf` switches it off.
+- Since 1-r11 it does not wait for the next round: after the switch it
+  looks every 3 s, and writes once the modem shows the general file's own
+  settings at two looks running (they are in place 2 s after a switch,
+  measured), then looks once more a round later in case the modem was not
+  done. The first start with 1-r10 showed why: see below.
 - `test-carrier-switch.sh` plays all of that out against a made-up modem
-  (41 checks).
+  (43 checks).
 
 Nothing in it is Three's alone: for a Vodafone or O2 SIM the modem's own
 choice is kept in the same way. Only Three was tried.
@@ -419,14 +428,22 @@ choice is kept in the same way. Only Three was tried.
 - Checked by the owner on the phone, 8 December: the 21:36 call above
   showed the number, with the settings written by hand through the same
   tool, and the phone on 4G and 5G.
-- **Not yet: a start.** The package was installed on the running phone
-  without restarting the service (stopping it costs ModemManager the
-  modem), so `carrier-config` keeping and writing the settings by itself
-  has run only in its test. The first start with 1-r10 and a call after
-  it are still to come.
-- **Not yet: MyeOS Android.** Its switch of the carrier file is a program
-  of its own (`myeos-carrier`), and it does not carry the settings over:
-  callers show as unknown there.
+- **A start, 8 December 22:09 (1-r10).** The owner typed the SIM's PIN
+  23 s before; `carrier-config` said "kept H3G_UK_Commercial's settings
+  for calls (saved 14 groups, 115 settings)", switched, and 31 s later
+  "H3G_UK_Commercial's settings for calls are on ROW_Commercial (wrote 25
+  settings in 8 groups; all read back as saved)". So it does it by
+  itself. The owner's call rang inside those 31 s and showed "unknown":
+  the reason for 1-r11's sooner write. A call after a start with 1-r11 is
+  still to come.
+- **MyeOS Android: written, not yet installed.** Its switch of the
+  carrier file is a program of its own (`myeos-carrier`, in Rust). It
+  keeps and writes the settings in the same way since commit 7e82007,
+  with the sooner write as well. Its write was tried from MyeOS Linux
+  (`myeos-carrier ims apply`, after a switch by hand): 25 settings
+  written 4 s after the switch, all read back, checked with
+  `ims-settings`. No Android build with it has run on the phone yet, so
+  callers still show as unknown there.
 - Not tried: a Vodafone or an O2 SIM; a call from a number that is
   withheld (it should show as withheld, which is 2, not 3).
 

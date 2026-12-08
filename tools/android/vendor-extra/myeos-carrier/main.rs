@@ -40,9 +40,11 @@
 // file the modem chose are read just before it is replaced (the IMS settings
 // service, 18: a client is bound to the first SIM, each settings group has a
 // "get" and a "set" message, and a field of a "get" answer is the "set"
-// request's field one lower), and the ones that differ are written back on
-// the round after WANT was activated: the modem takes some seconds to put a
-// file's own settings in place, and a write before that is lost. What
+// request's field one lower), and the ones that differ are written back once
+// WANT is active and the modem has put its own settings in place, which
+// takes some seconds: a write before that is lost. That moment shows as
+// settings that differ, the same number at two looks 3 s apart; a round
+// later they are looked at once more, in case the modem was not done. What
 // ims-settings and carrier-config do in MyeOS Linux. CARRY_IMS="no" in
 // carrier.conf leaves calls on WANT's settings.
 //
@@ -582,6 +584,31 @@ fn ims_write(q: &mut Qrtr, kept: &ImsSettings) -> Res<(usize, usize)> {
     Ok((written, left))
 }
 
+fn ims_differ(kept: &ImsSettings, now: &ImsSettings) -> usize {
+    ims_differences(kept, now).iter().map(|(_, f)| f.len()).sum()
+}
+
+/// Straight after an activation: write the kept settings as soon as the modem
+/// has put the wanted file's own in place. 24 s at most; None when that was
+/// not seen, and the next round writes them.
+fn ims_write_soon(q: &mut Qrtr, kept: &ImsSettings, want: &str) -> Option<(usize, usize)> {
+    let mut before = 0;
+    for _ in 0..8 {
+        sleep(Duration::from_secs(3));
+        let Ok(f) = files(q) else { continue };
+        if f.name_of(&f.active) != want {
+            continue;
+        }
+        let Ok(now) = ims_read(q) else { continue };
+        let n = ims_differ(kept, &now);
+        if n > 0 && n == before {
+            return ims_write(q, kept).ok();
+        }
+        before = n;
+    }
+    None
+}
+
 /// IMS settings as text, a setting a line: group, field, value in hex; "-" for a group not given.
 fn ims_to_text(s: &ImsSettings) -> String {
     let mut out = String::new();
@@ -751,6 +778,8 @@ fn run(watch: u64) -> Res<()> {
     let mut kept: Option<(String, ImsSettings)> = None;
     let mut due = false;
     let mut tries = 0;
+    // written: to be looked at once more a round later
+    let mut check = false;
     loop {
         match files(&mut q) {
             Ok(f) => {
@@ -785,16 +814,32 @@ fn run(watch: u64) -> Res<()> {
                     switched += 1;
                     due = kept.is_some();
                     tries = 0;
+                    if let Some((from, s)) = &kept {
+                        if let Some((n, 0)) = ims_write_soon(&mut q, s, &want) {
+                            log(&format!("{from}'s settings for calls are on {want} ({n} written, all read back as kept)"));
+                            due = false;
+                            check = true;
+                        }
+                    }
                 } else {
                     if !active.is_empty() && active != told {
                         log(&format!("modem uses {active}"));
                         told = active.clone();
+                    }
+                    if let (true, true, false, Some((_, s))) = (check, active == want, due, &kept) {
+                        check = false;
+                        let n = ims_read(&mut q).map(|now| ims_differ(s, &now)).unwrap_or(0);
+                        if n > 0 {
+                            log(&format!("the modem put {n} of {want}'s settings for calls back after they were written; writing them again"));
+                            due = true;
+                        }
                     }
                     if let (true, true, Some((from, s))) = (due, active == want, &kept) {
                         match ims_write(&mut q, s) {
                             Ok((n, 0)) => {
                                 log(&format!("{from}'s settings for calls are on {want} ({n} written, all read back as kept)"));
                                 due = false;
+                                check = true;
                             }
                             Ok((n, left)) => {
                                 tries += 1;
@@ -815,7 +860,7 @@ fn run(watch: u64) -> Res<()> {
             Err(e) => log(&format!("the carrier files could not be read: {e}")),
         }
         // a switch on the last round: stay for its settings for calls, five minutes more at most
-        if Instant::now() >= until && (!due || Instant::now() >= until + Duration::from_secs(300)) {
+        if Instant::now() >= until && (!(due || check) || Instant::now() >= until + Duration::from_secs(300)) {
             return Ok(());
         }
         sleep(Duration::from_secs(30));

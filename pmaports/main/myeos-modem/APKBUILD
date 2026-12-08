@@ -1,7 +1,7 @@
 # MyeOS modem settings: a carrier settings file that allows 5G, the network
 # modes (5G first), mobile data back after a start where NetworkManager gave
 # up while the modem settled, the mobile signal in the top bar, the SIM's
-# PIN prompt asked for again after an unlock, room for the bursts of packets
+# PIN prompt asked for again after an unlock and with the number pad, room for the bursts of packets
 # mobile data arrives in, 5G kept after a change of the network modes
 # (glib is for gdbus, which the service listens to ModemManager with), and
 # the operator's own settings for calls kept on that carrier file, which is
@@ -11,7 +11,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-modem
 pkgver=1
-pkgrel=10
+pkgrel=11
 pkgdesc="MyeOS: main modem on a carrier file that allows 5G, 5G-first modes, signal in the top bar"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -48,11 +48,11 @@ package() {
 		"$pkgdir"/usr/lib/sysctl.d/60-myeos-mobile-data.conf
 }
 sha512sums="
-cc381607215fef11591f233ea7b7d6433645a976cb894d954ec9e7852f65b1aec7fa336866131c0e137a01e5ec24dc48cb27663ac4c13fa9b9008526ad2321b4  carrier-config
+b5bbb540e3e3c809be6e47560ecb1f4849ac962bb079d731f700ac672ef436e84144aaa94eaa731d2e93313c81e750d016521a6cec791b1dcc72a4e02d4d77a5  carrier-config
 d85716d9c3bc82916c5da6f74a9274298ed4d8279c0eb16a1aa54dfd4ef91f303a3a0a9eb75ca10fe024e27d1b773a0a7a39681f1cc4e757c85dc41c668bf731  carrier.conf
 2272e7dad4925456f8baae975697eae73a0b44c1f764128484a6b45ad1131eaf1dd78d865e7a9ab08731c54d92269e3d48e3a58282373046c2c7eb6c752b3277  ims-settings
 3c9bb3b5259ffd9c11dd907df4044d76eab03ea9ceb773f76ba8396af641fcd24e6aa5491707c4699b4c7e20ff0eb5752bd7edd1eead60a375e20fc344a115dd  myeos-carrier-config.service
-1b8173a0ff437169092ab4fed7423bc250934901ccb351fa1b8ecd25ea93f79e2f548f553a2676e0297d69d0dd9d664293a7833cee7c1d206e228189ff723ea6  cellular-extension.js
+0a4062e03563a38f8af62adda33675c798d80f831c54ebd59175bda531b1cecd2e4bce3eb475b6f13a697e4a3109dd926229f2839e81b131edd1016b8e177f92  cellular-extension.js
 d54a6bf43ba42bd3b9950879cd15ca437ae72af3a9562e6ac70228ed1529e4e1629d91580bc3fb32504772b322bb5b973f732224a6dc1932722313954dae2bd9  cellular-metadata.json
 45bd795787bfff3788adee1bf26813cc6b682f5a2c4e31027a994c59c786db552435b7b014639b2c40f6b1c3426cdf31274e5903c79ce5b0da4ab311fbd93ac0  mobile-data.sysctl
 "

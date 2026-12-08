@@ -38,8 +38,13 @@
 # docs/CALLS.md). So before the file the modem chose is replaced its IMS
 # settings are read from the modem and kept (ims-settings save), and once
 # WANT is active the ones that differ are written back (ims-settings apply):
-# 25 of 115 on Three, taken up at once, 5G as before. Every activation puts
-# the file's own settings back, so they are written again after each one.
+# 25 of 115 on Three, taken up at once, 5G as before. They are written as
+# soon as the modem has put WANT's own in place, which it has 2 s after the
+# switch (looked for every 3 s; the first start with this wrote them a fixed
+# 30 s after the switch, and a call in those 30 s still came as "unknown"),
+# and looked at once more a round later, in case the modem was not done.
+# Activating the file that is already active leaves the settings as they
+# are (tried 8 December 2026); they are looked at after one all the same.
 # CARRY_IMS=no in carrier.conf leaves calls on WANT's settings.
 #
 # It does not end. After the start it listens to ModemManager for changes of
@@ -117,6 +122,7 @@ activate_again() {
 ims_from=
 ims_due=
 ims_tries=0
+ims_check=
 save_ims() {
 	[ "$CARRY_IMS" = yes ] || return 0
 	if out=$("$IMS" save "$KEEP/ims-$1.json" 2>&1); then
@@ -137,6 +143,7 @@ carry_ims() {
 		echo "carrier-config: $ims_from's settings for calls are on $WANT (${out#ims-settings: })"
 		ims_due=
 		ims_tries=0
+		ims_check=1
 		return 0
 	fi
 	ims_tries=$((ims_tries + 1))
@@ -145,6 +152,41 @@ carry_ims() {
 		echo "carrier-config: five tries; the settings for calls are left as they are"
 		ims_due=
 	fi
+}
+# How many of the kept settings the modem has otherwise now; nothing when it cannot be told
+ims_differ() {
+	"$IMS" diff "$KEEP/ims-$ims_from.json" 2> /dev/null |
+		sed -n 's/^ims-settings: \([0-9][0-9]*\) setting.*/\1/p'
+}
+# Straight after an activation of WANT: write the kept settings as soon as
+# the modem has put WANT's own in place, which shows as settings that differ,
+# the same number at two looks 3 s apart. 24 s at most; what is not written
+# here is written on the next round.
+carry_soon() {
+	[ -n "$ims_from" ] && [ -n "$ims_due" ] || return 0
+	looks=0
+	before=
+	while [ "$looks" -lt 8 ]; do
+		sleep 3
+		looks=$((looks + 1))
+		[ "$(list | awk -F'|' '$1 == "Active" { print $2 }')" = "$WANT" ] || continue
+		differ=$(ims_differ)
+		if [ -n "$differ" ] && [ "$differ" -gt 0 ] && [ "$differ" = "$before" ]; then
+			carry_ims
+			return 0
+		fi
+		before=$differ
+	done
+}
+# A round after a write: has the modem put settings of WANT's back since? Then they are written again.
+check_ims() {
+	[ -n "$ims_check" ] && [ -z "$ims_due" ] && [ -n "$ims_from" ] || return 0
+	ims_check=
+	differ=$(ims_differ)
+	[ -n "$differ" ] && [ "$differ" -gt 0 ] || return 0
+	echo "carrier-config: the modem put $differ of $WANT's settings for calls back after they were written; writing them again"
+	ims_due=1
+	carry_ims
 }
 
 list() {
@@ -267,6 +309,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		switched=$((switched + 1))
 		switched_now=1
 		ims_due=1
+		carry_soon
 		;;
 	"  ") ;;
 	*)
@@ -276,8 +319,10 @@ while [ "$(date +%s)" -lt "$end" ]; do
 			activate_again
 			switched_now=1
 			ims_due=1
+			carry_soon
 		elif [ "$active" = "$WANT" ]; then
 			carry_ims
+			check_ims
 		fi
 		;;
 	esac
@@ -285,8 +330,9 @@ while [ "$(date +%s)" -lt "$end" ]; do
 	[ "$switched_now" -eq 1 ] || data_back
 	sleep 30
 done
-# A switch on the last round of the ten minutes: its settings for calls are still to be written
+# A switch on the last round of the ten minutes: its settings for calls are still to be written or looked at
 carry_ims
+check_ims
 
 # From here on: a change of the network modes. On 8 December 2026 a change
 # that kept 5G among the modes (2G taken out) left the cell reading "5G NSA
@@ -327,9 +373,10 @@ watch_modes() {
 				# and the operator's settings for calls, which the activation took away
 				ims_due=1
 				ims_tries=0
+				carry_soon
 				sleep 30
 				carry_ims
-				[ -z "$ims_due" ] || { sleep 30; carry_ims; }
+				check_ims
 				;;
 			*) echo "carrier-config: the modes are now \"$cur\": no 5G in them, so nothing to activate" ;;
 			esac

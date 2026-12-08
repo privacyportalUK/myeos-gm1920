@@ -145,6 +145,17 @@ or closed by the screen locking over it, comes back the same way at the next
 unlock. If `gsd-wwan` had stopped answering, systemd kills it after 5 s and
 the prompt comes that much later.
 
+**The number pad.** The prompt is the shell's keyring prompt, whose entry
+is a password entry, and for one of those the on-screen keyboard shows
+letters: a PIN had to be typed on the letters' number row (the owner, 8
+December 2026: "no pin pad for the sim pin?!"). Since `myeos-modem` 1-r11
+the extension finds the prompt as the shell adds it to its dialogs, knows
+it by its title ("Unlock SIM card", as `gsd-wwan` sets it), and marks its
+entries, the second one for a new PIN too, as holding digits; the keyboard
+then shows its digits layout. Other keyring prompts keep the letters. Not
+yet seen on the phone: extension code is loaded when the session starts,
+so it shows at the next start with a locked SIM.
+
 The code never passes through the extension: the prompt takes it and
 `gsd-wwan` hands it to ModemManager. The extension asks for nothing when the
 SIM is not waiting for a PIN or PUK, and not while the session is locked.

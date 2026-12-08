@@ -12,6 +12,21 @@ where things stand now.
   a rollback puts `/usr` back whole and so undoes those as well, and `rollback` now shows the list
   before it asks. That night it was `myeos-call-audio`, MyeOS's ModemManager, `myeos-modem` 1-r10 and
   `myeos-branding` 1-r8 (`docs/UPGRADE.md`, "rollback").
+- The first start with the caller's number fix, and what it showed (8 December, late): at 22:09
+  `carrier-config` kept Three's settings for calls, switched, and wrote them back 31 s later, by
+  itself; the owner's call rang inside those 31 s and showed "unknown". `myeos-modem` 1-r11 looks
+  every 3 s after a switch and writes once the modem has the general file's own settings in place
+  (2 s after a switch, measured), and looks once more a round later. Also found: activating the file
+  that is already active leaves the settings alone. MyeOS Android's `myeos-carrier` does the same now
+  (commit 7e82007 and the next); its write was tried from MyeOS Linux, 25 settings 4 s after a
+  switch, all read back; a build with it is not installed yet (`docs/CALLS.md`).
+- The SIM's PIN prompt gets the number pad (8 December, `myeos-modem` 1-r11): the shell's prompt is
+  a password entry, for which the keyboard shows letters; the extension marks the entries of GNOME's
+  "Unlock SIM card" prompt as holding digits. Not yet seen: at the next start with a locked SIM
+  (`docs/CELLULAR.md`, "A SIM with a PIN").
+- Why there were no haptics (8 December): the alert slider on the phone's side sets feedbackd's
+  profile, and it stood at "silent". Nothing was changed; `STATUS.md` and `docs/CALLS.md` say so now
+  (the silent ring at a call had been put down to a setting of the owner's).
 - The caller's number on an incoming call (8 December): every caller had shown as "unknown", in MyeOS
   Android as well (no number, presentation "unknown", which is not "withheld"), and what this log
   said that afternoon, that the calling phone withholds its number, was a misreading and is
