@@ -9,12 +9,12 @@ party number TLVs, and a call was reported only if the remote party
 number list had an entry for it.
 
 The modem of the OnePlus 7 Pro 5G (SM8150) reports an incoming call over
-IMS (call type "voice IP") with the call information TLV and without a
-remote party number TLV. The whole indication was dropped ("Ignoring All
-Call Status indication. Remote party number or call information not
-available"), so no call object was created and the phone never rang; the
-same three indications were dropped for every incoming call on a network
-without circuit-switched service.
+IMS (call type "voice IP") from a caller who withholds the number with
+the call information TLV and without a remote party number TLV. The whole
+indication was dropped ("Ignoring All Call Status indication. Remote party
+number or call information not available"), so no call object was created
+and the phone never rang for such a caller: two indications as the call
+arrived and one as it ended, every time.
 
 Treat the remote party number as optional: every call in the call
 information list is reported, with its number when the modem gave one

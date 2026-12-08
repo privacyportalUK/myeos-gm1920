@@ -22,8 +22,10 @@ but nobody has used it by hand.
 - Calls work in both directions with sound since 8 December, on Three,
   over 4G: an outgoing one was heard clearly by the owner, and an incoming
   one was taken on the phone once ModemManager had a patch (it had dropped
-  the modem's notice of every incoming call). An incoming call shows no
-  caller's number ("Works in part" below, `docs/CALLS.md`).
+  the modem's notice of them). The incoming calls tried came from a phone
+  that withholds its number and showed as unknown; one from a phone that
+  shows its number is not yet tried ("Works in part" below,
+  `docs/CALLS.md`).
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - 5G connected for the first time on 8 December, on Three's network: the
@@ -98,7 +100,7 @@ but nobody has used it by hand.
 |---|---|
 | 5G | Connects on Three's network, first on 8 December: during a download the network adds a 5G leg on band n78 (3.6 GHz, -109 to -114 dBm indoors). A download of 90 s kept it throughout (516 MB, 46 Mbit/s, the phone at about 40 °C), and the top bar reads 5G while it is up (seen in the off-screen shell, not on the screen). At that signal it adds little: 4G alone gave 31 to 41 Mbit/s in the same place; upload is about 3.5 Mbit/s. It needs the carrier file that allows 5G, which `myeos-modem` puts in place after the SIM's PIN (seen on two starts on 8 December: 5G was there after the PIN both times, the second, on 1-r8, with one switch of the carrier file where the first took three), and after the network modes are written the file must be activated again, which `myeos-modem` does at a start and, since 1-r9, after any later change of mode that still allows 5G (seen on the phone with the modes changed through ModemManager; not tried from Settings itself). On O2 the signal was too weak where tested (-124.8 dBm where -117 is wanted); Vodafone refuses 5G for this phone. MyeOS Android connects to 5G too since 8 December, when `myeos-carrier` began switching the carrier file there (a 100 MB download at 47.5 Mbit/s with a 5G leg throughout). See `docs/5G.md`, "5G on Three, measured further" |
 | Mobile data | Works in MyeOS Linux with a SIM that has an allowance: on 8 December, on Three's network, DNS, pings, HTTP and TLS all passed, and about 2.7 GB of downloads went through. Three passes web traffic through a proxy that cuts a large HTTPS download short when the program asked the server to close the connection at the end (9 of 9 so, 8 of 8 complete when it is kept open, as a browser does); nothing on the phone changes that. Bursts of incoming packets were being dropped inside the phone; fixed on 8 December (`myeos-modem` 1-r6). The first test SIM (Tesco Mobile) has been kept off the internet by its operator since its data ran out on 2 December. Each SIM needs a mobile data profile of its own: on 8 December data had been running on the profile of an earlier SIM, which NetworkManager refused once it knew this SIM's operator; a profile for Three was made. In MyeOS Android the same SIM carries data too (a 100 MB download at 42.5 Mbit/s on 4G) and is registered for calls and texts. See `docs/5G.md`, "5G on Three, measured further" |
-| Incoming calls | They arrive and can be taken since 8 December, with a ModemManager that has one patch (`pmaports/temp/modemmanager`; the stock one dropped the modem's notice of every incoming call over 4G). Shown as from an unknown caller: the modem reports no number, and where it is to be had is not known. The ring tone and the vibration for a call are not tried: the phone's feedback profile was "silent". See `docs/CALLS.md` |
+| Incoming calls | They arrive and can be taken since 8 December, with a ModemManager that has one patch (`pmaports/temp/modemmanager`; the stock one dropped the modem's notice of the calls that were tried). Shown as from an unknown caller, which is right: the calls tried came from a phone that withholds its number (the stock ModemManager dropped exactly such calls). A call from a phone that shows its number is not yet tried. The ring tone and the vibration for a call are not tried: the phone's feedback profile was "silent". See `docs/CALLS.md` |
 | Cameras, the rest | Dark in low light; no focus on the telephoto; photos stop at 2048x1536. Ultra-wide, front camera, pop-up motor and video are not started |
 | MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. 5G works there since the build of 8 December (`docs/MYEOS-ANDROID.md`, "The carrier file that allows 5G"); a later change of network type in Android's Settings may switch it off until a restart. It is a development build (`userdebug`). Its slot tool still has the fault fixed in MyeOS Linux on 7 December (`docs/FAULTS.md`) until its next build |
 
@@ -151,7 +153,7 @@ Each is described in `docs/FAULTS.md`.
    release 20 built against the upgraded phone's libraries; then a clean
    image from this repository.
 3. Suspend.
-4. Calls: the caller's number, which the modem does not report; the
+4. Calls: an incoming call from a phone that shows its number; the
    ModemManager patch upstream; the ring with the feedback profile on
    "full"; then mute during a call and a way to change a call's volume.
    5G: a walk.

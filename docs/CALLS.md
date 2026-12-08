@@ -229,9 +229,12 @@ the list of remote party numbers, and reported a call only if the number
 list had an entry for it (`src/mm-broadband-modem-qmi.c`,
 `all_call_status_indication_cb` and `process_get_all_call_info`). An
 outgoing call has the dialled number in field 0x10, which is why those
-work. An incoming call over 4G on this modem has no field 0x10, so the
-whole notice was dropped: no call existed for GNOME Calls to show, and
-the call ended unanswered half a minute later.
+work. These incoming calls had no field 0x10, so the whole notice was
+dropped: no call existed for GNOME Calls to show, and the call ended
+unanswered half a minute later. They came from a phone that withholds its
+number (below); on a network with 2G or 3G such a call still comes with
+field 0x10, an empty number and a mark that it is withheld, and over 4G
+this modem leaves the field out.
 
 **The fix: ModemManager with one patch.** `pmaports/temp/modemmanager` is
 Alpine's package of the snapshot the phone had (1.25.95 of 17 November
@@ -278,8 +281,11 @@ Two things about it:
   During a second incoming call, ten minutes later and also taken, the
   modem was asked for its list of calls (`voice-watch.py --ask`): the
   answer has the call (conversation, voice (IP), incoming) and again no
-  remote party number and no digit. Whether the calling phone withholds
-  its number is not known either. Open.
+  remote party number and no digit. **The phone that made these calls
+  withholds its number** (the owner's word, afterwards), so an unknown
+  caller is the right thing to show. Not yet tried: a call from a phone
+  that shows its number. Such a call should carry the number in field
+  0x10 and be shown with it, and may never have been dropped at all.
 - **No ring was heard by the microphone, and that is the phone's
   setting.** GNOME Calls asked for its ring ("Feedback 'phone-incoming-call'
   triggered successfully") and it ended at once: the feedback profile is
