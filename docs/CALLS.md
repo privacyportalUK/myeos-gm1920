@@ -179,15 +179,16 @@ Not yet:
   by one.
 - **Whether GNOME Calls' start holds the lock screen back.** It starts
   about when the lock screen shows and takes 0.6 s. Not measured.
-- **An incoming call.** The one tried did not reach the phone: see the
-  next section.
+- **An incoming call's number.** Incoming calls did not arrive at all at
+  first and do since ModemManager has a patch; they show no number. See
+  the next section.
 - **The volume of a call cannot be changed.** The volume keys change the
   sound server's volume, which a call's sound does not pass through. The
   earpiece's gain is the one fixed value its profile sets.
 - A headset, Bluetooth or wired: neither is set up for apps either.
 - MyeOS Android has its own sound for calls and is not touched by this.
 
-## An incoming call that did not arrive (8 December 2026)
+## Incoming calls: dropped by ModemManager, then patched (8 December 2026)
 
 Nine minutes after the call above the owner called the phone from another
 one. The modem was on `ROW_Commercial`, the carrier file that allows 5G
@@ -256,9 +257,31 @@ upstream: after an upgrade, check that an incoming call still rings.
 After the restart of ModemManager the modem was connected, mobile data
 was up on its profile and 5G was offered, as before.
 
-**Not yet tried with a call.** What is expected: the phone rings, and the
-call shows without a number, since the modem gives none. Where the
-caller's number is to be had is not known.
+**Tried with a call the same evening: it arrives.** The owner called the
+phone and took the call on it.
+
+| Time after the kernel's start | What |
+|---|---|
+| 4066.4 s | ModemManager: "call state changed: unknown -> ringing-in (incoming-new)". GNOME Calls: "New incoming call from (null)", and its ring is asked for |
+| 4069.7 s | the owner takes the call on the lock screen; `call-audio`: "call mode: earpiece" |
+| 4071.3 s | the speaker button on the call screen: "speaker on", the speaker's profile |
+| 4175.4 s | the call ends after 106 s; "default mode", the profile back, the routes off, the voice device closed |
+
+The owner's word: the call was received, and it was shown as from an
+unknown caller, not with the number that called.
+
+Two things about it:
+
+- **No number.** The modem gives none (above), so ModemManager has none
+  and GNOME Calls shows an unknown caller. Where the caller's number is to
+  be had on this modem is not known: no field of its notice has a digit.
+  Open.
+- **No ring was heard by the microphone, and that is the phone's
+  setting.** GNOME Calls asked for its ring ("Feedback 'phone-incoming-call'
+  triggered successfully") and it ended at once: the feedback profile is
+  "silent", set in the owner's settings (the default is "full"). In "full"
+  the theme plays the ring tone, in "quiet" it vibrates; neither was
+  tried.
 
 **A restart of ModemManager alone loses calls over 4G.** Found when the
 patched one was started. 81voltd, which sets up the data connection for

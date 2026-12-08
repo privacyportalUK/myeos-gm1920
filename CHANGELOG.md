@@ -14,8 +14,10 @@ where things stand now.
   modem with the new `tools/5g/voice-watch.py`, the same on both carrier files.
   `pmaports/temp/modemmanager` is Alpine's package of the phone's snapshot with one patch that makes
   the number optional; release 10 is installed, with mobile data, 5G and the registration for calls
-  back after it. Not yet tried with a call. Also found: a restart of ModemManager alone leaves the
-  phone unregistered for calls until 81voltd is restarted (`docs/CALLS.md`).
+  back after it. Tried that evening: the owner's call arrived and was taken on the phone, shown as
+  from an unknown caller (the modem reports no number); the ring was silent because the phone's
+  feedback profile is. Also found: a restart of ModemManager alone leaves the phone unregistered for
+  calls until 81voltd is restarted (`docs/CALLS.md`).
 - MyeOS Android stays a development build for now (8 December, the owner's decision): what the
   `userdebug` build ships was read from its properties and LineageOS's source (USB debugging off, a
   computer has to be accepted on the unlocked screen, root over adb a switch, no `su`, SELinux
@@ -32,8 +34,8 @@ where things stand now.
   on `ROW_Commercial`. ModemManager saw no call in 150 s and a text was stored at that moment; the
   modem said it was registered for calls over 4G, and an outgoing call had worked nine minutes
   before. The carrier file is the first suspect. With the modem put on Three's own file by hand no
-  call came in seven minutes, and it is not known that one was made. Open (`docs/CALLS.md`, "An
-  incoming call that did not arrive").
+  call came in seven minutes, and it is not known that one was made. Open (`docs/CALLS.md`, "Incoming
+  calls: dropped by ModemManager, then patched").
 - The phone's packages upgraded, by a procedure with a way back (8 December): `tools/upgrade/`
   plans an upgrade, tries the whole of it on a copy of `/usr`, `/etc` and `/boot` with the
   packages' scripts, then copies the system aside and upgrades the phone to exactly what the trial

@@ -19,11 +19,11 @@ but nobody has used it by hand.
 - MyeOS Linux is usable day to day: screen at 90 Hz, touch, Wi-Fi, SMS,
   sensors, sound, two back cameras, charging (Warp too). The lock screen shows
   8.5 s after the kernel's start.
-- Outgoing calls work with sound since 8 December: a call on Three, over
-  4G, was answered by the owner and heard clearly. **Incoming calls did
-  not ring** the same day: ModemManager dropped the modem's notice of
-  them. A patched ModemManager is installed and not yet tried with a call
-  ("Does not work" below, `docs/CALLS.md`).
+- Calls work in both directions with sound since 8 December, on Three,
+  over 4G: an outgoing one was heard clearly by the owner, and an incoming
+  one was taken on the phone once ModemManager had a patch (it had dropped
+  the modem's notice of every incoming call). An incoming call shows no
+  caller's number ("Works in part" below, `docs/CALLS.md`).
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - 5G connected for the first time on 8 December, on Three's network: the
@@ -71,7 +71,7 @@ but nobody has used it by hand.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
-| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text arrived and a call was heard clearly on 8 December, both over 4G; the call's sound is `call-audio`'s work (`docs/CALLS.md`). For incoming calls see "Does not work" below | Confirmed by the owner, in November and on 8 December |
+| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text arrived and a call was heard clearly on 8 December, both over 4G; the call's sound is `call-audio`'s work (`docs/CALLS.md`). For incoming calls see "Works in part" below | Confirmed by the owner, in November and on 8 December |
 | SIM PIN | A SIM with a PIN is asked for about half a second after each unlock, for as long as it is locked. Not on the lock screen: after a start there are no calls until the phone is unlocked and the PIN typed. See `docs/CELLULAR.md` | Confirmed by the owner after a restart (8 December) |
 | Mobile signal in the top bar | 5G, 4G, 3G or 2G with up to five bars, or No signal, No SIM, SIM locked, SOS, Off. See `docs/CELLULAR.md` | Checked from the system |
 | GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou | Checked from the NMEA output, indoors |
@@ -98,6 +98,7 @@ but nobody has used it by hand.
 |---|---|
 | 5G | Connects on Three's network, first on 8 December: during a download the network adds a 5G leg on band n78 (3.6 GHz, -109 to -114 dBm indoors). A download of 90 s kept it throughout (516 MB, 46 Mbit/s, the phone at about 40 °C), and the top bar reads 5G while it is up (seen in the off-screen shell, not on the screen). At that signal it adds little: 4G alone gave 31 to 41 Mbit/s in the same place; upload is about 3.5 Mbit/s. It needs the carrier file that allows 5G, which `myeos-modem` puts in place after the SIM's PIN (seen on two starts on 8 December: 5G was there after the PIN both times, the second, on 1-r8, with one switch of the carrier file where the first took three), and after the network modes are written the file must be activated again, which `myeos-modem` does at a start and, since 1-r9, after any later change of mode that still allows 5G (seen on the phone with the modes changed through ModemManager; not tried from Settings itself). On O2 the signal was too weak where tested (-124.8 dBm where -117 is wanted); Vodafone refuses 5G for this phone. MyeOS Android connects to 5G too since 8 December, when `myeos-carrier` began switching the carrier file there (a 100 MB download at 47.5 Mbit/s with a 5G leg throughout). See `docs/5G.md`, "5G on Three, measured further" |
 | Mobile data | Works in MyeOS Linux with a SIM that has an allowance: on 8 December, on Three's network, DNS, pings, HTTP and TLS all passed, and about 2.7 GB of downloads went through. Three passes web traffic through a proxy that cuts a large HTTPS download short when the program asked the server to close the connection at the end (9 of 9 so, 8 of 8 complete when it is kept open, as a browser does); nothing on the phone changes that. Bursts of incoming packets were being dropped inside the phone; fixed on 8 December (`myeos-modem` 1-r6). The first test SIM (Tesco Mobile) has been kept off the internet by its operator since its data ran out on 2 December. Each SIM needs a mobile data profile of its own: on 8 December data had been running on the profile of an earlier SIM, which NetworkManager refused once it knew this SIM's operator; a profile for Three was made. In MyeOS Android the same SIM carries data too (a 100 MB download at 42.5 Mbit/s on 4G) and is registered for calls and texts. See `docs/5G.md`, "5G on Three, measured further" |
+| Incoming calls | They arrive and can be taken since 8 December, with a ModemManager that has one patch (`pmaports/temp/modemmanager`; the stock one dropped the modem's notice of every incoming call over 4G). Shown as from an unknown caller: the modem reports no number, and where it is to be had is not known. The ring tone and the vibration for a call are not tried: the phone's feedback profile was "silent". See `docs/CALLS.md` |
 | Cameras, the rest | Dark in low light; no focus on the telephoto; photos stop at 2048x1536. Ultra-wide, front camera, pop-up motor and video are not started |
 | MyeOS Android, the rest | Not tried on the phone: ghost mode, the refusals that protect slot A, Warp charging below 100 %, Bluetooth, fingerprint. 5G works there since the build of 8 December (`docs/MYEOS-ANDROID.md`, "The carrier file that allows 5G"); a later change of network type in Android's Settings may switch it off until a restart. It is a development build (`userdebug`). Its slot tool still has the fault fixed in MyeOS Linux on 7 December (`docs/FAULTS.md`) until its next build |
 
@@ -109,7 +110,6 @@ but nobody has used it by hand.
 | Disk encryption | The disk is not encrypted; it needs a reinstall. The duress credential is written and tested against a throw-away volume but cannot be armed without it. See `docs/SECURITY.md` |
 | Headset audio | USB-C headset audio is not wired up; the port works only as a device |
 | Modem crash recovery | While the modem was failing, the whole phone reset instead of the modem alone. Not looked at since that failure was fixed |
-| Incoming calls on Three | Four tried on 8 December did not ring. The modem reports an incoming call over 4G without the caller's number, and ModemManager dropped every such report (the carrier file plays no part). A ModemManager with one patch is installed since that day (`pmaports/temp/modemmanager`, release 10); **not yet tried with a call**. Expected: the phone rings and shows no number. See `docs/CALLS.md`, "An incoming call that did not arrive" |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not follow the accelerometer again until the next login |
 
 ## Known faults
@@ -151,9 +151,10 @@ Each is described in `docs/FAULTS.md`.
    release 20 built against the upgraded phone's libraries; then a clean
    image from this repository.
 3. Suspend.
-4. Calls: an incoming call with the patched ModemManager; the caller's
-   number, which the modem does not report; the patch upstream; then mute
-   during a call and a way to change a call's volume. 5G: a walk.
+4. Calls: the caller's number, which the modem does not report; the
+   ModemManager patch upstream; the ring with the feedback profile on
+   "full"; then mute during a call and a way to change a call's volume.
+   5G: a walk.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.
