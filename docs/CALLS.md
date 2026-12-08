@@ -203,19 +203,68 @@ one. The modem was on `ROW_Commercial`, the carrier file that allows 5G
   with voice available, before and after. The outgoing call had gone out
   on that registration.
 
-So the call was lost between the network and the modem, or inside the
-modem; not in ModemManager's reach, and not in GNOME Calls or `call-audio`.
+The carrier file was the first suspect, because `ROW_Commercial` is known
+not to set up calls over 4G by itself (`docs/5G.md`, the twelfth step). It
+is not the cause.
 
-**The first suspect is the carrier file.** `ROW_Commercial` is known not to
-set up calls over 4G by itself: on another network it only kept the
-connection that the operator's own file had made (`docs/5G.md`, the
-twelfth step). On Three the modem picks Three's file first, registers for
-calls under it, and `carrier-config` then switches to `ROW_Commercial`. An
-outgoing call works after that; it may be that an incoming one does not.
+**The cause: ModemManager drops the modem's notice of the call.** On the
+next call ModemManager's debug log had three lines, two as the call
+arrived and one 30 s later as it ended: "Ignoring All Call Status
+indication. Remote party number or call information not available".
+`tools/5g/voice-watch.py` then read the notices straight from the modem's
+voice service, over QRTR and beside ModemManager, on two more calls:
 
-To try it the modem was put on Three's own file by hand
-(`H3G_UK_Commercial`: registered, voice available, no 5G) and watched for
-seven minutes. No call arrived, and it is not known that one was made in
-that time. **Open.** If Three's file lets calls in and `ROW_Commercial`
-does not, the phone has to choose between 5G and incoming calls on this
-network until a file or setting is found that gives both.
+| When | The modem's notice |
+|---|---|
+| The call arrives | "All Call Status": call 1, incoming, voice (IP), on LTE. Fields 0x01 (the calls), 0x22, 0x27, 0x32, 0x38, 0x39, and 0x2d in a second notice at the same moment. No field 0x10, the remote party number, and not a digit in any field |
+| The same moment | 0x0053: the speech codec (narrow-band AMR at 8 kHz) |
+| 28 to 30 s later | "All Call Status": call 1, end. Fields 0x14 (the reason) and 0x2e (the reason as text) |
+
+The notices were the same with the modem on `ROW_Commercial` and on
+Three's own file, `H3G_UK_Commercial`.
+
+ModemManager used such a notice only if it had both the list of calls and
+the list of remote party numbers, and reported a call only if the number
+list had an entry for it (`src/mm-broadband-modem-qmi.c`,
+`all_call_status_indication_cb` and `process_get_all_call_info`). An
+outgoing call has the dialled number in field 0x10, which is why those
+work. An incoming call over 4G on this modem has no field 0x10, so the
+whole notice was dropped: no call existed for GNOME Calls to show, and
+the call ended unanswered half a minute later.
+
+**The fix: ModemManager with one patch.** `pmaports/temp/modemmanager` is
+Alpine's package of the snapshot the phone had (1.25.95 of 17 November
+2026, the same commit) with
+`0002-broadband-modem-qmi-keep-calls-reported-without-a-rem.patch`: the
+remote party number is optional, and every call in the list of calls is
+reported, with its number when the modem gives one. ModemManager's own
+voice code already handles a call without a number. Built as release 10
+and installed on 8 December:
+
+```sh
+sudo apk add --no-network -u modemmanager libmm-glib modemmanager-lang \
+	modemmanager-systemd modemmanager-udev
+```
+
+Of the 122 files in those five packages all but three are identical to
+the stock ones: the two programs and the library, rebuilt. The stock
+packages are still in apk's cache, so the way back is the same command
+with `=1.25.95_git20261117-r0` after each name. A newer ModemManager from
+Alpine replaces the package and the patch with it, until the patch is
+upstream: after an upgrade, check that an incoming call still rings.
+
+After the restart of ModemManager the modem was connected, mobile data
+was up on its profile and 5G was offered, as before.
+
+**Not yet tried with a call.** What is expected: the phone rings, and the
+call shows without a number, since the modem gives none. Where the
+caller's number is to be had is not known.
+
+**A restart of ModemManager alone loses calls over 4G.** Found when the
+patched one was started. 81voltd, which sets up the data connection for
+calls (the access point `ims`) when the modem asks for it, made its one
+try while ModemManager was still starting, got "operation cancelled" and
+did not try again. The modem said "not registered" for calls for the next
+five minutes, until `systemctl restart 81voltd`; it was registered again
+26 s after that. A start of the phone does not have the problem. After
+any restart of ModemManager on a running phone, restart 81voltd.

@@ -8,6 +8,14 @@ where things stand now.
 
 ## 8 December 2026
 
+- Why incoming calls did not ring, and a patched ModemManager (8 December): the modem reports an
+  incoming call over 4G without the remote party number, and ModemManager dropped every such report
+  ("Ignoring All Call Status indication"), so no call existed for GNOME Calls. Read straight from the
+  modem with the new `tools/5g/voice-watch.py`, the same on both carrier files.
+  `pmaports/temp/modemmanager` is Alpine's package of the phone's snapshot with one patch that makes
+  the number optional; release 10 is installed, with mobile data, 5G and the registration for calls
+  back after it. Not yet tried with a call. Also found: a restart of ModemManager alone leaves the
+  phone unregistered for calls until 81voltd is restarted (`docs/CALLS.md`).
 - MyeOS Android stays a development build for now (8 December, the owner's decision): what the
   `userdebug` build ships was read from its properties and LineageOS's source (USB debugging off, a
   computer has to be accepted on the unlocked screen, root over adb a switch, no `su`, SELinux

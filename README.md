@@ -66,7 +66,7 @@ row was checked.
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
 | Mobile data | N | Y (LTE; see "Modem" below for what it needs. The present test SIM is kept off the internet by its operator: see STATUS.md) |
 | SMS | N | Y (confirmed by the owner) |
-| Calls | N | P (outgoing: confirmed by the owner, and on 8 December over 4G on a network without 2G and 3G, heard clearly. An incoming call on that network did not reach the phone that day, cause not yet known; mute and a call's volume are not yet tried or done: `docs/CALLS.md`) |
+| Calls | N | P (outgoing: confirmed by the owner, and on 8 December over 4G on a network without 2G and 3G, heard clearly. Incoming calls on that network did not ring that day: ModemManager dropped the modem's report of them; one with a patch is installed and not yet tried with a call. Mute and a call's volume are not yet tried or done: `docs/CALLS.md`) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix; a flat battery is held in early boot until it has charged to 5 %; see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
@@ -127,6 +127,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `kernel/arch`, `kernel/drivers`, `kernel/sound`: the new files from that series, for reading without applying it.
 - `pmaports/device/testing/`: `device-`, `linux-` and `firmware-oneplus-guacamoleg` packages.
 - `pmaports/temp/iio-sensor-proxy/`: Alpine's package plus a patch that can suppress the upside-down orientation.
+- `pmaports/temp/modemmanager/`: Alpine's package plus a patch that keeps an incoming call the modem reports without the caller's number (`docs/CALLS.md`).
 - `pmaports/extra-repos/systemd/gnome-shell-mobile/`: the Nura shell package plus `0009-authPrompt-PIN-pad-...patch` (number pad on the login screen and a confirm key; only "digits only or not" is remembered, never the length), `0010` (haptic feedback for the keyboard and PIN pad with a quick settings toggle) and `0011` (keyboard instead of the pad in landscape).
 - `pmaports/main/myeos-branding/`: the MyeOS name (`os-release`), boot animation, wallpaper, icon and default look.
 - `branding/`: the logo, animation and wallpaper generator (`make-logo.py`) and its outputs.

@@ -1,0 +1,127 @@
+From: A Root Guy <privacyportal@mail.com>
+Date: Tue, 8 Dec 2026 17:00:00 +0000
+Subject: [PATCH] broadband-modem-qmi: keep calls reported without a remote
+ party number
+
+The All Call Status indication and the Get All Call Info response were
+used only when they carried both the call information and the remote
+party number TLVs, and a call was reported only if the remote party
+number list had an entry for it.
+
+The modem of the OnePlus 7 Pro 5G (SM8150) reports an incoming call over
+IMS (call type "voice IP") with the call information TLV and without a
+remote party number TLV. The whole indication was dropped ("Ignoring All
+Call Status indication. Remote party number or call information not
+available"), so no call object was created and the phone never rang; the
+same three indications were dropped for every incoming call on a network
+without circuit-switched service.
+
+Treat the remote party number as optional: every call in the call
+information list is reported, with its number when the modem gave one
+and without when it did not. The voice interface already handles a call
+without a number.
+---
+--- a/src/mm-broadband-modem-qmi.c
++++ b/src/mm-broadband-modem-qmi.c
+@@ -11449,29 +11449,39 @@
+     qmi_indication_voice_all_call_status_output_get_remote_party_number (output, &qmi_remote_party_number_list, NULL);
+     qmi_indication_voice_all_call_status_output_get_call_information (output, &qmi_call_information_list, NULL);
+ 
+-    if (!qmi_remote_party_number_list || !qmi_call_information_list) {
+-        mm_obj_dbg (self, "Ignoring All Call Status indication. Remote party number or call information not available");
++    /* The remote party number is optional: a modem may report a call over IMS
++     * without one, and such a call must not be dropped */
++    if (!qmi_call_information_list) {
++        mm_obj_dbg (self, "Ignoring All Call Status indication. Call information not available");
+         return;
+     }
+ 
+     for (i = 0; i < qmi_call_information_list->len; i++) {
+         QmiIndicationVoiceAllCallStatusOutputCallInformationCall qmi_call_information;
++        const gchar *number = NULL;
+ 
+         qmi_call_information = g_array_index (qmi_call_information_list,
+                                               QmiIndicationVoiceAllCallStatusOutputCallInformationCall,
+                                               i);
+-        for (j = 0; j < qmi_remote_party_number_list->len; j++) {
++        for (j = 0; qmi_remote_party_number_list && j < qmi_remote_party_number_list->len; j++) {
+             QmiIndicationVoiceAllCallStatusOutputRemotePartyNumberCall qmi_remote_party_number;
+ 
+             qmi_remote_party_number = g_array_index (qmi_remote_party_number_list,
+                                                      QmiIndicationVoiceAllCallStatusOutputRemotePartyNumberCall,
+                                                      j);
+             if (qmi_call_information.id == qmi_remote_party_number.id) {
++                number = qmi_remote_party_number.type;
++                break;
++            }
++        }
++        /* One pass, so that the body below stays as it was */
++        for (j = 0; j < 1; j++) {
++            {
+                 MMCallInfo *call_info;
+ 
+                 call_info = g_slice_new0 (MMCallInfo);
+                 call_info->index = qmi_call_information.id;
+-                call_info->number = g_strdup (qmi_remote_party_number.type);
++                call_info->number = g_strdup (number);
+ 
+                 switch (qmi_call_information.state) {
+                 case QMI_VOICE_CALL_STATE_UNKNOWN:
+@@ -11884,38 +11894,49 @@
+     guint   i;
+     guint   j;
+ 
+-    /* If TLVs missing, report an error */
+-    if (!qmi_message_voice_get_all_call_info_output_get_remote_party_number (output, &qmi_remote_party_number_list, NULL) ||
+-        !qmi_message_voice_get_all_call_info_output_get_call_information (output, &qmi_call_information_list, NULL)) {
++    /* The remote party number is optional: a modem may report a call over IMS
++     * without one */
++    qmi_message_voice_get_all_call_info_output_get_remote_party_number (output, &qmi_remote_party_number_list, NULL);
++
++    /* If the call information TLV is missing, report an error */
++    if (!qmi_message_voice_get_all_call_info_output_get_call_information (output, &qmi_call_information_list, NULL)) {
+         g_set_error (error, MM_CORE_ERROR, MM_CORE_ERROR_INVALID_ARGS,
+-                     "Remote party number or call information not available");
++                     "Call information not available");
+         return FALSE;
+     }
+ 
+-    /* If there are no ongoing calls, the lists will be NULL */
+-    if (!qmi_remote_party_number_list || !qmi_call_information_list) {
++    /* If there are no ongoing calls, the list will be NULL */
++    if (!qmi_call_information_list) {
+         *out_call_info_list = NULL;
+         return TRUE;
+     }
+ 
+     for (i = 0; i < qmi_call_information_list->len; i++) {
+         QmiMessageVoiceGetAllCallInfoOutputCallInformationCall qmi_call_information;
++        const gchar *number = NULL;
+ 
+         qmi_call_information = g_array_index (qmi_call_information_list,
+                                               QmiMessageVoiceGetAllCallInfoOutputCallInformationCall,
+                                               i);
+-        for (j = 0; j < qmi_remote_party_number_list->len; j++) {
++        for (j = 0; qmi_remote_party_number_list && j < qmi_remote_party_number_list->len; j++) {
+             QmiMessageVoiceGetAllCallInfoOutputRemotePartyNumberCall qmi_remote_party_number;
+ 
+             qmi_remote_party_number = g_array_index (qmi_remote_party_number_list,
+                                                      QmiMessageVoiceGetAllCallInfoOutputRemotePartyNumberCall,
+                                                      j);
+             if (qmi_call_information.id == qmi_remote_party_number.id) {
++                number = qmi_remote_party_number.type;
++                break;
++            }
++        }
++        /* One pass, so that the body below stays as it was */
++        for (j = 0; j < 1; j++) {
++            {
+                 MMCallInfo *call_info;
+ 
+                 call_info = g_slice_new0 (MMCallInfo);
+                 call_info->index = qmi_call_information.id;
+-                call_info->number = g_strdup (qmi_remote_party_number.type);
++                call_info->number = g_strdup (number);
+ 
+                 switch (qmi_call_information.state) {
+                 case QMI_VOICE_CALL_STATE_UNKNOWN:
