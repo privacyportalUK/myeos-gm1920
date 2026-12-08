@@ -1,0 +1,15 @@
+# One boot with the main modem's log of its SIP messages, the call signalling
+# with the network (docs/CALLS.md). Copy to /etc/systemd/system, link it into
+# multi-user.target.wants for the boot wanted (diag-router must not start on
+# that boot), remove the link after. Read the capture with sip-log.py. The
+# capture holds numbers and identities: it stays on the phone, root only.
+[Unit]
+Description=MyeOS test, one boot: the main modem's SIP messages (docs/CALLS.md)
+Before=rmtfs.service
+RequiresMountsFor=/home/user/kbuild/5g
+[Service]
+Type=simple
+UMask=0077
+ExecStart=/usr/bin/python3 -u /home/user/kbuild/5g/diag-direct.py 21600 /var/lib/myeos-5g/sip-boot.bin --logs 0x156E
+StandardOutput=truncate:/var/lib/myeos-5g/sip-boot.txt
+StandardError=file:/var/lib/myeos-5g/sip-boot.txt

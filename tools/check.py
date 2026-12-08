@@ -341,6 +341,7 @@ LOCAL_TESTS = [
     [sys.executable, "pmaports/main/myeos-call-audio/call-audio", "--selftest"],
     ["sh", "tools/upgrade/test-rollback.sh"],
     [sys.executable, "tools/upgrade/report.py", "--selftest"],
+    [sys.executable, "tools/5g/sip-log.py", "--selftest"],
 ]
 
 def check_tests():

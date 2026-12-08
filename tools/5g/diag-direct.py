@@ -2,7 +2,7 @@
 """Read the main modem's diagnostic log over QRTR, doing the phone's side of
 Qualcomm's diag protocol itself.
 
-  diag-direct.py SECONDS [OUT.bin] [--port N]
+  diag-direct.py SECONDS [OUT.bin] [--port N] [--logs CODE,CODE]
 
 With this modem diag-router (qcom-diag) never gets past the hello, so no log
 comes through it. This takes the phone's part as Android's diag driver does
@@ -30,6 +30,12 @@ when the modem starts: as a service before rmtfs, for one boot
 (diag-direct-boot.service), with diag-router not started. --port N sends the
 first feature mask to a known control port at once instead of waiting.
 
+--logs CODE,CODE asks for more logs than the LTE and NR ones, of any
+equipment id (the top four bits of a code): 0x156E is the IMS log of every
+SIP message, the call signalling with the network (sip-log-boot.service,
+sip-log.py, docs/CALLS.md). Of a SIP message only its first line is printed,
+digits as "d".
+
 Every packet from the modem is also printed raw (data ones only the first
 few). For experiments, a datagram written to /run/diag-direct.sock is sent
 to the modem's control channel as it is (diag-send.py). Sends never block: a
@@ -39,6 +45,7 @@ Reads only. Run as root on the phone.
 """
 import importlib.util
 import os
+import re
 import select
 import socket
 import struct
@@ -111,16 +118,39 @@ def data_packets(data):
             frame.append(b)
 
 
-def log_mask_msg(codes, enable):
-    n = LOG_LAST_ITEM + 1
-    mask = bytearray((n + 7) // 8)
-    if enable:
-        for c in codes:
-            if c >> 12 == 0xB and (c & 0xFFF) < n:
-                mask[(c & 0xFFF) // 8] |= 1 << ((c & 0xFFF) % 8)
-    status = 3 if enable else 1             # mask valid / all disabled
-    body = struct.pack("<BBBII", 1, status, 0xB, LOG_LAST_ITEM, len(mask)) + bytes(mask)
-    return struct.pack("<II", LOG_MASK, len(body)) + body
+def log_mask_msgs(codes, enable):
+    """One control message for each equipment id among the codes: the id is a
+    code's top four bits (0xB LTE and NR, 0x1 the common ones, IMS among them)"""
+    msgs = []
+    for equip in sorted({c >> 12 for c in codes}):
+        n = LOG_LAST_ITEM + 1
+        mask = bytearray((n + 7) // 8)
+        if enable:
+            for c in codes:
+                if c >> 12 == equip and (c & 0xFFF) < n:
+                    mask[(c & 0xFFF) // 8] |= 1 << ((c & 0xFFF) % 8)
+        status = 3 if enable else 1             # mask valid / all disabled
+        body = struct.pack("<BBBII", 1, status, equip, LOG_LAST_ITEM, len(mask)) + bytes(mask)
+        msgs.append(struct.pack("<II", LOG_MASK, len(body)) + body)
+    return msgs
+
+
+SIP_START = re.compile(rb"((?:INVITE|ACK|BYE|CANCEL|OPTIONS|REGISTER|PRACK|SUBSCRIBE|NOTIFY|PUBLISH|INFO|REFER|"
+                       rb"MESSAGE|UPDATE) [^\r\n]{0,120}SIP/2\.0|SIP/2\.0 [0-9]{3}[^\r\n]{0,40})")
+
+
+def describe(code, payload):
+    """One line for a log: a SIP message's first line with its digits hidden,
+    anything else as diag-capture.py names it"""
+    if code == 0x156E:
+        m = SIP_START.search(payload)
+        if not m:
+            return "0x156e IMS SIP message, %d bytes" % len(payload)
+        line = m.group(1).decode("ascii", "replace")
+        if line.startswith("SIP/2.0 "):
+            return "0x156e SIP " + line[8:]
+        return "0x156e SIP " + re.sub(r"[0-9]", "d", line)
+    return diagcap.describe(code, payload)
 
 
 def diag_mode_msg(real_time):
@@ -154,6 +184,11 @@ def main():
     if "--port" in args:
         i = args.index("--port")
         port = int(args[i + 1])
+        del args[i:i + 2]
+    codes = list(diagcap.LOG_CODES)
+    if "--logs" in args:
+        i = args.index("--logs")
+        codes += [int(c, 0) for c in args[i + 1].split(",")]
         del args[i:i + 2]
     secs = float(args[0]) if args else 60
     out = open(args[1], "wb") if len(args) > 1 else None
@@ -240,7 +275,8 @@ def main():
                             send_cntl(struct.pack("<II", DIAG_ID, len(reply)) + reply, peer)
                             print("%7.2fs  modem: diag id asked for %r: given %d" % (time.time() - t0, name, diag_ids[name]))
                             if "root" in name and not handshake_done:
-                                send_cntl(log_mask_msg(diagcap.LOG_CODES, True), peer)
+                                for m in log_mask_msgs(codes, True):
+                                    send_cntl(m, peer)
                                 send_cntl(diag_mode_msg(True), peer)
                                 handshake_done = True
                                 print("%7.2fs  log mask and real-time mode sent" % (time.time() - t0))
@@ -270,13 +306,14 @@ def main():
                         if out:
                             out.write(struct.pack("<HH", code, len(payload)) + payload)
                             out.flush()
-                        print("%7.2fs  %s" % (time.time() - t0, diagcap.describe(code, payload)), flush=True)
+                        print("%7.2fs  %s" % (time.time() - t0, describe(code, payload)), flush=True)
         if not handshake_done:
             print("the modem's root process never asked for its diag id")
         print("%d logs, %d other packets" % (nlogs, nother))
     finally:
         if peer:
-            send_cntl(log_mask_msg([], False), peer)
+            for m in log_mask_msgs(codes, False):
+                send_cntl(m, peer)
             send_cntl(diag_mode_msg(False), peer)
         if out:
             out.close()

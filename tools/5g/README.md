@@ -98,9 +98,11 @@ What the phone runs to keep the 5G file active is `pmaports/main/myeos-modem`.
 
 | File | What it does |
 |---|---|
-| `diag-direct.py SECONDS [OUT.bin]` | Reads the main modem's diagnostic log over QRTR, doing the phone's side of the diag protocol itself |
+| `diag-direct.py SECONDS [OUT.bin] [--logs CODE,CODE]` | Reads the main modem's diagnostic log over QRTR, doing the phone's side of the diag protocol itself. `--logs 0x156E` adds the modem's log of its SIP messages, the call signalling |
 | `diag-send.py` | Sends a running `diag-direct.py` one control message: logs, events or debug messages on or off |
 | `diag-direct-boot.service` | A unit for one boot of the main modem's log from start-up |
+| `sip-log-boot.service` | A unit for one boot with the modem's SIP messages recorded, for a call that is to be looked at (`docs/CALLS.md`) |
+| `sip-log.py CAPTURE.bin [--all]` | The SIP messages in such a capture: each one's first line and the lines that say who is calling, digits printed as "d". `--selftest` |
 | `x50-diag.py SECONDS OUT.bin` | Reads the 5G modem's own log from its MHI diag channel |
 | `rrc-decode.py` | One line per LTE RRC and NAS message in a capture, with what bears on 5G. Prints no identities. Needs `pycrate`; runs anywhere |
 | `f3-decode.py CAPTURE.bin DATABASE.txt` | Decodes a modem's debug messages from a capture with its string database. Runs anywhere |
@@ -114,7 +116,7 @@ What the phone runs to keep the 5G file active is `pmaports/main/myeos-modem`.
 | `nr-watch.sh [SECS]` | Keeps a little traffic going and watches for a 5G leg: the 5G signal, the modem's bands, QRTR between the two modems |
 | `walk-test.sh [SECS]` | The same unplugged, for a walk: records the 5G modem's levels and notes a 5G leg |
 | `band-survey.sh BAND...` | Camps on each LTE band in turn and says what its cell says about 5G; puts every band back at the end |
-| `voice-watch.py [--ask] [SECS]` | Prints what the main modem itself says about calls, read from its voice service beside ModemManager: each notice, the calls it lists, and the fields it is made of, with every digit as "d". With `--ask` it also asks the modem for its list of calls, for use while one is up. It showed that an incoming call over 4G comes without the remote party number that ModemManager insisted on (`docs/CALLS.md`). Changes nothing |
+| `voice-watch.py [--ask] [--all] [SECS]` | Prints what the main modem itself says about calls, read from its voice service beside ModemManager: each notice, the calls it lists, and the fields it is made of, with every digit as "d". With `--ask` it also asks the modem for its list of calls, for use while one is up. With `--all` it asks for every kind of notice and, when an incoming call first shows, for that call's own details. It showed that an incoming call over 4G comes without the remote party number that ModemManager insisted on (`docs/CALLS.md`). Changes nothing |
 | `leg-watch.py SECS [OUT]` | A line a second while something else makes the traffic: is there a 5G leg, the 4G and 5G levels, the rate in and out, the modem's and the hottest core's temperature |
 | `mobile-get.py [--wifi] [--keep] [--max BYTES] [--rate MBIT] URL` | Downloads a web address over mobile data (or Wi-Fi) and says how it ended: complete, closed by the far end, or cut without TLS's closing message. Without `--keep` it asks the server to close at the end, which is what shows Three's proxy cutting a download short |
 | `via-mobile.py HOST PORT [LOG]` | One TCP connection out over mobile data, its two ends on standard input and output. As ssh's `ProxyCommand` on the computer it puts an ssh session to a server of ours across the phone's mobile data, so both ends can be watched; port 22 is not touched by an operator's web proxy |
