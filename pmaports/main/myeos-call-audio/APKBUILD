@@ -12,21 +12,30 @@
 # hidden under systemd and postmarketOS's preset does not enable its unit,
 # so without the link nothing shows an incoming call or rings for it.
 #
-# See docs/CALLS.md. "call-audio --selftest" is run by tools/check.py.
+# call-screen@myeos is a shell extension for the screen during a call: it does
+# not turn off or lock for want of a touch while a call rings or is up (it
+# may dim), it is off at the ear by the proximity sensor, and it stays on on
+# the loudspeaker. myeos-power's gschema override switches it on with the
+# other MyeOS extensions.
+#
+# See docs/CALLS.md. "call-audio --selftest" and test-call-screen.js are run
+# by tools/check.py.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-call-audio
 pkgver=1
-pkgrel=1
-pkgdesc="MyeOS: a call's sound on the earpiece or speaker, and GNOME Calls started with the session"
+pkgrel=2
+pkgdesc="MyeOS: a call's sound on the earpiece or speaker, the screen during a call, and GNOME Calls started with the session"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
 # alsa-lib: the voice device is opened through libasound. alsa-utils: amixer.
 # pulseaudio-utils: pactl. calls: the unit the wants link points at.
+# iio-sensor-proxy: the proximity sensor, for the screen at the ear.
 depends="
 	alsa-lib
 	alsa-utils
 	calls
+	iio-sensor-proxy
 	pulseaudio-utils
 	py3-gobject3
 	python3
@@ -38,6 +47,9 @@ source="
 	call-audio
 	myeos-call-audio.service
 	org.mobian_project.CallAudio.service
+	call-screen-extension.js
+	call-screen-logic.js
+	call-screen-metadata.json
 "
 
 package() {
@@ -47,6 +59,11 @@ package() {
 	install -Dm644 "$srcdir"/org.mobian_project.CallAudio.service \
 		-t "$pkgdir"/usr/share/dbus-1/services
 
+	local ext="$pkgdir"/usr/share/gnome-shell/extensions/call-screen@myeos
+	install -Dm644 "$srcdir"/call-screen-extension.js "$ext"/extension.js
+	install -Dm644 "$srcdir"/call-screen-logic.js "$ext"/logic.js
+	install -Dm644 "$srcdir"/call-screen-metadata.json "$ext"/metadata.json
+
 	mkdir -p "$pkgdir"/usr/lib/systemd/user/gnome-session.target.wants
 	ln -s ../calls-daemon.service \
 		"$pkgdir"/usr/lib/systemd/user/gnome-session.target.wants/calls-daemon.service
@@ -55,4 +72,7 @@ sha512sums="
 265f09722dd577113984c8bca7f507b49f9d82f97a1b02ce5bd2f8c68b2946991e4f3f6ae355ae0eb21fc444fc74609c239b58e230ef5ddec602ff5d9ae62b21  call-audio
 7dae60397295c046c2fafae3c3ae6b9580134152070aa2e7eb7cb0b5f8c71858b6c3fdfee24c99adad1561349153d40fd407efc10f8c620111b4416b818b91c0  myeos-call-audio.service
 a131941946e57f1e9656ac1d6919be44e0c5f854b96de27646bda9a91bb526271e19a9bcd19b316eaa85838f98b2193495fd1fc169741e457daeb1cb4346b20f  org.mobian_project.CallAudio.service
+fb229258f4abf6a8dfb89ebece66b4004a2d3ac2cd49ba1a9ff5d8788bbcabe4ac46846a1d7843c58338d1c460d61d7cfc08b8de003ebd5a04f5885eaee364b9  call-screen-extension.js
+f0ff34bbc603287f1624584c01df220a912ddbeeb0557106bb4e6b42b85637a31cffc26d2d279d148fc2f451e27cfb7f90f48502669c73a8330fd17535be6aab  call-screen-logic.js
+4a6a219a34e6af560d242927487f5cf6b315ee88c985d062e860e4600a0c398937096ee722fd118e0ff8a09cc072a9ff426bc47dc939e271b6c3ae18700834e0  call-screen-metadata.json
 "

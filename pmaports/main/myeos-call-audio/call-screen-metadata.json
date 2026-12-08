@@ -1,0 +1,13 @@
+{
+  "uuid": "call-screen@myeos",
+  "name": "The screen during a call",
+  "description": "While a call rings, is being made or is up, the screen does not turn off or lock for want of a touch (it may dim) and the phone does not sleep; at the ear the screen is off, by the proximity sensor, and on the loudspeaker it stays on.",
+  "shell-version": [
+    "48"
+  ],
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "url": "https://github.com/privacyportalUK/myeos-gm1920"
+}

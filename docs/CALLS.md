@@ -300,6 +300,56 @@ five minutes, until `systemctl restart 81voltd`; it was registered again
 26 s after that. A start of the phone does not have the problem. After
 any restart of ModemManager on a running phone, restart 81voltd.
 
+## The screen during a call (8 December 2026, written, not yet tried)
+
+The shell turns the screen off and locks after a while without a touch:
+after the time the Auto-lock tile sets, and after ten seconds on the lock
+screen. It knew nothing of calls. A call on the loudspeaker went dark and
+locked while it was still up; a call answered from the lock screen had ten
+seconds of screen; and at the ear the screen stayed on under the cheek.
+The owner, that evening: "phone doesn't stay always on when in
+speakerphone mode", "screen should dim when placed near an ear", the
+screen "can dim if not tapped".
+
+`call-screen@myeos`, a shell extension in `myeos-call-audio` (1-r2),
+switched on with the other MyeOS extensions by `myeos-power`'s settings
+override (1-r10). While a call rings, is being made or is up:
+
+- the screen does not turn off or lock for want of a touch, and the phone
+  does not sleep. It may dim, as always; a tap brings it back. What a
+  timer asked for during the call is asked for again when it is over.
+- at the ear the screen is off: the proximity sensor is asked for while a
+  call is being made or is up (not while one only rings in), the screen
+  goes off while it is covered and comes back 0.35 s after it is not. Off,
+  the screen takes no touch.
+- on the loudspeaker the sensor is let go, and the screen stays on
+  whatever covers it.
+- the power button keeps its say: it turns the screen off, and the sensor
+  then leaves it off; at the ear it turns the screen on, and the sensor
+  leaves it on until the phone has been taken away.
+
+How it knows: the calls and their states from ModemManager, the
+loudspeaker from `call-audio` (`SpeakerState`), the sensor from
+iio-sensor-proxy (`ClaimProximity`, `ProximityNear`; the phone has one,
+through the sensor hub). How it acts: on the shell's own power manager
+(`Main.powerManager`, part of the phone's shell and not of GNOME's). Its
+timers ask it for an action, and the ones that come from a timer are held
+back while a call is up; the screen is turned off and on with the
+functions it uses itself when a notification lights the lock screen, and
+its ten-second timer for that is taken away during a call and set again
+after. Those functions are not a public interface: the extension looks
+for each before it starts and does nothing without them.
+
+What decides is in one small file without the shell in it
+(`call-screen-logic.js`), and `test-call-screen.js` checks it, 19 cases,
+under node and under gjs (`tools/check.py`, on the phone too).
+
+**Not yet tried.** An extension is loaded when the session starts, so
+nothing of this has run on the phone: the first call after the next start
+is its first. Not known until then: whether the sensor's reading follows
+the ear well enough, and how the shell's own power manager takes being
+steered.
+
 ## The caller's number (8 December 2026)
 
 Every incoming call showed as from an unknown caller. The cause was in

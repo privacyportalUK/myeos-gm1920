@@ -12,6 +12,11 @@ where things stand now.
   a rollback puts `/usr` back whole and so undoes those as well, and `rollback` now shows the list
   before it asks. That night it was `myeos-call-audio`, MyeOS's ModemManager, `myeos-modem` 1-r10 and
   `myeos-branding` 1-r8 (`docs/UPGRADE.md`, "rollback").
+- The screen during a call (8 December, late; written, not yet tried on the phone): `call-screen@myeos`
+  in `myeos-call-audio` 1-r2, switched on by `myeos-power` 1-r10. While a call rings or is up the
+  screen no longer turns off and locks for want of a touch (it may dim) and the phone does not
+  sleep; at the ear the screen is off, by the proximity sensor; on the loudspeaker it stays on. The
+  deciding is in a file of its own with 19 checks (`docs/CALLS.md`, "The screen during a call").
 - The first start with the caller's number fix, and what it showed (8 December, late): at 22:09
   `carrier-config` kept Three's settings for calls, switched, and wrote them back 31 s later, by
   itself; the owner's call rang inside those 31 s and showed "unknown". `myeos-modem` 1-r11 looks

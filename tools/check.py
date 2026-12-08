@@ -30,7 +30,7 @@ word-for-word check is skipped and says so.
 
 Exit status 0 when everything passed. Needs git, sh, bash and Python 3.8 or later; nothing is installed.
 """
-import ast, hashlib, io, json, os, re, subprocess, sys, tarfile
+import ast, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(REPO)
@@ -340,6 +340,8 @@ LOCAL_TESTS = [
     ["sh", "pmaports/main/myeos-modem/test-carrier-switch.sh"],
     [sys.executable, "pmaports/main/myeos-call-audio/call-audio", "--selftest"],
     [sys.executable, "pmaports/main/myeos-modem/ims-settings", "--selftest"],
+    # the call screen's logic, where there is a JavaScript to run it with (the phone has gjs)
+    *([["node", "pmaports/main/myeos-call-audio/test-call-screen.js"]] if shutil.which("node") else []),
     ["sh", "tools/upgrade/test-rollback.sh"],
     [sys.executable, "tools/upgrade/report.py", "--selftest"],
     [sys.executable, "tools/5g/sip-log.py", "--selftest"],
@@ -372,6 +374,7 @@ run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest
 run "call-audio --selftest" python3 pmaports/main/myeos-call-audio/call-audio --selftest
 run "ims-settings --selftest" python3 pmaports/main/myeos-modem/ims-settings --selftest
+run "test-call-screen.js (gjs)" gjs -m pmaports/main/myeos-call-audio/test-call-screen.js
 for c in pmaports/main/myeos-slot pmaports/main/myeos-boost tools/android/vendor-extra/myeos-carrier; do
 	# a warning is a failure: the build prints "warning:" lines and still exits 0
 	run "cargo build ${c##*/} (no warnings)" sh -c "cd $c && out=\$(cargo build --release --frozen 2>&1); rc=\$?; echo \"\$out\" | grep -B1 -A6 '^warning' | head -n 20; echo \"\$out\" | tail -n 1; [ \$rc = 0 ] && ! echo \"\$out\" | grep -q '^warning'"

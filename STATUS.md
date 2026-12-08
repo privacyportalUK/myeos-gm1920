@@ -153,7 +153,9 @@ Each is described in `docs/FAULTS.md`.
    release 20 built against the upgraded phone's libraries; then a clean
    image from this repository.
 3. Suspend.
-4. Calls: a call after a start with `myeos-modem` 1-r11, and the caller's
+4. Calls: the screen during a call (`call-screen@myeos`, installed, not
+   yet tried: at the ear, on the loudspeaker, from the lock screen); a call
+   after a start with `myeos-modem` 1-r11, and the caller's
    number in MyeOS Android; the ModemManager patch upstream; the ring and
    the vibration with the alert slider off "silent"; then mute during a
    call and a way to change a call's volume.
