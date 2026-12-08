@@ -10,6 +10,9 @@ PRODUCT_PACKAGES += \
     myeos-slot \
     myeos-slot.conf \
     myeos-slot.rc \
+    myeos-carrier \
+    myeos-carrier.conf \
+    myeos-carrier.rc \
     myeos-ssr.rc \
     myeos-shutdown.rc \
     shutdownanimation.zip

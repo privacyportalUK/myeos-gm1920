@@ -1,0 +1,20 @@
+# For building and trying myeos-carrier outside the Android build (cargo, on
+# MyeOS Linux); the Android build uses Android.bp and reads none of this.
+[package]
+name = "myeos-carrier"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "MyeOS Android: the main modem on a carrier settings file that allows 5G"
+
+[[bin]]
+name = "myeos-carrier"
+path = "main.rs"
+
+[dependencies]
+
+[profile.release]
+lto = true
+panic = "abort"
+strip = true
+opt-level = "s"

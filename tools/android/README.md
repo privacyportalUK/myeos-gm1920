@@ -16,6 +16,7 @@ Installing a build on the phone is not here: that is
 | `local_manifests/` | (data) | `myeos-guacamoleg.xml`: LineageOS's own trees for the OnePlus 7 Pro, and the unofficial tree for the 5G model pinned to the commit that was read before it was used |
 | `radio-from-backup.sh IMAGES TREE [SLOT]` | Build server | Makes `vendor/oneplus/guacamoleg` from the phone's own partition images: the 5G model's firmware and the 5G modem's loader. The images are OnePlus's; they stay on the build machine and go in no repository |
 | `sar-config.py DIR` | Build server (`build.sh` runs it) | Writes the SAR sensor's settings as this phone's sensor DSP reads them; the 4G model's vendor files carry them under a name it never looks for (`docs/MYEOS-ANDROID.md`, "Android's SAR sensor") |
+| `package-images.sh NAME [TREE] [OUT]` | Build server, as the build user | Packs a finished build for the phone: the five Android images (`system` and `vendor` unsparsed), the 16 firmware images and their sums, checked against `vbmeta` first, in one `.tar.zst`. What `../slot/install-android.sh` takes |
 
 ## MyeOS's patches to LineageOS
 
@@ -43,10 +44,11 @@ Copied to `vendor/extra`, which LineageOS inherits.
 | `vendor-extra/product.mk`, `vendor-extra/BoardConfigExtra.mk` | What the product gains (the app, the overlays, the slot tool, the init files, the shutdown animation) and the board side (the SELinux policy, the boot animation) |
 | `vendor-extra/MyeOS/` | The MyeOS app: the "MyeOS" quick settings tile, which restarts into MyeOS Linux after asking, and the "Ghost" tile for ghost mode. It takes the place of LineageOS's Updater, which would write the other slot |
 | `vendor-extra/myeos-slot/` | `myeos-slot` for Android's vendor partition, with the init file that runs it when the tile asks. `main.rs` and `slot.conf` are links to `pmaports/main/myeos-slot`: one source for both systems |
+| `vendor-extra/myeos-carrier/` | `myeos-carrier` for Android's vendor partition, with its init file: puts the carrier settings file that allows 5G in place of the one the modem picks by the SIM, as `carrier-config` does in MyeOS Linux, by speaking to the modem itself (QMI over QRTR; the notes at the top of `main.rs`). `carrier.conf` is a link to `pmaports/main/myeos-modem`: one list for both systems. `Cargo.toml` is for building and trying it on MyeOS Linux |
 | `vendor-extra/init/` | Two init files: a quicker stop (`myeos-shutdown.rc`), and a crash of the 5G modem that no longer resets the whole phone (`myeos-ssr.rc`) |
 | `vendor-extra/media/` | MyeOS's boot and shutdown animations for Android, made by `branding/make-android-animation.sh` |
 | `vendor-extra/overlay/` | Two overlays: every guest user is ephemeral (ghost mode), and the two tiles are in quick settings by default |
-| `vendor-extra/sepolicy/` | The SELinux policy for the above: the app may ask for a switch and read the answer, `myeos-slot` may read the partition tables |
+| `vendor-extra/sepolicy/` | The SELinux policy for the above: the app may ask for a switch and read the answer, `myeos-slot` may read the partition tables, `myeos-carrier` may speak to the modem |
 
 ## Timing a switch
 

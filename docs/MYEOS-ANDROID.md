@@ -1214,6 +1214,54 @@ its last 30 counts as patched). Android's own start-up marking sets the
 `modem`, `bluetooth` and the swap list, as on any build for this phone; it
 does not touch slot A.
 
+## The carrier file that allows 5G (8 December 2026)
+
+The modem picks its carrier settings file by the SIM at every start, and the
+UK operators' files leave 5G out. MyeOS Linux puts `ROW_Commercial` in its
+place at each start (`myeos-modem`'s `carrier-config`, with `qmicli` and
+ModemManager). Android has neither tool, and until this build nothing made
+the switch there: with a Three SIM it had data and calls registration but
+no 5G (`docs/5G.md`, "MyeOS Android with this SIM").
+
+**`myeos-carrier`** (`tools/android/vendor-extra/myeos-carrier`, a
+`rust_binary` on the vendor partition) does it by speaking to the modem
+itself: QMI over QRTR, with no library. It asks the name service for the
+modem's services, reads the SIM's state (UIM), whether the modem is on a
+network (NAS), and the carrier files (PDC), and selects and activates the
+wanted one. The messages were taken from what `qmicli -v` sends and gets on
+this phone. It follows what MyeOS Linux learnt: nothing is tried while the
+SIM waits for its PIN, after a PIN not until the modem is on the network
+again, and three switches at most. The files' names come from the same
+`carrier.conf` as MyeOS Linux's (a link).
+
+- **Started by init** once Android is up (`myeos-carrier.rc`, on
+  `sys.boot_completed`), as root, in a domain of its own
+  (`vendor_myeos_carrier`) that may use QRTR sockets and read its settings
+  file and nothing else. It keeps watch for ten minutes and ends.
+- **`myeos-carrier status`** prints the SIM's state, whether the modem is
+  on a network and every carrier file with the active one marked. It
+  changes nothing.
+- **Tried on MyeOS Linux first**, where the same source builds with cargo:
+  its list of 25 files and the active one matched `qmicli`'s; with the
+  modem put on `H3G_UK_Commercial` it switched to `ROW_Commercial`, and the
+  cell then read "5G NSA Available: yes".
+- **In Android** (build of 8 December, installed with `--update`): the
+  service runs in its domain with no denial, waits for the SIM's PIN and
+  says so; run by hand, `status` shows the modem on `H3G_UK_Commercial`
+  there, which is why Android had no 5G. What it does after the PIN, and
+  whether Android then gets a 5G leg, had not been seen when this was
+  written: the phone was left at the PIN screen.
+- **Its lines in Android's log** (tag `myeos-carrier`) are gone within a
+  minute at a start: the main log holds 256 KiB and a start fills it.
+  `logcat -s myeos-carrier` running from before shows them.
+- **Not covered**: a change of the preferred network type in Android's
+  Settings later on, which may switch 5G off as a change of modes does in
+  MyeOS Linux.
+
+`tools/android/package-images.sh` now makes the package the phone takes
+from a finished build (the five Android images, the 16 firmware images,
+their sums, checked against `vbmeta`); until now that was done by hand.
+
 ## Build server
 
 The project's Hetzner build server: Ubuntu 24.04, an Intel i7-7700 (8

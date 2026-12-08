@@ -1,0 +1,13 @@
+# MyeOS Android: the main modem on a carrier settings file that allows 5G (docs/5G.md).
+# Started once Android is up. myeos-carrier waits for the modem and for the SIM's PIN by itself, puts the
+# wanted file in place of the one the modem picked by the SIM, keeps watch for ten minutes, and ends. It
+# says what it does in Android's log (tag myeos-carrier).
+
+service vendor.myeos-carrier /vendor/bin/myeos-carrier run
+    user root
+    group root
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start vendor.myeos-carrier

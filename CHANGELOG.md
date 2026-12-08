@@ -8,6 +8,14 @@ where things stand now.
 
 ## 8 December 2026
 
+- The carrier file's switch for MyeOS Android (8 December): `myeos-carrier`, a small program on
+  Android's vendor partition that speaks to the modem itself (QMI over QRTR) and puts `ROW_Commercial`
+  in place of the file the modem picks by the SIM, as `carrier-config` does in MyeOS Linux. Tried on
+  MyeOS Linux against the modem (the switch made, 5G offered again), built into MyeOS Android (build of
+  8 December) and installed. In Android it runs in a domain of its own with no denial and waits for the
+  SIM's PIN; its `status` shows the modem on Three's own file there. What follows the PIN in Android
+  has not been seen yet. `tools/android/package-images.sh` packs a build for the phone
+  (`docs/MYEOS-ANDROID.md`, "The carrier file that allows 5G").
 - MyeOS Android with the Three SIM (8 December): data works there (Three's own access point, picked by
   Android; a 100 MB download at 42.5 Mbit/s on three 4G carriers) and it is registered for calls and
   texts over 4G. No 5G: the cell is not said to offer it, as in MyeOS Linux while the modem is on the

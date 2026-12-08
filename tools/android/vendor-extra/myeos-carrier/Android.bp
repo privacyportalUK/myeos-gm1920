@@ -1,0 +1,31 @@
+// myeos-carrier for MyeOS Android's vendor partition: puts the carrier settings file that allows 5G in
+// place of the one the modem picks by the SIM (docs/5G.md). Started by init (myeos-carrier.rc); the notes
+// at the top of main.rs say how it talks to the modem. carrier.conf is a link to MyeOS Linux's
+// (pmaports/main/myeos-modem/carrier.conf): one list of files for both systems. build.sh needs the real
+// file, which scp -r copies.
+
+rust_binary {
+    name: "myeos-carrier",
+    crate_name: "myeos_carrier",
+    srcs: ["main.rs"],
+    edition: "2021",
+    vendor: true,
+    prefer_rlib: true,
+    lints: "none",
+    clippy_lints: "none",
+}
+
+prebuilt_etc {
+    name: "myeos-carrier.conf",
+    src: "carrier.conf",
+    filename: "carrier.conf",
+    sub_dir: "myeos",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "myeos-carrier.rc",
+    src: "myeos-carrier.rc",
+    sub_dir: "init",
+    vendor: true,
+}

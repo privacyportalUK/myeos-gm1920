@@ -1,0 +1,13 @@
+# myeos-carrier, started by init once Android is up (vendor/etc/init/myeos-carrier.rc): asks the modem which
+# carrier settings file it runs and puts the one that allows 5G in its place
+type vendor_myeos_carrier, domain;
+type vendor_myeos_carrier_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(vendor_myeos_carrier)
+
+# QMI to the modem over QRTR, as netmgrd and the other vendor services have it. It runs as root, which is
+# what the kernel asks of a QRTR socket (root's group, or the vendor_qrtr group)
+allow vendor_myeos_carrier self:qipcrtr_socket create_socket_perms_no_ioctl;
+
+# /vendor/etc/myeos/carrier.conf
+allow vendor_myeos_carrier vendor_configs_file:dir r_dir_perms;
+allow vendor_myeos_carrier vendor_configs_file:file r_file_perms;

@@ -363,9 +363,9 @@ run "test-carrier-switch.sh (busybox ash)" busybox ash pmaports/main/myeos-modem
 run "test-initramfs-functions.sh (root)" sudo -n busybox ash pmaports/main/myeos-boost/test-initramfs-functions.sh
 run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest
-for c in myeos-slot myeos-boost; do
+for c in pmaports/main/myeos-slot pmaports/main/myeos-boost tools/android/vendor-extra/myeos-carrier; do
 	# a warning is a failure: the build prints "warning:" lines and still exits 0
-	run "cargo build $c (no warnings)" sh -c "cd pmaports/main/$c && out=\$(cargo build --release --frozen 2>&1); rc=\$?; echo \"\$out\" | grep -B1 -A6 '^warning' | head -n 20; echo \"\$out\" | tail -n 1; [ \$rc = 0 ] && ! echo \"\$out\" | grep -q '^warning'"
+	run "cargo build ${c##*/} (no warnings)" sh -c "cd $c && out=\$(cargo build --release --frozen 2>&1); rc=\$?; echo \"\$out\" | grep -B1 -A6 '^warning' | head -n 20; echo \"\$out\" | tail -n 1; [ \$rc = 0 ] && ! echo \"\$out\" | grep -q '^warning'"
 done
 if [ -d gpt-save ]; then
 	cp tools/slot/gpt-check.py tools/slot/output-tests.py .
@@ -385,7 +385,8 @@ def check_phone(host, files):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for f in files:
-            if f.startswith(("pmaports/main/", "tools/slot/", "tools/5g/sahara")):
+            if f.startswith(("pmaports/main/", "tools/slot/", "tools/5g/sahara",
+                             "tools/android/vendor-extra/myeos-carrier/")):
                 tar.add(f)
         save = os.environ.get("GPT_SAVE")
         if save and os.path.isdir(save):
