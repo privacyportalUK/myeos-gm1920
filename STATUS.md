@@ -19,10 +19,10 @@ but nobody has used it by hand.
 - MyeOS Linux is usable day to day: screen at 90 Hz, touch, Wi-Fi, SMS,
   sensors, sound, two back cameras, charging (Warp too). The lock screen shows
   8.5 s after the kernel's start.
-- Calls work with sound since 8 December: a call on Three, over 4G, was
-  answered by the owner and heard clearly. New that day and not yet tried:
-  an incoming call, mute, and the Calls app starting by itself after a
-  restart ("Not tested yet" below, `docs/CALLS.md`).
+- Outgoing calls work with sound since 8 December: a call on Three, over
+  4G, was answered by the owner and heard clearly. **An incoming call did
+  not reach the phone** the same day; the carrier file that allows 5G is
+  the first suspect ("Does not work" below, `docs/CALLS.md`).
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - 5G connected for the first time on 8 December, on Three's network: the
@@ -72,7 +72,7 @@ but nobody has used it by hand.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
-| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text arrived and a call was heard clearly on 8 December, both over 4G; the call's sound is `call-audio`'s work (`docs/CALLS.md`). For incoming calls see "Not tested yet" below | Confirmed by the owner, in November and on 8 December |
+| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text arrived and a call was heard clearly on 8 December, both over 4G; the call's sound is `call-audio`'s work (`docs/CALLS.md`). For incoming calls see "Does not work" below | Confirmed by the owner, in November and on 8 December |
 | SIM PIN | A SIM with a PIN is asked for about half a second after each unlock, for as long as it is locked. Not on the lock screen: after a start there are no calls until the phone is unlocked and the PIN typed. See `docs/CELLULAR.md` | Confirmed by the owner after a restart (8 December) |
 | Mobile signal in the top bar | 5G, 4G, 3G or 2G with up to five bars, or No signal, No SIM, SIM locked, SOS, Off. See `docs/CELLULAR.md` | Checked from the system |
 | GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou | Checked from the NMEA output, indoors |
@@ -110,6 +110,7 @@ but nobody has used it by hand.
 | Disk encryption | The disk is not encrypted; it needs a reinstall. The duress credential is written and tested against a throw-away volume but cannot be armed without it. See `docs/SECURITY.md` |
 | Headset audio | USB-C headset audio is not wired up; the port works only as a device |
 | Modem crash recovery | While the modem was failing, the whole phone reset instead of the modem alone. Not looked at since that failure was fixed |
+| Incoming calls on Three | The one tried on 8 December did not reach the phone: ModemManager saw no call, and a text arrived at that moment. The modem was on the carrier file that allows 5G and said it was registered for calls over 4G; an outgoing call had worked minutes before. Whether Three's own file (no 5G) lets calls in is not yet tried with a call. See `docs/CALLS.md`, "An incoming call that did not arrive" |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not follow the accelerometer again until the next login |
 
 ## Known faults
@@ -132,7 +133,7 @@ Each is described in `docs/FAULTS.md`.
 | Area | What is known |
 |---|---|
 | A call's sound, the rest | Heard clearly by the owner on a call of 8 December. Not yet: mute during a call (it silences the microphone's path with no call up), and each direction and output said one by one. The volume of a call cannot be changed. See `docs/CALLS.md` |
-| Incoming calls | GNOME Calls is started with the session since 8 December (it had never run in the background before). Not yet seen after a restart, and no incoming call tried. See `docs/CALLS.md` |
+| The Calls app after a restart | GNOME Calls is started with the session since 8 December (it had never run in the background before). Not yet seen after a restart. See `docs/CALLS.md` |
 | The phone since the upgrade of 8 December | Checked from the system (no failed unit, the tests, Wi-Fi, the modem registered). Not yet gone through by hand on the new versions: an SMS, 5G, sound from the speaker, the cameras, rotation, haptics, the switch to Android and back (`docs/UPGRADE.md`) |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
@@ -142,7 +143,7 @@ Each is described in `docs/FAULTS.md`.
 | Low Power Mode switching by itself | Not seen on a real discharge and charge |
 | Charge hold on a really flat battery | Only run with a pretended level |
 | 5G on the move, and where its signal is good | Not tried: one place only, at the edge of its coverage |
-| Calls and SMS on Three, incoming | An outgoing text and call work (8 December). No incoming call or text tried |
+| Texts on Three, incoming | A text was stored on the phone on 8 December (at the moment of the incoming call that did not arrive); what it was is not known. No text sent to the phone on purpose |
 
 ## Next
 
@@ -151,8 +152,9 @@ Each is described in `docs/FAULTS.md`.
    release 20 built against the upgraded phone's libraries, and `boot_a`'s
    image with the new initramfs; then a clean image from this repository.
 3. Suspend.
-4. Calls: an incoming call, mute during a call, and a way to change a
-   call's volume. 5G: a walk.
+4. Calls: why an incoming call does not arrive (first the carrier file:
+   a call with the modem on Three's own), then mute during a call and a
+   way to change a call's volume. 5G: a walk.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.

@@ -173,10 +173,44 @@ Not yet:
 - **Each direction and each output by ear:** the far end in the earpiece
   and on the speaker, and this phone's microphone at the far end, said one
   by one.
-- **GNOME Calls starting by itself** after a restart, and an incoming call
-  shown and ringing.
+- **GNOME Calls starting by itself** after a restart.
+- **An incoming call.** The one tried did not reach the phone: see the
+  next section.
 - **The volume of a call cannot be changed.** The volume keys change the
   sound server's volume, which a call's sound does not pass through. The
   earpiece's gain is the one fixed value its profile sets.
 - A headset, Bluetooth or wired: neither is set up for apps either.
 - MyeOS Android has its own sound for calls and is not touched by this.
+
+## An incoming call that did not arrive (8 December 2026)
+
+Nine minutes after the call above the owner called the phone from another
+one. The modem was on `ROW_Commercial`, the carrier file that allows 5G
+(`docs/5G.md`).
+
+- ModemManager showed no call in the 150 s that were watched, so GNOME
+  Calls, which was running, had nothing to show or ring for. The owner saw
+  no call on the phone either.
+- A text was stored on the phone at the moment of the call. It was not
+  read here. If it is the network's notice of a missed call, the network
+  tried and could not deliver the call.
+- The modem said it was registered with the network's 4G calling service,
+  with voice available, before and after. The outgoing call had gone out
+  on that registration.
+
+So the call was lost between the network and the modem, or inside the
+modem; not in ModemManager's reach, and not in GNOME Calls or `call-audio`.
+
+**The first suspect is the carrier file.** `ROW_Commercial` is known not to
+set up calls over 4G by itself: on another network it only kept the
+connection that the operator's own file had made (`docs/5G.md`, the
+twelfth step). On Three the modem picks Three's file first, registers for
+calls under it, and `carrier-config` then switches to `ROW_Commercial`. An
+outgoing call works after that; it may be that an incoming one does not.
+
+To try it the modem was put on Three's own file by hand
+(`H3G_UK_Commercial`: registered, voice available, no 5G) and watched for
+seven minutes. No call arrived, and it is not known that one was made in
+that time. **Open.** If Three's file lets calls in and `ROW_Commercial`
+does not, the phone has to choose between 5G and incoming calls on this
+network until a file or setting is found that gives both.

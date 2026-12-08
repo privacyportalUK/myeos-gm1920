@@ -8,6 +8,12 @@ where things stand now.
 
 ## 8 December 2026
 
+- An incoming call did not reach the phone (8 December): the owner called it on Three with the modem
+  on `ROW_Commercial`. ModemManager saw no call in 150 s and a text was stored at that moment; the
+  modem said it was registered for calls over 4G, and an outgoing call had worked nine minutes
+  before. The carrier file is the first suspect. With the modem put on Three's own file by hand no
+  call came in seven minutes, and it is not known that one was made. Open (`docs/CALLS.md`, "An
+  incoming call that did not arrive").
 - The phone's packages upgraded, by a procedure with a way back (8 December): `tools/upgrade/`
   plans an upgrade, tries the whole of it on a copy of `/usr`, `/etc` and `/boot` with the
   packages' scripts, then copies the system aside and upgrades the phone to exactly what the trial

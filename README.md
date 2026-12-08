@@ -66,7 +66,7 @@ row was checked.
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
 | Mobile data | N | Y (LTE; see "Modem" below for what it needs. The present test SIM is kept off the internet by its operator: see STATUS.md) |
 | SMS | N | Y (confirmed by the owner) |
-| Calls | N | Y (confirmed by the owner, and on 8 December over 4G on a network without 2G and 3G, heard clearly. Incoming calls since the Calls app runs in the background, mute and a call's volume are not yet tried or done: `docs/CALLS.md`) |
+| Calls | N | P (outgoing: confirmed by the owner, and on 8 December over 4G on a network without 2G and 3G, heard clearly. An incoming call on that network did not reach the phone that day, cause not yet known; mute and a call's volume are not yet tried or done: `docs/CALLS.md`) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix; a flat battery is held in early boot until it has charged to 5 %; see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
