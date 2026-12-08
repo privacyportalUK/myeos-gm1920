@@ -19,9 +19,10 @@ but nobody has used it by hand.
 - MyeOS Linux is usable day to day: screen at 90 Hz, touch, Wi-Fi, SMS,
   sensors, sound, two back cameras, charging (Warp too). The lock screen shows
   8.5 s after the kernel's start.
-- Calls connect, but are not usable yet: nothing shows an incoming call, and
-  a call's sound is most likely not routed (found on 8 December; "Does not
-  work" and "Not tested yet" below).
+- Calls connect, and since 8 December their sound is routed and the Calls
+  app runs in the background for incoming ones. Both are new that day and
+  not yet tried with a call that a person listened to ("Not tested yet"
+  below, `docs/CALLS.md`).
 - A tile on either side restarts into the other system: about 22 s to Android,
   about 20 s back.
 - 5G connected for the first time on 8 December, on Three's network: the
@@ -38,8 +39,9 @@ but nobody has used it by hand.
   focus motor); they were written on the build machine and have not been
   pushed. `kernel/patches` has 0001 to 0041, 0052, and 0053, which is
   written but not in the phone's kernel yet.
-- **The eight MyeOS packages are built from this repository and installed as
-  packages** (since 7 December; `tools/packages/README.md`). Not yet:
+- **The nine MyeOS packages are built from this repository and installed as
+  packages** (eight since 7 December, `myeos-call-audio` since the 8th;
+  `tools/packages/README.md`). Not yet:
   `device-oneplus-guacamoleg` (release 7 on the phone, 14 here; what the
   later releases added is on the phone by hand) and `gnome-shell-mobile`
   (18 on the phone, 20 here). The first waits for the kernel and firmware
@@ -67,7 +69,7 @@ but nobody has used it by hand.
 | USB networking | NCM, SSH on 172.16.42.1 | In daily use for development |
 | SSH limits | Logins by key only; reached over the USB cable only unless `myeos-ssh wifi on`. See `docs/SECURITY.md` | From the Mac over USB and Wi-Fi, across restarts (7 December) |
 | Wi-Fi | 2.4 and 5 GHz (WCN3990, three ath10k quirks) | Confirmed by the owner |
-| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text was sent and a call connected over 4G on 8 December. But see "Incoming calls" and "In-call audio" below | Confirmed by the owner in November; the 8 December text and call from the system only |
+| SIM, calls, SMS | One slot on UIM1 (README, "Modem"); LTE registration; voice calls both ways; SMS sent and received. On Three, which has 4G only, a text was sent and a call connected over 4G on 8 December. For a call's sound and incoming calls see "Not tested yet" below | Confirmed by the owner in November; the 8 December text and call from the system only |
 | SIM PIN | A SIM with a PIN is asked for about half a second after each unlock, for as long as it is locked. Not on the lock screen: after a start there are no calls until the phone is unlocked and the PIN typed. See `docs/CELLULAR.md` | Confirmed by the owner after a restart (8 December) |
 | Mobile signal in the top bar | 5G, 4G, 3G or 2G with up to five bars, or No signal, No SIM, SIM locked, SOS, Off. See `docs/CELLULAR.md` | Checked from the system |
 | GPS | Position fix through the modem with GPS, GLONASS, Galileo and BeiDou | Checked from the NMEA output, indoors |
@@ -105,7 +107,6 @@ but nobody has used it by hand.
 | Disk encryption | The disk is not encrypted; it needs a reinstall. The duress credential is written and tested against a throw-away volume but cannot be armed without it. See `docs/SECURITY.md` |
 | Headset audio | USB-C headset audio is not wired up; the port works only as a device |
 | Modem crash recovery | While the modem was failing, the whole phone reset instead of the modem alone. Not looked at since that failure was fixed |
-| Incoming calls | The Calls service is not started with the session (its user unit is not enabled, and its autostart entry is hidden under systemd), so nothing is running to show an incoming call or ring for it. It did not run once between 7 December and the test call of 8 December, for which it was started by hand. Not tried: an incoming call. See `docs/5G.md`, "Calls and texts" |
 | Rotation after a sensor service restart | If `iio-sensor-proxy` restarts, the shell does not follow the accelerometer again until the next login |
 
 ## Known faults
@@ -127,7 +128,8 @@ Each is described in `docs/FAULTS.md`.
 
 | Area | What is known |
 |---|---|
-| In-call audio | Nothing in the sound setup routes a call's sound: the UCM file has a use case for apps only, and on the test call of 8 December the call audio service found no output. Most likely silent in both directions; not confirmed by ear. See `docs/5G.md`, "Calls and texts" |
+| A call's sound | Routed since 8 December by `call-audio` (`myeos-call-audio`): earpiece at the start of a call, the speaker and mute buttons, everything put back at the end. Checked from the system with no call up, and by the microphone's level on a call with the same done by hand. Not yet: a call through it that a person listened to. The volume of a call cannot be changed. See `docs/CALLS.md` |
+| Incoming calls | GNOME Calls is started with the session since 8 December (it had never run in the background before). Not yet seen after a restart, and no incoming call tried. See `docs/CALLS.md` |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
 | Vibration for calls and notifications | Goes through the same service as the keyboard's |
@@ -145,8 +147,9 @@ Each is described in `docs/FAULTS.md`.
    phone safely, and `gnome-shell-mobile` with it; then a clean image from
    this repository.
 3. Suspend.
-4. Calls: start the Calls service with the session and route a call's
-   sound, then a call in each direction. 5G: a walk.
+4. Calls: a call in each direction that a person listens to, with the
+   earpiece, the speaker and mute; then a way to change a call's volume.
+   5G: a walk.
 5. The faults listed above that are still open.
 6. Reinstall with disk encryption, then arm and test the security features
    for real.
@@ -166,6 +169,7 @@ Each is described in `docs/FAULTS.md`.
 | `docs/PERFORMANCE.md`, `tools/boot/README.md`, `tools/shell/README.md` | Start-up and speed: what was measured and changed |
 | `docs/MYEOS-ANDROID.md` | The second system on slot B, switching, what the slots share |
 | `docs/5G.md`, `docs/CELLULAR.md` | The 5G modem, mobile data, the signal indicator |
+| `docs/CALLS.md` | Calls: the Calls app in the background, a call's sound |
 | `docs/POWER.md`, `docs/WARP.md` | Flat battery, Low Power Mode, Warp charging |
 | `docs/SECURITY.md` | Auto-reboot, duress credential, starting locked, SSH |
 | `docs/CAMERA-APP.md`, `docs/LAUNCHER.md`, `docs/ANDROID.md` | The camera app, the launcher, Android apps in a container |

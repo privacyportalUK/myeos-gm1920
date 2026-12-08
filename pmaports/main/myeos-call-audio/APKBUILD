@@ -1,0 +1,58 @@
+# MyeOS calls: a call's sound, and GNOME Calls in the background.
+#
+# call-audio answers on the session bus for callaudiod, which cannot switch
+# this phone's sound with PulseAudio 17: for a call it puts the sound server
+# on the earpiece's profile, switches on the two mixer routes between the
+# modem's call and the codec, and holds the kernel's voice device open; the
+# speaker and mute buttons of the Calls app work through it. It is started
+# on the bus's demand, by the service file that is callaudiod's own in that
+# package (hence replaces=).
+#
+# The wants link starts GNOME Calls with the session. Its autostart entry is
+# hidden under systemd and postmarketOS's preset does not enable its unit,
+# so without the link nothing shows an incoming call or rings for it.
+#
+# See docs/CALLS.md. "call-audio --selftest" is run by tools/check.py.
+maintainer="A Root Guy <privacyportal@mail.com>"
+pkgname=myeos-call-audio
+pkgver=1
+pkgrel=1
+pkgdesc="MyeOS: a call's sound on the earpiece or speaker, and GNOME Calls started with the session"
+url="https://github.com/privacyportalUK/myeos-gm1920"
+arch="noarch"
+license="MIT"
+# alsa-lib: the voice device is opened through libasound. alsa-utils: amixer.
+# pulseaudio-utils: pactl. calls: the unit the wants link points at.
+depends="
+	alsa-lib
+	alsa-utils
+	calls
+	pulseaudio-utils
+	py3-gobject3
+	python3
+"
+replaces="callaudiod"
+replaces_priority=200
+options="!check"
+source="
+	call-audio
+	myeos-call-audio.service
+	org.mobian_project.CallAudio.service
+"
+
+package() {
+	install -Dm755 "$srcdir"/call-audio -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/myeos-call-audio.service \
+		-t "$pkgdir"/usr/lib/systemd/user
+	install -Dm644 "$srcdir"/org.mobian_project.CallAudio.service \
+		-t "$pkgdir"/usr/share/dbus-1/services
+
+	mkdir -p "$pkgdir"/usr/lib/systemd/user/gnome-session.target.wants
+	ln -s ../calls-daemon.service \
+		"$pkgdir"/usr/lib/systemd/user/gnome-session.target.wants/calls-daemon.service
+}
+sha512sums="
+265f09722dd577113984c8bca7f507b49f9d82f97a1b02ce5bd2f8c68b2946991e4f3f6ae355ae0eb21fc444fc74609c239b58e230ef5ddec602ff5d9ae62b21  call-audio
+7dae60397295c046c2fafae3c3ae6b9580134152070aa2e7eb7cb0b5f8c71858b6c3fdfee24c99adad1561349153d40fd407efc10f8c620111b4416b818b91c0  myeos-call-audio.service
+a131941946e57f1e9656ac1d6919be44e0c5f854b96de27646bda9a91bb526271e19a9bcd19b316eaa85838f98b2193495fd1fc169741e457daeb1cb4346b20f  org.mobian_project.CallAudio.service
+"

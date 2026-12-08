@@ -338,6 +338,7 @@ LOCAL_TESTS = [
     ["sh", "pmaports/main/myeos-power/test-charge-hold.sh"],
     ["sh", "pmaports/main/myeos-modem/test-data-back.sh"],
     ["sh", "pmaports/main/myeos-modem/test-carrier-switch.sh"],
+    [sys.executable, "pmaports/main/myeos-call-audio/call-audio", "--selftest"],
 ]
 
 def check_tests():
@@ -363,6 +364,7 @@ run "test-carrier-switch.sh (busybox ash)" busybox ash pmaports/main/myeos-modem
 run "test-initramfs-functions.sh (root)" sudo -n busybox ash pmaports/main/myeos-boost/test-initramfs-functions.sh
 run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest
+run "call-audio --selftest" python3 pmaports/main/myeos-call-audio/call-audio --selftest
 for c in pmaports/main/myeos-slot pmaports/main/myeos-boost tools/android/vendor-extra/myeos-carrier; do
 	# a warning is a failure: the build prints "warning:" lines and still exits 0
 	run "cargo build ${c##*/} (no warnings)" sh -c "cd $c && out=\$(cargo build --release --frozen 2>&1); rc=\$?; echo \"\$out\" | grep -B1 -A6 '^warning' | head -n 20; echo \"\$out\" | tail -n 1; [ \$rc = 0 ] && ! echo \"\$out\" | grep -q '^warning'"

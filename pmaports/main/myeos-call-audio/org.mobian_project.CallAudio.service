@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.mobian_project.CallAudio
+Exec=/usr/libexec/myeos/call-audio
+SystemdService=myeos-call-audio.service

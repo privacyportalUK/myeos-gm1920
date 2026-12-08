@@ -3,7 +3,7 @@
 #
 #   build.sh HOST [PACKAGE...]     HOST is what ssh is given, a root login on an x86_64 Linux server
 #
-# With no PACKAGE, the eight MyeOS packages. Run on the computer that has this repository. It
+# With no PACKAGE, the nine MyeOS packages. Run on the computer that has this repository. It
 #   1. copies this repository's pmaports/ to the server;
 #   2. the first time, sets up pmbootstrap there (a pinned release, cloned from postmarketOS's GitLab,
 #      with its defaults: channel edge) in one folder, /root/myeos-pmos (MYEOS_PMOS_DIR for another);
@@ -17,7 +17,7 @@
 set -eu
 HOST=${1:?usage: build.sh HOST [PACKAGE...]}
 shift
-[ $# -gt 0 ] || set -- myeos-security myeos-power myeos-modem myeos-5g myeos-camera myeos-branding myeos-slot myeos-boost
+[ $# -gt 0 ] || set -- myeos-security myeos-power myeos-modem myeos-5g myeos-camera myeos-branding myeos-slot myeos-boost myeos-call-audio
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${OUT:-$REPO/../myeos-packages/$(date +%Y-%m-%d)}
 D=${MYEOS_PMOS_DIR:-/root/myeos-pmos}	# on the server

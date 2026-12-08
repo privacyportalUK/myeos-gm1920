@@ -19,7 +19,7 @@ SSH_OPTS="-i ~/.ssh/KEY" tools/packages/build.sh root@SERVER
 The first run sets pmbootstrap up on the server (release 3.13.0, about five
 minutes, most of it cloning pmaports) in one folder, `/root/myeos-pmos`. It
 installs no system package and touches nothing else there. Later runs take
-about a minute for all eight packages. The packages, their index and the
+about a minute for all nine packages (eight until 8 December). The packages, their index and the
 public key they are signed with come back to `../myeos-packages/DATE/`,
 beside the repository.
 

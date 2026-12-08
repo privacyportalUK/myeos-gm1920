@@ -1,0 +1,626 @@
+#!/usr/bin/python3
+"""MyeOS: a call's sound.
+
+GNOME Calls asks a service on the session bus, org.mobian_project.CallAudio,
+for three things: "call mode" when a call starts and "default mode" when it
+ends, the loudspeaker on or off, and the microphone muted or not. That
+service is normally callaudiod. On this phone callaudiod can do none of it:
+it looks for one output with an earpiece and a speaker port, or for a
+profile named exactly "Voice Call", and PulseAudio 17 offers neither (each
+output is a profile of its own, "HiFi (Earpiece, Mic)" and so on). And
+nothing at all connected a call's sound: the kernel has a third sound
+device for it, VoiceMMode1, and mixer routes from it to the amplifiers and
+from the microphones to it, and a call is silent until the routes are on
+and that device is open in both directions.
+
+This program takes callaudiod's place on the bus and does those things:
+
+  call mode     the sound server goes to the profile with the earpiece (the
+                microphone stays the one in use), the two routes go on, and
+                VoiceMMode1 is opened and started in both directions. No
+                sound passes through this program: the device takes none.
+                Holding it open is what keeps the call's sound running
+                between the modem and the amplifiers.
+  speaker       the profile with the loudspeaker, or the earpiece again.
+                Only during a call: every call starts on the earpiece.
+  mute          the microphone's digital gain to its lowest, and back.
+                Only during a call. (Muting the sound server's input would
+                not do: a call's sound does not pass through it.)
+  default mode  all of it undone: the device closed, the routes off, the
+                microphone's gain and the profile as they were.
+
+A note of the call is kept in ~/.local/state/myeos/call-audio while one is
+up, so that a start after an unclean end can put things back.
+
+  call-audio             run (myeos-call-audio.service, on the bus's demand)
+  call-audio --status    print what it sees and exit
+  call-audio --selftest  run the tests of the switching logic and exit
+"""
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+
+BUS_NAME = "org.mobian_project.CallAudio"
+BUS_PATH = "/org/mobian_project/CallAudio"
+
+# The phone's side of it: OnePlus 7 Pro 5G
+VOICE_PCM = "VoiceMMode1"
+ROUTES = (
+    "QUAT_MI2S_RX Voice Mixer VoiceMMode1",     # the call to the two amplifiers
+    "VoiceMMode1 Capture Mixer SLIMBUS_0_TX",   # the microphones to the call
+)
+MUTE_CONTROL = "DEC0 Volume"   # the microphone path's digital gain, 84 = 0 dB
+MUTE_VALUE = "0"
+EARPIECE = "Earpiece"
+SPEAKER = "Speaker"
+OUTPUTS = frozenset((EARPIECE, SPEAKER))
+
+MODE_DEFAULT, MODE_CALL = 0, 1
+
+STATE = os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "myeos", "call-audio")
+
+
+def log(text):
+    print("call-audio: " + text, file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------- the logic
+
+def parse_profile(name):
+    """'HiFi (Mic, Speaker)' -> ('HiFi', {'Mic', 'Speaker'}); 'HiFi' -> ('HiFi', {})."""
+    if name.endswith(")") and " (" in name:
+        verb, _, rest = name.partition(" (")
+        return verb, frozenset(d.strip() for d in rest[:-1].split(","))
+    return name, frozenset()
+
+
+def pick_profile(profiles, current, output):
+    """The profile that has OUTPUT, as near to CURRENT as there is: the same
+    use case, then the same microphone, then the sound server's own order.
+    PROFILES is {name: priority}. None if no profile has that output."""
+    verb, devices = parse_profile(current or "")
+    inputs = devices - OUTPUTS
+    best = None
+    for name, priority in profiles.items():
+        v, d = parse_profile(name)
+        if output not in d:
+            continue
+        score = (v == verb, d - OUTPUTS == inputs, priority)
+        if best is None or score > best[0]:
+            best = (score, name)
+    return best[1] if best else None
+
+
+class CallAudio:
+    """What to do for each request. IO does it (Phone here, a recorder in the tests)."""
+
+    def __init__(self, io):
+        self.io = io
+        self.mode = MODE_DEFAULT
+        self.speaker = False
+        self.muted = False
+        self.saved_profile = None
+        self.saved_gain = None
+
+    # the three properties, as callaudiod has them
+    def properties(self):
+        return {
+            "AudioMode": self.mode,
+            "SpeakerState": 1 if self.mode == MODE_CALL and self.speaker else 0,
+            "MicState": 0 if self.muted else 1,
+        }
+
+    def recover(self):
+        """At a start: undo what a call that did not end cleanly left behind."""
+        note = self.io.load_note()
+        if note is None:
+            return
+        log("a call's settings were left behind; putting them back")
+        self.saved_profile = note.get("profile")
+        self.saved_gain = note.get("gain")
+        self.muted = self.saved_gain is not None
+        self._leave()
+
+    def select_mode(self, mode):
+        if mode == MODE_CALL:
+            if self.mode == MODE_CALL:
+                return True
+            _card, active, _profiles = self.io.card()
+            self.saved_profile = active
+            self._note()
+            self._to_output(SPEAKER if self.speaker else EARPIECE)
+            for route in ROUTES:
+                self.io.cset(route, "1")
+            try:
+                self.io.voice_open()
+            except OSError as e:
+                log("the call's sound device did not open: %s" % e)
+                self._leave()
+                return False
+            self.mode = MODE_CALL
+            log("call mode: %s" % (SPEAKER if self.speaker else EARPIECE).lower())
+            return True
+        if mode == MODE_DEFAULT:
+            if self.mode == MODE_CALL:
+                self._leave()
+                log("default mode")
+            return True
+        log("asked for a mode that does not exist: %r" % (mode,))
+        return False
+
+    def enable_speaker(self, on):
+        if self.mode != MODE_CALL:
+            return True     # every call starts on the earpiece; nothing to switch now
+        if not self._to_output(SPEAKER if on else EARPIECE):
+            return False
+        self.speaker = bool(on)
+        log("speaker on" if on else "speaker off")
+        return True
+
+    def mute_mic(self, mute):
+        if self.mode != MODE_CALL:
+            return True
+        self._set_mute(bool(mute))
+        log("microphone muted" if mute else "microphone on")
+        return True
+
+    def _note(self):
+        self.io.save_note({"profile": self.saved_profile, "gain": self.saved_gain})
+
+    def _to_output(self, output):
+        card, active, profiles = self.io.card()
+        target = pick_profile(profiles, active, output)
+        if target is None:
+            log("the sound card has no profile with the %s" % output.lower())
+            return False
+        if target != active:
+            self.io.set_profile(card, target)
+            if self.muted:
+                # the profile's own settings put the gain back
+                self.io.cset(MUTE_CONTROL, MUTE_VALUE)
+        return True
+
+    def _set_mute(self, mute):
+        if mute:
+            if self.saved_gain is None:
+                self.saved_gain = self.io.cget(MUTE_CONTROL)
+                self._note()
+            self.io.cset(MUTE_CONTROL, MUTE_VALUE)
+        elif self.saved_gain is not None:
+            self.io.cset(MUTE_CONTROL, self.saved_gain)
+            self.saved_gain = None
+        self.muted = mute
+
+    def _leave(self):
+        self.io.voice_close()
+        for route in ROUTES:
+            self.io.cset(route, "0")
+        if self.muted:
+            self._set_mute(False)
+        card, active, profiles = self.io.card()
+        target = self.saved_profile if self.saved_profile in profiles else \
+            pick_profile(profiles, active, SPEAKER)
+        if target and target != active:
+            self.io.set_profile(card, target)
+        self.saved_profile = None
+        self.speaker = False
+        self.mode = MODE_DEFAULT
+        self.io.clear_note()
+
+
+# ---------------------------------------------------------------- the phone
+
+class Phone:
+    """The sound card, the sound server and the note file."""
+
+    def __init__(self):
+        self.card_index, self.device = self.find_voice_pcm()
+        self.streams = []
+        self.alsa = None
+
+    @staticmethod
+    def find_voice_pcm(path="/proc/asound/pcm"):
+        try:
+            with open(path) as f:
+                for line in f:
+                    where, _, rest = line.partition(":")
+                    if rest.strip().startswith(VOICE_PCM):
+                        card, _, device = where.partition("-")
+                        return int(card), int(device)
+        except OSError:
+            pass
+        return None, None
+
+    def _run(self, *cmd):
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=10)
+        if p.returncode:
+            log("%s: %s" % (" ".join(cmd[:3]), (p.stderr or p.stdout).strip()[:200]))
+        return p
+
+    def card(self):
+        """(name, active profile, {profile: priority}) of the sound server's card
+        for our sound card; ("", "", {}) if it has none."""
+        try:
+            cards = json.loads(self._run("pactl", "-f", "json", "list", "cards").stdout or "[]")
+        except (ValueError, OSError, subprocess.SubprocessError):
+            cards = []
+        for c in cards:
+            if str((c.get("properties") or {}).get("alsa.card")) == str(self.card_index):
+                profiles = {n: int(p.get("priority") or 0)
+                            for n, p in (c.get("profiles") or {}).items()
+                            if n != "off" and p.get("available", True)}
+                return c.get("name", ""), c.get("active_profile", ""), profiles
+        return "", "", {}
+
+    def set_profile(self, card, profile):
+        self._run("pactl", "set-card-profile", card, profile)
+
+    def cset(self, name, value):
+        self._run("amixer", "-q", "-c", str(self.card_index), "cset", "name=" + name, str(value))
+
+    def cget(self, name):
+        out = self._run("amixer", "-c", str(self.card_index), "cget", "name=" + name).stdout
+        for line in out.splitlines():
+            line = line.strip()
+            if line.startswith(": values="):
+                return line[len(": values="):]
+        return None
+
+    # The voice device takes no sound: it is opened, given the one format it
+    # has, prepared and started, and held until the call ends.
+    def _call(self, name, *args):
+        fn = getattr(self.alsa, name)
+        fn.restype = ctypes.c_int
+        r = fn(*args)
+        if r < 0:
+            self.alsa.snd_strerror.restype = ctypes.c_char_p
+            raise OSError(-r, "%s: %s" % (name, self.alsa.snd_strerror(r).decode()))
+        return r
+
+    def _open_stream(self, device, capture):
+        P = ctypes.c_void_p
+        pcm = P()
+        self._call("snd_pcm_open", ctypes.byref(pcm), device.encode(),
+                   ctypes.c_int(1 if capture else 0), ctypes.c_int(0))
+        self.streams.append(pcm)
+        hw = P()
+        self._call("snd_pcm_hw_params_malloc", ctypes.byref(hw))
+        try:
+            self._call("snd_pcm_hw_params_any", pcm, hw)
+            self._call("snd_pcm_hw_params_set_access", pcm, hw, ctypes.c_int(3))  # read/write
+            self._call("snd_pcm_hw_params_set_format", pcm, hw, ctypes.c_int(2))  # S16_LE
+            self._call("snd_pcm_hw_params_set_channels", pcm, hw, ctypes.c_uint(1))
+            self._call("snd_pcm_hw_params_set_rate", pcm, hw, ctypes.c_uint(8000), ctypes.c_int(0))
+            self._call("snd_pcm_hw_params", pcm, hw)
+        finally:
+            self.alsa.snd_pcm_hw_params_free.argtypes = [P]
+            self.alsa.snd_pcm_hw_params_free(hw)
+        sw = P()
+        self._call("snd_pcm_sw_params_malloc", ctypes.byref(sw))
+        try:
+            self._call("snd_pcm_sw_params_current", pcm, sw)
+            boundary = ctypes.c_ulong()
+            self._call("snd_pcm_sw_params_get_boundary", sw, ctypes.byref(boundary))
+            # never stop for want of data, which also lets it start with none
+            self._call("snd_pcm_sw_params_set_stop_threshold", pcm, sw, boundary)
+            self._call("snd_pcm_sw_params", pcm, sw)
+        finally:
+            self.alsa.snd_pcm_sw_params_free.argtypes = [P]
+            self.alsa.snd_pcm_sw_params_free(sw)
+        self._call("snd_pcm_prepare", pcm)
+        self._call("snd_pcm_start", pcm)
+
+    def voice_open(self):
+        if self.streams:
+            return
+        if self.card_index is None:
+            raise OSError(19, "no sound device named %s" % VOICE_PCM)
+        if self.alsa is None:
+            self.alsa = ctypes.CDLL("libasound.so.2")
+        device = "hw:%d,%d" % (self.card_index, self.device)
+        try:
+            self._open_stream(device, True)
+            self._open_stream(device, False)
+        except OSError:
+            self.voice_close()
+            raise
+
+    def voice_close(self):
+        while self.streams:
+            pcm = self.streams.pop()
+            self.alsa.snd_pcm_close.argtypes = [ctypes.c_void_p]
+            self.alsa.snd_pcm_close(pcm)
+
+    def load_note(self):
+        try:
+            with open(STATE) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def save_note(self, note):
+        try:
+            os.makedirs(os.path.dirname(STATE), exist_ok=True)
+            with open(STATE + ".new", "w") as f:
+                json.dump(note, f)
+            os.replace(STATE + ".new", STATE)
+        except OSError as e:
+            log("the note of the call was not written: %s" % e)
+
+    def clear_note(self):
+        try:
+            os.unlink(STATE)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- the bus
+
+INTERFACE = """
+<node>
+  <interface name='org.mobian_project.CallAudio'>
+    <method name='SelectMode'>
+      <arg type='u' name='mode' direction='in'/>
+      <arg type='b' name='success' direction='out'/>
+    </method>
+    <method name='EnableSpeaker'>
+      <arg type='b' name='enable' direction='in'/>
+      <arg type='b' name='success' direction='out'/>
+    </method>
+    <method name='MuteMic'>
+      <arg type='b' name='mute' direction='in'/>
+      <arg type='b' name='success' direction='out'/>
+    </method>
+    <property name='AudioMode' type='u' access='read'/>
+    <property name='SpeakerState' type='u' access='read'/>
+    <property name='MicState' type='u' access='read'/>
+  </interface>
+</node>
+"""
+
+
+def serve():
+    import signal
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+
+    audio = CallAudio(Phone())
+    loop = GLib.MainLoop()
+    info = Gio.DBusNodeInfo.new_for_xml(INTERFACE).interfaces[0]
+    state = {"rc": 0}
+
+    def on_call(conn, _sender, _path, _iface, method, params, invocation):
+        before = audio.properties()
+        try:
+            arg = params.unpack()[0]
+            if method == "SelectMode":
+                ok = audio.select_mode(arg)
+            elif method == "EnableSpeaker":
+                ok = audio.enable_speaker(arg)
+            else:
+                ok = audio.mute_mic(arg)
+        except Exception as e:      # a request must get its answer
+            log("%s failed: %r" % (method, e))
+            ok = False
+        invocation.return_value(GLib.Variant("(b)", (bool(ok),)))
+        after = audio.properties()
+        changed = {k: GLib.Variant("u", v) for k, v in after.items() if before[k] != v}
+        if changed:
+            conn.emit_signal(None, BUS_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                             GLib.Variant("(sa{sv}as)", (BUS_NAME, changed, [])))
+
+    def on_get(_conn, _sender, _path, _iface, name):
+        return GLib.Variant("u", audio.properties()[name])
+
+    def on_bus(conn, _name):
+        conn.register_object(BUS_PATH, info, on_call, on_get, None)
+
+    def on_lost(_conn, _name):
+        # nothing to restart for: another program answers, or the session is ending
+        log("the name %s is taken or the bus is gone" % BUS_NAME)
+        loop.quit()
+
+    def on_signal():
+        loop.quit()
+        return False
+
+    try:
+        audio.recover()
+    except Exception as e:
+        log("putting a call's leftovers back failed: %r" % e)
+    Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameOwnerFlags.NONE, on_bus, None, on_lost)
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+        signal_add = GLibUnix.signal_add
+    except (ValueError, ImportError, AttributeError):
+        signal_add = GLib.unix_signal_add      # GLib before 2.80
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal_add(GLib.PRIORITY_DEFAULT, sig, on_signal)
+    loop.run()
+    if audio.mode == MODE_CALL:     # stopped during a call: leave the sound as it was found
+        audio.select_mode(MODE_DEFAULT)
+    return state["rc"]
+
+
+def status():
+    phone = Phone()
+    card, active, profiles = phone.card()
+    print("voice device: %s" % ("hw:%d,%d" % (phone.card_index, phone.device)
+                                if phone.card_index is not None else "none named " + VOICE_PCM))
+    print("sound server's card: %s" % (card or "none for that sound card"))
+    print("profile: %s" % active)
+    for output in (EARPIECE, SPEAKER):
+        print("  for the %s: %s" % (output.lower(), pick_profile(profiles, active, output)))
+    for route in ROUTES:
+        print("route %s: %s" % (route, phone.cget(route)))
+    print("%s: %s" % (MUTE_CONTROL, phone.cget(MUTE_CONTROL)))
+    print("note of a call: %s" % (phone.load_note(),))
+    return 0
+
+
+# ---------------------------------------------------------------- tests
+
+def selftest():
+    global log
+    log = lambda text: None     # the cases that fail on purpose would fill the output
+    failed = []
+
+    def check(name, got, want):
+        if got != want:
+            failed.append(name)
+            print("FAIL %s\n  got  %r\n  want %r" % (name, got, want))
+
+    split = {"HiFi (Earpiece, Mic2)": 8150, "HiFi (Mic2, Speaker)": 8250,
+             "HiFi (Earpiece, Mic)": 8200, "HiFi (Mic, Speaker)": 8300}
+
+    class Recorder:
+        def __init__(self, profiles=None, active="HiFi (Mic, Speaker)", note=None, broken=False):
+            self.profiles = dict(split if profiles is None else profiles)
+            self.active = active
+            self.note = note
+            self.broken = broken
+            self.did = []
+            self.open = False
+
+        def card(self):
+            return "card", self.active, self.profiles
+
+        def set_profile(self, _card, profile):
+            self.did.append("profile " + profile)
+            self.active = profile
+
+        def cset(self, name, value):
+            self.did.append("%s=%s" % (name, value))
+
+        def cget(self, _name):
+            return "84"
+
+        def voice_open(self):
+            if self.broken:
+                raise OSError(16, "busy")
+            self.did.append("open")
+            self.open = True
+
+        def voice_close(self):
+            if self.open:
+                self.did.append("close")
+            self.open = False
+
+        def load_note(self):
+            return self.note
+
+        def save_note(self, note):
+            self.note = dict(note)
+
+        def clear_note(self):
+            self.note = None
+
+        def take(self):
+            did, self.did = self.did, []
+            return did
+
+    on = ["%s=1" % r for r in ROUTES]
+    off = ["%s=0" % r for r in ROUTES]
+
+    check("parse a profile with devices", parse_profile("HiFi (Mic, Speaker)"), ("HiFi", frozenset(("Mic", "Speaker"))))
+    check("parse a plain profile", parse_profile("HiFi"), ("HiFi", frozenset()))
+    check("the earpiece keeps the microphone", pick_profile(split, "HiFi (Mic, Speaker)", EARPIECE), "HiFi (Earpiece, Mic)")
+    check("and the second microphone", pick_profile(split, "HiFi (Mic2, Speaker)", EARPIECE), "HiFi (Earpiece, Mic2)")
+    check("from no profile: the sound server's first", pick_profile(split, "off", SPEAKER), "HiFi (Mic, Speaker)")
+    check("no such output", pick_profile({"HiFi": 8000}, "HiFi", EARPIECE), None)
+    check("the same use case before a higher priority",
+          pick_profile({"HiFi (Earpiece, Mic)": 8200, "Other (Earpiece, Mic)": 9000}, "HiFi (Mic, Speaker)", EARPIECE),
+          "HiFi (Earpiece, Mic)")
+
+    # a call from start to end
+    io = Recorder()
+    a = CallAudio(io)
+    check("a call starts", a.select_mode(MODE_CALL), True)
+    check("  on the earpiece, routes on, device open", io.take(), ["profile HiFi (Earpiece, Mic)"] + on + ["open"])
+    check("  properties", a.properties(), {"AudioMode": 1, "SpeakerState": 0, "MicState": 1})
+    check("  note kept", io.note, {"profile": "HiFi (Mic, Speaker)", "gain": None})
+    check("call mode asked for twice", (a.select_mode(MODE_CALL), io.take()), (True, []))
+    check("speaker on", (a.enable_speaker(True), io.take()), (True, ["profile HiFi (Mic, Speaker)"]))
+    check("  property", a.properties()["SpeakerState"], 1)
+    check("mute", (a.mute_mic(True), io.take()), (True, ["DEC0 Volume=0"]))
+    check("  property and note", (a.properties()["MicState"], io.note["gain"]), (0, "84"))
+    check("speaker off while muted: muted again after the switch", (a.enable_speaker(False), io.take()),
+          (True, ["profile HiFi (Earpiece, Mic)", "DEC0 Volume=0"]))
+    check("mute asked for twice keeps the first gain", (a.mute_mic(True), io.take(), a.saved_gain), (True, ["DEC0 Volume=0"], "84"))
+    check("unmute", (a.mute_mic(False), io.take()), (True, ["DEC0 Volume=84"]))
+    a.mute_mic(True)
+    io.take()
+    check("the call ends while muted", (a.select_mode(MODE_DEFAULT), io.take()),
+          (True, ["close"] + off + ["DEC0 Volume=84", "profile HiFi (Mic, Speaker)"]))
+    check("  properties", a.properties(), {"AudioMode": 0, "SpeakerState": 0, "MicState": 1})
+    check("  note gone", io.note, None)
+    check("default mode asked for twice", (a.select_mode(MODE_DEFAULT), io.take()), (True, []))
+
+    # outside a call
+    check("speaker outside a call: nothing", (a.enable_speaker(True), io.take(), a.properties()["SpeakerState"]), (True, [], 0))
+    check("mute outside a call: nothing", (a.mute_mic(True), io.take(), a.properties()["MicState"]), (True, [], 1))
+    check("the next call starts on the earpiece", (a.select_mode(MODE_CALL), io.take()[0]), (True, "profile HiFi (Earpiece, Mic)"))
+    check("a mode that does not exist", a.select_mode(7), False)
+
+    # the earpiece already in use before the call: left there after it
+    io = Recorder(active="HiFi (Earpiece, Mic2)")
+    a = CallAudio(io)
+    a.select_mode(MODE_CALL)
+    check("earpiece in use before: no switch", io.take(), on + ["open"])
+    a.enable_speaker(True)
+    check("  speaker keeps the second microphone", io.take(), ["profile HiFi (Mic2, Speaker)"])
+    a.select_mode(MODE_DEFAULT)
+    check("  and it is the earpiece again after", io.take(), ["close"] + off + ["profile HiFi (Earpiece, Mic2)"])
+
+    # a sound server with one profile for everything: no switch, the call still gets its sound
+    io = Recorder(profiles={"HiFi": 8000}, active="HiFi")
+    a = CallAudio(io)
+    check("one profile only: the call starts", (a.select_mode(MODE_CALL), io.take()), (True, on + ["open"]))
+    check("  speaker cannot be switched", (a.enable_speaker(True), a.properties()["SpeakerState"]), (False, 0))
+    check("  ends", (a.select_mode(MODE_DEFAULT), io.take()), (True, ["close"] + off))
+
+    # the device does not open
+    io = Recorder(broken=True)
+    a = CallAudio(io)
+    check("the device does not open: refused", a.select_mode(MODE_CALL), False)
+    check("  and everything is put back", io.take(), ["profile HiFi (Earpiece, Mic)"] + on + off + ["profile HiFi (Mic, Speaker)"])
+    check("  default mode, no note", (a.mode, io.note), (MODE_DEFAULT, None))
+
+    # a start after an unclean end
+    io = Recorder(active="HiFi (Earpiece, Mic)", note={"profile": "HiFi (Mic, Speaker)", "gain": "84"})
+    a = CallAudio(io)
+    a.recover()
+    check("after an unclean end", io.take(), off + ["DEC0 Volume=84", "profile HiFi (Mic, Speaker)"])
+    check("  note gone, default mode", (io.note, a.properties()), (None, {"AudioMode": 0, "SpeakerState": 0, "MicState": 1}))
+    io = Recorder()
+    a = CallAudio(io)
+    a.recover()
+    check("a clean start does nothing", io.take(), [])
+    io = Recorder(active="HiFi (Earpiece, Mic)", note={"profile": "gone", "gain": None})
+    a = CallAudio(io)
+    a.recover()
+    check("the noted profile is gone: the speaker's", io.take(), off + ["profile HiFi (Mic, Speaker)"])
+
+    check("the voice device is found", Phone.find_voice_pcm(os.devnull), (None, None))
+
+    print("%d failed" % len(failed) if failed else "all passed")
+    return 1 if failed else 0
+
+
+def main():
+    if "--selftest" in sys.argv:
+        return selftest()
+    if "--status" in sys.argv:
+        return status()
+    return serve()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

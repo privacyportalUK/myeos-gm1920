@@ -8,6 +8,16 @@ where things stand now.
 
 ## 8 December 2026
 
+- A call's sound, and GNOME Calls in the background (8 December): a new package, `myeos-call-audio`.
+  Its `call-audio` answers on the session bus where callaudiod would, which cannot switch this
+  phone's sound with PulseAudio 17: for a call it puts the sound server on the earpiece's profile,
+  switches on the two mixer routes between the modem's call and the codec, and holds the kernel's
+  voice device open in both directions (the device takes no sound; the call's sound runs in the DSP
+  while it is open). Speaker and mute go through it; everything is put back when the call ends, also
+  after a stop or a kill. A link starts GNOME Calls with the session. Installed. Checked from the
+  system with no call up, and by the microphone's level on a call with the routes set by hand
+  (quiet room 18 to 91, the call up to 22,138). Not yet: a call through it that a person listened
+  to, an incoming call, and a way to change a call's volume (`docs/CALLS.md`).
 - A text and a call on Three (8 December): the text was sent in 1.4 s and the call connected, the other
   phone ringing 2.3 s after dialling, both with the modem staying on 4G and its 5G leg, so over 4G as
   this network needs. Two faults came out of it: the Calls service is not started with the session

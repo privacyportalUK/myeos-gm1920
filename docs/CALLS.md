@@ -1,0 +1,161 @@
+# Calls
+
+How a call is shown and how its sound is routed in MyeOS Linux, what was
+missing until 8 December 2026, and what is in place since.
+
+## The parts
+
+| Part | What it does for a call |
+|---|---|
+| ModemManager | Makes, takes and ends the call through the modem. On a network without 2G and 3G the modem carries it over 4G by itself |
+| GNOME Calls | The dial pad, the call screen, the ringing. It has to run in the background, or nothing shows an incoming call |
+| `call-audio` (the `myeos-call-audio` package) | A call's sound: the earpiece or the speaker, mute, and the connection between the modem's call and the codec. It answers on the session bus where callaudiod would |
+| The kernel's voice driver | A third sound device, `VoiceMMode1`, beside the two that apps play to and record from. The call's sound runs inside the audio DSP between the modem and the codec for as long as that device is open in both directions |
+| PulseAudio | Still the sound server for everything else. During a call it is on the profile of the output in use, so the amplifiers are set by the same file that sets them for apps |
+
+## What was missing
+
+Found on 8 December 2026 with the first call on Three (`docs/5G.md`, "Calls
+and texts"). The call connected; two things around it did not work.
+
+**GNOME Calls was never started.** Its autostart entry is marked hidden
+when the session runs under systemd (`X-GNOME-HiddenUnderSystemd=true`),
+which leaves the job to its user unit, `calls-daemon.service`.
+postmarketOS's preset enables Chatty's unit and not this one. The journal
+went back to 7 December and 51 starts, with not one line from Calls: an
+incoming call had nothing to show it.
+
+**Nothing routed a call's sound.** Three things were missing at once:
+
+- The mixer routes. The kernel has them (`QUAT_MI2S_RX Voice Mixer
+  VoiceMMode1` for the call to the two amplifiers, `VoiceMMode1 Capture
+  Mixer SLIMBUS_0_TX` for the microphones to the call) and nothing switched
+  them on: the sound setup has one use case, for apps.
+- The voice device held open. Nothing opened `VoiceMMode1`. The kernel
+  starts the call's session in the DSP when the device is open for playback
+  and for capture, and ends it when either closes.
+- A switch between the earpiece and the speaker. callaudiod, which GNOME
+  Calls asks for it, looks for one output with an earpiece port and a
+  speaker port, or for a profile named exactly "Voice Call". PulseAudio 17
+  makes every output of this phone a profile of its own ("HiFi (Earpiece,
+  Mic)", "HiFi (Mic, Speaker)" and two more with the second microphone),
+  so callaudiod found neither and logged "no available output found!" at
+  every call.
+
+## What a call's sound needs, tried by hand
+
+Before anything was written, on the phone with no call up:
+
+| Tried | Result |
+|---|---|
+| The two routes on, then `aplay` and `arecord` on the voice device | Both open it and fail at the first write and read ("Invalid argument"): the device takes no sound. It has no buffer; it exists to be open |
+| The two routes on, then both directions opened, given the one format the device has (8 kHz, one channel, 16 bits), prepared and started, with nothing written or read | Both "RUNNING" for as long as they were held; no error from the kernel |
+
+Then a call with the same done by hand, the speaker's profile in use, and
+the phone's own microphone recorded through the sound server during it:
+
+| When | The microphone's level, per half second |
+|---|---|
+| No call, quiet room | 18 to 91 |
+| The other phone ringing | up to 22,138: one second at that level, about a second of quiet, and more after |
+| After the answer | up to 6,694 |
+
+That is the speaker's sound or the room's; a microphone cannot tell which.
+It was enough to build on.
+
+## `call-audio`
+
+`pmaports/main/myeos-call-audio/call-audio`, installed as
+`/usr/libexec/myeos/call-audio`. GNOME Calls asks the session bus name
+`org.mobian_project.CallAudio` for three things, and the program does this
+for each:
+
+| Asked for | What it does |
+|---|---|
+| Call mode (a call starts) | Notes the sound server's profile, switches it to the one with the earpiece (the microphone stays the one in use), switches the two routes on, and opens and starts the voice device in both directions |
+| Speaker on, speaker off | The profile with the speaker, or with the earpiece again. Only during a call: every call starts on the earpiece |
+| Mute, unmute | The microphone path's digital gain (`DEC0 Volume`) to 0, and back to what it was. Only during a call. Measured with no call: the level drops from about 30 to exactly 0 |
+| Default mode (the call ended) | The voice device closed, the routes off, the microphone's gain and the profile as they were |
+
+No sound passes through the program. Muting the sound server's input, which
+is what callaudiod does, would not mute a call: a call's sound does not
+pass through the sound server.
+
+The earpiece's profile sets the amplifiers as it does for apps: the bottom
+speaker's amplifier off, the earpiece's at a reduced gain. The speaker's
+profile has both at full gain.
+
+While a call is up a note of it is kept in `~/.local/state/myeos/call-audio`
+(the profile and the gain to go back to). If the program is stopped during
+a call it puts everything back first; if it is killed, the next start finds
+the note and does it then.
+
+It is started on the bus's demand. The bus's service file for that name is
+callaudiod's own, which the package takes over (`replaces="callaudiod"`);
+callaudiod stays installed, as GNOME Calls depends on it, and is no longer
+started. In practice something asks for the name about ten seconds into
+every session (most likely the visual voicemail player, the one other
+program that uses callaudiod's library), so the program runs from then on:
+0.2 s of one core to start, 19 MB.
+
+The same package starts GNOME Calls with the session: a link in
+`gnome-session.target.wants` to `calls-daemon.service`.
+
+**Why not a "Voice Call" use case in the sound setup,** which is where
+other phones keep these routes: the file belongs to the device package,
+and the phone's copy of that package is not yet the repository's (STATUS.md,
+"The repository is not yet the phone"). The two routes are not touched by
+the use case for apps, so they can be switched beside it. When the device
+package is built from here again the routes can move into it.
+
+## Installing it into a running session
+
+A new login needs nothing. A session that is already running has
+callaudiod on the bus and does not know the new files:
+
+```sh
+systemctl --user daemon-reload
+gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+	--method org.freedesktop.DBus.ReloadConfig
+systemctl --user stop 'dbus-*CallAudio*'      # callaudiod, as the bus started it
+systemctl --user start calls-daemon.service
+```
+
+## Checked, and not yet
+
+Checked on 8 December 2026:
+
+- `call-audio --selftest`: the switching logic, with a recorder in place of
+  the phone (`tools/check.py` runs it).
+- On the phone, with no call, asked over the bus as GNOME Calls asks. After
+  each request the profile, the amplifiers, the routes, the voice device
+  and the gain were read:
+
+  | Request | Profile | Amplifiers, bottom / earpiece | Routes | Voice device | Microphone gain |
+  |---|---|---|---|---|---|
+  | (before) | HiFi (Mic, Speaker) | on 182 / on 182 | off | closed | 84 |
+  | Call mode | HiFi (Earpiece, Mic) | off / on 90 | on | running | 84 |
+  | Speaker on | HiFi (Mic, Speaker) | on 182 / on 182 | on | running | 84 |
+  | Mute | the same | the same | on | running | 0 |
+  | Speaker off | HiFi (Earpiece, Mic) | off / on 90 | on | running | 0 |
+  | Unmute | the same | the same | on | running | 84 |
+  | Default mode | HiFi (Mic, Speaker) | on 182 / on 182 | off | closed | 84 |
+
+- Stopped during call mode with the microphone muted: everything back as
+  in the first row. Killed with `kill -9` in the same state: left as it
+  was, and put back by the next start.
+- Installed as a package: the bus starts it in callaudiod's place, and
+  GNOME Calls is wanted by the session.
+
+Not yet:
+
+- **A call through the installed program, heard by a person:** the far end
+  in the earpiece and on the speaker, this phone's microphone at the far
+  end, and mute. Everything above was read from the system.
+- **GNOME Calls starting by itself** after a restart, and an incoming call
+  shown and ringing.
+- **The volume of a call cannot be changed.** The volume keys change the
+  sound server's volume, which a call's sound does not pass through. The
+  earpiece's gain is the one fixed value its profile sets.
+- A headset, Bluetooth or wired: neither is set up for apps either.
+- MyeOS Android has its own sound for calls and is not touched by this.

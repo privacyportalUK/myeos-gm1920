@@ -1,0 +1,11 @@
+[Unit]
+Description=MyeOS: a call's sound (answers for callaudiod on the session bus)
+# Not for the login screen's own session
+ConditionUser=!@system
+
+[Service]
+Type=dbus
+BusName=org.mobian_project.CallAudio
+ExecStart=/usr/libexec/myeos/call-audio
+Restart=on-failure
+RestartSec=2
