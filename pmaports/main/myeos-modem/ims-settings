@@ -1,0 +1,309 @@
+#!/usr/bin/python3
+"""ims-settings save FILE | apply FILE | diff FILE: the main modem's settings
+for calls and texts over 4G (IMS), read and written over QMI.
+
+Why: a carrier settings file holds two kinds of things, the radio policy
+(which says whether 5G is used) and the operator's IMS settings (how the
+modem registers for calls and reads a call's messages). carrier-config
+replaces the file the modem picks for a UK SIM with one that allows 5G, and
+with it went the operator's IMS settings. On Three that cost the caller's
+number: Three sends it as a local number with "phone-context=three.co.uk",
+which the modem only takes with Three's own settings, so every caller was
+"unknown" (docs/CALLS.md, "The caller's number"). So the operator's IMS
+settings are saved while its file is active and written back once the file
+that allows 5G is.
+
+  save FILE   read every settings group and keep it in FILE
+  apply FILE  write each setting that differs from FILE, then read back;
+              ends with 0 when nothing differs any more
+  diff FILE   only say what differs; -v names each setting, digits as "d"
+
+The modem's IMS settings service (QMI service 18) is spoken to straight
+over QRTR, beside ModemManager: a client is bound to the first SIM as
+Android's radio service does (message 0x98), each group is read with its
+"get" message and written with its "set" message, and a field of a "get"
+answer is the "set" request's field one lower (answer 0x11 is request
+0x10). Only the groups that came with settings groups of their own are
+used; the message numbers were read from the modem's answers and from the
+table in Android's libqmiservices.so. A write is taken up at once: the
+modem tells its call and registration parts of the change, and registers
+again where a service was switched.
+
+Run as root. --selftest checks the logic against a made-up modem.
+"""
+import json
+import os
+import select
+import socket
+import struct
+import sys
+
+SERVICE = 18
+CTRL_PORT = 0xFFFFFFFE
+BIND = 0x0098
+# "get" message: its "set" message. In order: the group whose change makes
+# the modem register again (0x90, which services are on) is written last.
+GROUPS = {0x68: 0x67, 0x6A: 0x69, 0x6D: 0x6C, 0x70: 0x6F, 0x73: 0x72, 0x75: 0x74, 0x78: 0x77,
+          0x7B: 0x7A, 0x7E: 0x7D, 0x81: 0x80, 0x84: 0x83, 0x87: 0x86, 0x8D: 0x8C, 0x90: 0x8F}
+NAMES = {0x78: "voice", 0x7B: "codecs", 0x7E: "video", 0x8D: "common", 0x90: "services"}
+FIRST_FIELD = 0x11          # of a "get" answer; 0x02 is the result, 0x10 a detail of it
+
+
+def tlvs(body):
+    out, i = {}, 0
+    while i + 3 <= len(body):
+        t, n = struct.unpack_from("<BH", body, i)
+        out[t] = body[i + 3:i + 3 + n]
+        i += 3 + n
+    return out
+
+
+class Modem:
+    """The IMS settings service on the main modem (QRTR node 0)"""
+    def __init__(self, timeout=8):
+        self.timeout = timeout
+        self.sock = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+        self.addr = self._lookup()
+        self.txn = 0
+        if self.addr is None:
+            raise OSError("the modem has no IMS settings service")
+        got = self.ask(BIND, struct.pack("<BHI", 0x01, 4, 0))
+        if got is None or result(got) != (0, 0):
+            raise OSError("the IMS settings service did not take the bind to the SIM")
+
+    def _lookup(self):
+        node, _port = self.sock.getsockname()
+        self.sock.sendto(struct.pack("<IIIII", 10, SERVICE, 0, 0, 0), (node, CTRL_PORT))
+        while True:
+            r, _, _ = select.select([self.sock], [], [], 3)
+            if not r:
+                return None
+            data, _addr = self.sock.recvfrom(4096)
+            if len(data) < 20:
+                continue
+            cmd, svc, _inst, snode, sport = struct.unpack_from("<IIIII", data)
+            if cmd != 4:
+                continue
+            if svc == SERVICE and snode == 0:
+                return (snode, sport)
+            if svc == 0 and snode == 0 and sport == 0:
+                return None
+
+    def ask(self, message, body=b""):
+        """The answer's fields, or None when none comes"""
+        self.txn = self.txn % 0xFFFF + 1
+        self.sock.sendto(struct.pack("<BHHH", 0, self.txn, message, len(body)) + body, self.addr)
+        while True:
+            r, _, _ = select.select([self.sock], [], [], self.timeout)
+            if not r:
+                return None
+            data, _addr = self.sock.recvfrom(65536)
+            if len(data) < 7:
+                continue
+            kind, txn, _msg, _n = struct.unpack_from("<BHHH", data)
+            if kind == 2 and txn == self.txn:
+                return tlvs(data[7:])
+
+
+def result(got):
+    return struct.unpack("<HH", got[2]) if got and len(got.get(2, b"")) == 4 else (None, None)
+
+
+def read(modem):
+    """{group: {field: hex}} for every group the modem answers; a group it refuses is None"""
+    out, silent = {}, 0
+    for group in GROUPS:
+        got = modem.ask(group)
+        if got is None:
+            silent += 1
+            if silent >= 2 and not any(out.values()):
+                raise OSError("the IMS settings service does not answer")
+        if got is None or result(got) != (0, 0):
+            out["0x%02x" % group] = None
+            continue
+        out["0x%02x" % group] = {"0x%02x" % t: v.hex() for t, v in sorted(got.items()) if t >= FIRST_FIELD}
+    return out
+
+
+def differences(saved, now):
+    """(group, field, wanted, present) for each saved field the modem has otherwise"""
+    out = []
+    for group in sorted(saved):
+        fields = saved[group]
+        if not fields or not now.get(group):
+            continue
+        for field in sorted(fields):
+            if now[group].get(field) != fields[field]:
+                out.append((group, field, fields[field], now[group].get(field)))
+    return out
+
+
+def write(modem, diffs):
+    """Write the differing fields, a group a message. The groups the modem refused"""
+    refused = []
+    for group in sorted({d[0] for d in diffs}):
+        body = b""
+        for g, field, wanted, _present in diffs:
+            if g == group:
+                raw = bytes.fromhex(wanted)
+                body += struct.pack("<BH", int(field, 16) - 1, len(raw)) + raw
+        if result(modem.ask(GROUPS[int(group, 16)], body)) != (0, 0):
+            refused.append(group)
+    return refused
+
+
+def shown(value):
+    if value is None:
+        return "not there"
+    raw = bytes.fromhex(value)
+    if len(raw) in (1, 2, 4, 8):
+        return str(int.from_bytes(raw, "little"))
+    return '"' + "".join("d" if 48 <= b <= 57 else chr(b) if 32 <= b < 127 else "." for b in raw) + '"'
+
+
+def name(group):
+    n = NAMES.get(int(group, 16))
+    return group + (" (" + n + ")" if n else "")
+
+
+def save(modem, path):
+    got = read(modem)
+    groups = sum(1 for v in got.values() if v)
+    if not groups:
+        print("ims-settings: the modem gave no settings group; nothing saved")
+        return 1
+    tmp = path + ".new"
+    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(got, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+    print("ims-settings: saved %d groups, %d settings" % (groups, sum(len(v) for v in got.values() if v)))
+    return 0
+
+
+def apply(modem, path, only_say=False, verbose=False):
+    with open(path) as f:
+        saved = json.load(f)
+    diffs = differences(saved, read(modem))
+    if verbose:
+        for group, field, wanted, present in diffs:
+            print("  group %s setting %s: saved %s, now %s" % (name(group), field, shown(wanted), shown(present)))
+    if only_say or not diffs:
+        print("ims-settings: %d setting(s) differ from the saved ones" % len(diffs))
+        return 0
+    refused = write(modem, diffs)
+    left = differences(saved, read(modem))
+    groups = len({d[0] for d in diffs})
+    if left or refused:
+        print("ims-settings: wrote %d settings in %d groups; %d still differ%s" % (
+            len(diffs), groups, len(left), ("; refused: " + ", ".join(name(g) for g in refused)) if refused else ""))
+        return 1
+    print("ims-settings: wrote %d settings in %d groups; all read back as saved" % (len(diffs), groups))
+    return 0
+
+
+class MadeUp:
+    """A modem for --selftest: groups of fields, and what it does with a write"""
+    def __init__(self, groups, refuse=(), ignore=(), silent=()):
+        self.groups, self.refuse, self.ignore, self.silent = groups, set(refuse), set(ignore), set(silent)
+        self.writes = []
+
+    def ask(self, message, body=b""):
+        ok = {2: struct.pack("<HH", 0, 0)}
+        if message in self.silent:
+            return None
+        if message in GROUPS:
+            if message not in self.groups:
+                return {2: struct.pack("<HH", 1, 70)}
+            answer = dict(ok)
+            answer[0x10] = b"\0"
+            answer.update(self.groups[message])
+            return answer
+        group = [g for g, s in GROUPS.items() if s == message][0]
+        self.writes.append((message, body))
+        if message in self.refuse:
+            return {2: struct.pack("<HH", 1, 48)}
+        if message not in self.ignore:
+            for t, v in tlvs(body).items():
+                self.groups[group][t + 1] = v
+        return ok
+
+
+def selftest():
+    import tempfile
+    u32 = lambda n: struct.pack("<I", n)
+    operator = {0x78: {0x11: b"audio", 0x12: struct.pack("<H", 250), 0x14: b"Conf-Factory@example.net", 0x17: u32(60000)},
+                0x8D: {0x11: struct.pack("<Q", 0x644E), 0x12: b"example.net", 0x13: b"\x01"},
+                0x90: {0x11: b"\x01", 0x12: b"\x00"}}
+    general = {0x78: {0x11: b"audio", 0x12: struct.pack("<H", 1800), 0x14: b"", 0x17: u32(45000), 0x1A: b"\x00"},
+               0x8D: {0x11: struct.pack("<Q", 0x440), 0x12: b"", 0x13: b"\x01"},
+               0x90: {0x11: b"\x01", 0x12: b"\x01"}}
+    copy = lambda g: {k: dict(v) for k, v in g.items()}
+    checks = []
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "kept", "operator.json")
+        quiet = open(os.devnull, "w")
+        out, sys.stdout = sys.stdout, quiet
+        try:
+            rc = save(MadeUp(copy(operator)), path)
+            checks.append(("save: three groups kept, the others noted as refused", rc == 0 and
+                           sum(1 for v in json.load(open(path)).values() if v) == 3 and len(json.load(open(path))) == len(GROUPS)))
+            checks.append(("save: the file is the owner's alone", os.stat(path).st_mode & 0o777 == 0o600))
+            m = MadeUp(copy(general))
+            rc = apply(m, path)
+            checks.append(("apply: ends well and the modem then has the operator's settings", rc == 0 and
+                           all(m.groups[g][t] == v for g in operator for t, v in operator[g].items())))
+            checks.append(("apply: one write a group, the services group last", [w[0] for w in m.writes] == [0x77, 0x8C, 0x8F]))
+            checks.append(("apply: a field goes out one lower than it was read", sorted(tlvs(m.writes[1][1])) == [0x10, 0x11]))
+            checks.append(("apply: only the differing settings are written", sorted(tlvs(m.writes[0][1])) == [0x11, 0x13, 0x16]))
+            checks.append(("apply: a setting the saved set does not have is left alone", m.groups[0x78][0x1A] == b"\x00"))
+            m2 = MadeUp(copy(operator))
+            checks.append(("apply: nothing written when nothing differs", apply(m2, path) == 0 and m2.writes == []))
+            m3 = MadeUp(copy(general))
+            checks.append(("diff: says so and writes nothing", apply(m3, path, only_say=True) == 0 and m3.writes == []))
+            m4 = MadeUp(copy(general), refuse=[0x8C])
+            checks.append(("apply: a refused group ends it with 1, the others are written", apply(m4, path) == 1 and
+                           m4.groups[0x78][0x12] == struct.pack("<H", 250) and m4.groups[0x8D][0x12] == b""))
+            m5 = MadeUp(copy(general), ignore=[0x77])
+            checks.append(("apply: a write the modem does not keep ends it with 1", apply(m5, path) == 1))
+            m6 = MadeUp({0x8D: dict(general[0x8D])})
+            checks.append(("apply: a group the modem does not have now is skipped", apply(m6, path) == 0 and [w[0] for w in m6.writes] == [0x8C]))
+            checks.append(("save: a modem with no group at all saves nothing", save(MadeUp({}), os.path.join(d, "none.json")) == 1
+                           and not os.path.exists(os.path.join(d, "none.json"))))
+            try:
+                read(MadeUp({}, silent=list(GROUPS)))
+                checks.append(("a service that does not answer is given up on early", False))
+            except OSError:
+                checks.append(("a service that does not answer is given up on early", True))
+            checks.append(("shown: numbers as they are, text with its digits hidden",
+                           shown(u32(60000).hex()) == "60000" and shown(b"conf-01@example.net".hex()) == '"conf-dd@example.net"'))
+        finally:
+            sys.stdout = out
+            quiet.close()
+    bad = [n for n, ok in checks if not ok]
+    for n in bad:
+        print("FAIL: " + n)
+    print("ims-settings selftest: %d of %d passed" % (len(checks) - len(bad), len(checks)))
+    return 1 if bad else 0
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if "--selftest" in sys.argv[1:]:
+        return selftest()
+    if len(args) != 2 or args[0] not in ("save", "apply", "diff"):
+        print(__doc__.strip())
+        return 2
+    try:
+        modem = Modem()
+        if args[0] == "save":
+            return save(modem, args[1])
+        return apply(modem, args[1], only_say=args[0] == "diff", verbose="-v" in sys.argv[1:])
+    except (OSError, ValueError) as e:
+        print("ims-settings: %s" % e)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

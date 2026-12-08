@@ -8,14 +8,19 @@ where things stand now.
 
 ## 8 December 2026
 
-- The caller's number on an incoming call (8 December, open): every call shows as from an unknown
-  caller. The same call with the phone in MyeOS Android shows the same way (no number, presentation
-  "unknown", which is not "withheld"), so the number is lost in the modem or before it, and what this
-  log said that afternoon, that the calling phone withholds its number, was a misreading and is
-  withdrawn. The same is reported for other Qualcomm phones with calls over 4G on Three. New tools
-  record and read a call's SIP messages from the modem's own log (`tools/5g/diag-direct.py --logs`,
-  `sip-log-boot.service`, `sip-log.py`), and `voice-watch.py --all` asks the modem for all it has on
-  a call (`docs/CALLS.md`, "The caller's number").
+- The caller's number on an incoming call (8 December): every caller had shown as "unknown", in MyeOS
+  Android as well (no number, presentation "unknown", which is not "withheld"), and what this log
+  said that afternoon, that the calling phone withholds its number, was a misreading and is
+  withdrawn. The modem's own log of the call's SIP messages showed that Three sends the number, as a
+  local one marked `phone-context=three.co.uk`, and that the modem takes it only with Three's own
+  settings for calls: those went when `carrier-config` replaced Three's carrier file with the one
+  that allows 5G. `myeos-modem` 1-r10 has `ims-settings`, which reads and writes the modem's IMS
+  settings over QMI, and `carrier-config` keeps the operator's before the switch and writes the 25
+  that differ back after it. The owner saw the number on a call, on 4G and 5G, with the settings
+  written by hand through the tool; the package is installed, and its first start is still to come.
+  MyeOS Android does not do this yet. New tools record and read a call's SIP messages
+  (`tools/5g/diag-direct.py --logs`, `sip-log-boot.service`, `sip-log.py`), and `voice-watch.py
+  --all` asks the modem for all it has on a call (`docs/CALLS.md`, "The caller's number").
 - Which computers MyeOS Android's adb accepts (8 December): read on the phone in Android (build
   20261208) as root over adb. 1 computer, the Mac this work is done from; USB debugging on, wireless
   debugging off, root over adb on, SELinux enforcing, the allowed connection time not set, so the

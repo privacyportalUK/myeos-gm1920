@@ -66,7 +66,7 @@ row was checked.
 | Wi-Fi | N | Y (2.4 and 5 GHz; needs the three ath10k quirks in `kernel/patches`) |
 | Mobile data | N | Y (LTE; see "Modem" below for what it needs. The present test SIM is kept off the internet by its operator: see STATUS.md) |
 | SMS | N | Y (confirmed by the owner) |
-| Calls | N | P (outgoing: confirmed by the owner, and on 8 December over 4G on a network without 2G and 3G, heard clearly. Incoming calls arrive since that day, with a patched ModemManager, but without the caller's number: shown as unknown, on MyeOS Android too. Mute and a call's volume are not yet tried or done: `docs/CALLS.md`) |
+| Calls | N | P (outgoing: confirmed by the owner, and on 8 December over 4G on a network without 2G and 3G, heard clearly. Incoming calls arrive since that day, with a patched ModemManager, and with the caller's number since `myeos-modem` keeps Three's settings for calls on the carrier file that allows 5G; in MyeOS Android callers still show as unknown. Mute and a call's volume are not yet tried or done: `docs/CALLS.md`) |
 | GPS | N | Y (through the modem; position fix indoors with GPS, GLONASS, Galileo and BeiDou satellites once location is enabled) |
 | Battery | untested | Y (gauge is a bq27411; charges to 4.35 V with the charger fix; a flat battery is held in early boot until it has charged to 5 %; see "Charging") |
 | 3D acceleration | untested | Y (GNOME Shell on freedreno at 90 Hz; see GPU stability) |
@@ -135,7 +135,7 @@ A wall charger gives about 1.9 A. A computer's USB port gives 500 mA, which is l
 - `pmaports/main/myeos-boost/`: the touch boost and everything done for a quicker start (read-ahead, the initramfs steps, udev's replay, unit ordering); the measurements are in `docs/PERFORMANCE.md` and `tools/boot/README.md`.
 - `pmaports/main/myeos-power/`: the charge hold for a flat battery (an initramfs hook) and Low Power Mode; what they do and the measurements in `docs/POWER.md`.
 - `pmaports/main/myeos-5g/`: brings the 5G modem up at every start and links it to the main modem (`docs/5G.md`, twelfth step).
-- `pmaports/main/myeos-modem/`: runs the main modem on a carrier file that allows 5G (`docs/5G.md`).
+- `pmaports/main/myeos-modem/`: runs the main modem on a carrier file that allows 5G (`docs/5G.md`) and keeps the operator's settings for calls on it, which is what shows the caller's number (`docs/CALLS.md`).
 - `pmaports/main/myeos-call-audio/`: a call's sound (earpiece, speaker, mute) and GNOME Calls in the background (`docs/CALLS.md`).
 - `pmaports/main/myeos-camera/`: the MyeOS Camera app; what works, how it does it and how to test it in `docs/CAMERA-APP.md`.
 - `docs/ANDROID.md`: the Android container plan and what is in place.

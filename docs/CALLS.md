@@ -297,54 +297,145 @@ five minutes, until `systemctl restart 81voltd`; it was registered again
 26 s after that. A start of the phone does not have the problem. After
 any restart of ModemManager on a running phone, restart 81voltd.
 
-## The caller's number (8 December 2026, open)
+## The caller's number (8 December 2026)
 
-Every incoming call shows as from an unknown caller. This document said
-for a few hours that the phone the calls came from withholds its number.
-That rested on a misreading of the owner's answer and is withdrawn: the
-owner's phone shows its number.
+Every incoming call showed as from an unknown caller. The cause was in
+the modem's settings, not in ModemManager or GNOME Calls, and it is
+fixed in MyeOS Linux by `myeos-modem` 1-r10: the caller's number shows,
+with 5G as before. MyeOS Android still has the fault (below).
 
-**What is established.**
+This document said for a few hours that the phone the calls came from
+withholds its number. That rested on a misreading of the owner's answer
+and is withdrawn.
 
-- The modem's voice service has no number for the call, anywhere: not in
+### What it looked like
+
+- The modem's voice service had no number for the call, anywhere: not in
   its notices as the call rings, is taken and ends, not in its answer for
   that one call ("Get Call Info") and not in its list of calls
-  (`tools/5g/voice-watch.py --all`). No notice of the kind that carries
-  more about a call (0x0062) comes, with every kind asked for.
-- **MyeOS Android shows the same.** The phone was restarted into MyeOS
+  (`tools/5g/voice-watch.py --all`).
+- **MyeOS Android showed the same.** The phone was restarted into MyeOS
   Android (build 20261208, Qualcomm's own telephony from the modem up)
-  and called from the same phone: it rang, with no number. Qualcomm's IMS
-  service logged the call with an empty number and presentation 3; the
-  telephony layer the same ("nump = 3"); Android's call log has the call
-  with presentation 3 and no number. 3 is "unknown"; a caller who
-  withholds the number is 2, "restricted". So the number is lost in the
-  modem or never reaches it. ModemManager and GNOME Calls show what they
-  are given.
+  and called: it rang with no number. Qualcomm's IMS service logged the
+  call with an empty number and presentation 3, and Android's call log
+  has it the same way. 3 is "unknown"; a caller who withholds the number
+  is 2, "restricted".
 - The same is reported for other Qualcomm phones with calls over 4G on a
   network whose settings the modem's carrier file does not carry, Three
-  in the United Kingdom among them: every caller unknown, the number
-  empty with presentation 3 from the modem, on the maker's system and on
-  others alike, and right again with calls over 4G switched off (which
-  Three, with no 2G or 3G, does not allow). For instance LineageOS's
-  issue 4480 and the /e/OS forum's "Activating VoLTE on Fairphone 6
-  results in Unknown caller ID". None of those reports ends in a fix on
-  the phone.
+  in the United Kingdom among them (for instance LineageOS's issue 4480,
+  and the /e/OS forum's "Activating VoLTE on Fairphone 6 results in
+  Unknown caller ID"). None of those reports ends in a fix on the phone.
 
-**What the phone's firmware has for Three.** The carrier file that gives
-5G here is the general one (`ROW_Commercial`). The firmware also has
-Three's own (`H3G_UK_Commercial`), and its settings for calls differ from
-the general one's: the name the phone gives itself to the network ("H3G
-UK Qualcomm"; the general file leaves it empty), a "three.co.uk" entry
-and two bytes of switches in the common IMS settings, the registration
-and SIP timers, and which services are on. Earlier that day calls were
-tried with Three's file activated by hand and came without a number too,
-but whether the modem's IMS part takes such settings without a restart
-was not checked then.
+### What Three sends
 
-**What is being done.** Calls over 4G are SIP messages between the modem
-and the network, and the modem can log each one. `diag-direct.py --logs
-0x156E` asks for that log, `sip-log-boot.service` runs it for one boot,
-and `sip-log.py` prints each message's first line and the lines that say
-who is calling, every digit as "d". The INVITE of an incoming call will
-show whether Three sends the number, and in which line; the REGISTER
-shows which settings the modem's IMS part is running with.
+Calls over 4G are SIP messages between the modem and the network, and the
+modem can log each one (log 0x156E). `tools/5g/diag-direct.py --logs
+0x156E` asks for that log, `sip-log-boot.service` runs it for one boot
+(it has to be there when the modem starts), and `sip-log.py` prints each
+message's first line and the lines that say who is calling, every digit
+as "d". An incoming call's INVITE, the same in every call recorded:
+
+```
+INVITE sip:...@[...]:ddddd
+  from: <tel:ddddddddddd;phone-context=three.co.uk>;tag=...
+  to: <tel:+dddddddddddd>
+  p-called-party-id: <sip:+dddddddddddd@three.co.uk;user=phone>
+```
+
+So **Three sends the caller's number**: in the From line, as a local
+number (eleven digits, no country code) marked with
+`phone-context=three.co.uk`. There is no P-Asserted-Identity line and no
+Privacy line. The modem's own debug messages for the call say "No
+P-Asserted-Identity value" and then work from the From line.
+
+### What decides: the carrier file's settings for calls
+
+The same message gave a number or none, by the carrier file the modem ran
+on. A carrier file holds two kinds of things: the radio policy, which is
+why `carrier-config` replaces Three's file (`H3G_UK_Commercial`) with the
+general one (`ROW_Commercial`): Three's leaves 5G out. And the operator's
+IMS settings, which say how the modem registers for calls and how it
+reads a call's messages. With the file went those: the general file's are
+general (no name for the phone, no phone-context, other timers and
+services). The calls of that evening, all from the same phone:
+
+| Time | The modem ran on | Caller shown |
+|---|---|---|
+| 20:18 | MyeOS Android, the general file | unknown |
+| 20:53 | MyeOS Linux, the general file | unknown |
+| 21:09 | the general file, with Three's phone-context and switches of the common group written over it | unknown |
+| 21:30 | Three's own file, whole (no 5G) | **the number** |
+| 21:36 | the general file, with all of Three's IMS settings that differ written over it; on 4G and 5G | **the number** |
+
+The settings are read and written over QMI, at the modem's IMS settings
+service (service 18), which keeps them in groups (voice, codecs, common,
+which services are on, and others), each with a "get" and a "set"
+message. Three's file and the general one differ in 25 of 115 settings,
+in 8 of 14 groups: session and ringing timers, the address for
+conference calls, the phone-context and a set of switches in the common
+group (the general file has none), the format and phone-context for
+texts, and which services are on (video calls off, for one). **Which of
+the 25 gives the number is not worked out**: the common group's two alone
+did not, all 25 do. A write is taken up at once: the modem tells its call
+and registration parts of the change (its debug messages show it), and
+registers again where a service was switched.
+
+Two things that were looked at and left:
+
+- A carrier file of our own (the general one's radio policy with Three's
+  IMS settings) is not possible: the files carry a signature.
+- Holding Three's file by hand only worked once `carrier-config` had
+  stopped watching (ten minutes after the SIM unlocks); before that it
+  put the general file back within 20 s, as it is meant to.
+
+### The fix
+
+`pmaports/main/myeos-modem`, 1-r10:
+
+- **`ims-settings`** (`/usr/libexec/myeos/ims-settings`, Python) reads
+  every settings group into a file (`save`), and writes the settings that
+  differ from such a file back and reads them again to check (`apply`).
+  `diff -v` names what differs, digits hidden. `--selftest` checks its
+  logic against a made-up modem.
+- **`carrier-config`** uses it: just before it replaces the file the
+  modem chose by the SIM, it keeps that file's IMS settings
+  (`/var/lib/myeos-modem/ims-NAME.json`, root only); on its next round,
+  30 s after the general file was activated, it writes them back. An
+  activation puts a file's own settings in place again, so they are
+  written again after every one, the one that follows a change of the
+  network modes too. If the settings cannot be read at a start, the set
+  kept at an earlier one is used. Five tries, then it is left. A modem
+  that starts on the general file already is left alone: nothing is known
+  then about the SIM's operator. `CARRY_IMS="no"` in
+  `/etc/myeos/carrier.conf` switches it off.
+- `test-carrier-switch.sh` plays all of that out against a made-up modem
+  (41 checks).
+
+Nothing in it is Three's alone: for a Vodafone or O2 SIM the modem's own
+choice is kept in the same way. Only Three was tried.
+
+### Checked, and not yet
+
+- Checked by the owner on the phone, 8 December: the 21:36 call above
+  showed the number, with the settings written by hand through the same
+  tool, and the phone on 4G and 5G.
+- **Not yet: a start.** The package was installed on the running phone
+  without restarting the service (stopping it costs ModemManager the
+  modem), so `carrier-config` keeping and writing the settings by itself
+  has run only in its test. The first start with 1-r10 and a call after
+  it are still to come.
+- **Not yet: MyeOS Android.** Its switch of the carrier file is a program
+  of its own (`myeos-carrier`), and it does not carry the settings over:
+  callers show as unknown there.
+- Not tried: a Vodafone or an O2 SIM; a call from a number that is
+  withheld (it should show as withheld, which is 2, not 3).
+
+### The tools
+
+| Tool | What it is for |
+|---|---|
+| `tools/5g/voice-watch.py --all` | what the modem's voice service has on a call |
+| `tools/5g/diag-direct.py --logs 0x156E`, `sip-log-boot.service` | record the modem's SIP messages for one boot |
+| `tools/5g/sip-log.py` | read them, digits hidden |
+| `tools/5g/diag-send.py f3-ssids 0-130:51` | switch the modem's debug messages for IMS on in a running capture (`off` at the end); `f3-decode.py` reads them with the modem's own string database |
+| `ims-settings diff -v FILE` | which IMS settings differ from a kept set |

@@ -28,6 +28,20 @@
 # And it brings mobile data back when NetworkManager has given up on it while the modem was still settling
 # (data_back below).
 #
+# The operator's settings for calls are kept. A carrier file is two things:
+# the radio policy, which is why the file is replaced, and the operator's
+# IMS settings, which say how the modem registers for calls over 4G and how
+# it reads a call's messages. WANT has only general ones, and with those the
+# modem gave no caller's number on Three: Three sends the number as a local
+# one with "phone-context=three.co.uk", which the modem takes only with
+# Three's settings, so every caller was "unknown" (8 December 2026,
+# docs/CALLS.md). So before the file the modem chose is replaced its IMS
+# settings are read from the modem and kept (ims-settings save), and once
+# WANT is active the ones that differ are written back (ims-settings apply):
+# 25 of 115 on Three, taken up at once, 5G as before. Every activation puts
+# the file's own settings back, so they are written again after each one.
+# CARRY_IMS=no in carrier.conf leaves calls on WANT's settings.
+#
 # It does not end. After the start it listens to ModemManager for changes of
 # the network modes (Settings, or anything else that asks), which switch 5G
 # off in the same way: watch_modes below. Ending had a cost of its own: this
@@ -41,7 +55,11 @@ WANT="ROW_Commercial"
 REPLACE="UK-VoLTE-Vodafone Telefonica_UK_Commercial H3G_UK_Commercial"
 MODES="2g|3g|4g|5g"
 PREFERRED="4g"
-[ -r /etc/myeos/carrier.conf ] && . /etc/myeos/carrier.conf
+CARRY_IMS="yes"
+conf=${MYEOS_CARRIER_CONF:-/etc/myeos/carrier.conf}
+[ -r "$conf" ] && . "$conf"
+IMS=${MYEOS_IMS_SETTINGS:-/usr/libexec/myeos/ims-settings}
+KEEP=${MYEOS_IMS_KEEP:-/var/lib/myeos-modem}
 WANT_MODES="allowed: $(echo "$MODES" | sed 's/|/, /g'); preferred: $PREFERRED"
 
 modes_now() {
@@ -88,6 +106,45 @@ activate_again() {
 	fi
 	echo "carrier-config: the modes were written; activating $(echo "$again" | awk -F'|' '$1 == "Active" { print $2 }') again, which 5G needs"
 	qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
+}
+
+# The operator's IMS settings: kept from the file the modem chose (save_ims,
+# just before it is replaced), written on WANT once that is active
+# (carry_ims, on the round after an activation: the modem takes some seconds
+# to put a file's own settings in place, and a write before that is lost).
+# If they cannot be read at this start, the set kept at an earlier one is
+# used: a file's settings do not change. Five tries at most.
+ims_from=
+ims_due=
+ims_tries=0
+save_ims() {
+	[ "$CARRY_IMS" = yes ] || return 0
+	if out=$("$IMS" save "$KEEP/ims-$1.json" 2>&1); then
+		ims_from=$1
+		echo "carrier-config: kept $1's settings for calls (${out#ims-settings: })"
+	elif [ -s "$KEEP/ims-$1.json" ]; then
+		ims_from=$1
+		echo "carrier-config: $1's settings for calls could not be read (${out#ims-settings: }); using the ones kept before"
+	else
+		echo "carrier-config: $1's settings for calls could not be read (${out#ims-settings: }); calls run on $WANT's"
+	fi
+}
+carry_ims() {
+	[ -n "$ims_from" ] && [ -n "$ims_due" ] || return 0
+	# only on WANT: a modem that went back to its own file has its own settings
+	[ "$(list | awk -F'|' '$1 == "Active" { print $2 }')" = "$WANT" ] || return 0
+	if out=$("$IMS" apply "$KEEP/ims-$ims_from.json" 2>&1); then
+		echo "carrier-config: $ims_from's settings for calls are on $WANT (${out#ims-settings: })"
+		ims_due=
+		ims_tries=0
+		return 0
+	fi
+	ims_tries=$((ims_tries + 1))
+	echo "carrier-config: $ims_from's settings for calls did not all take (${out#ims-settings: })"
+	if [ "$ims_tries" -ge 5 ]; then
+		echo "carrier-config: five tries; the settings for calls are left as they are"
+		ims_due=
+	fi
 }
 
 list() {
@@ -205,9 +262,11 @@ while [ "$(date +%s)" -lt "$end" ]; do
 			break
 		fi
 		echo "carrier-config: modem chose $active; using $WANT instead"
+		save_ims "$active"
 		qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
 		switched=$((switched + 1))
 		switched_now=1
+		ims_due=1
 		;;
 	"  ") ;;
 	*)
@@ -216,6 +275,9 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		if [ "$moded_now" -eq 1 ]; then
 			activate_again
 			switched_now=1
+			ims_due=1
+		elif [ "$active" = "$WANT" ]; then
+			carry_ims
 		fi
 		;;
 	esac
@@ -223,6 +285,8 @@ while [ "$(date +%s)" -lt "$end" ]; do
 	[ "$switched_now" -eq 1 ] || data_back
 	sleep 30
 done
+# A switch on the last round of the ten minutes: its settings for calls are still to be written
+carry_ims
 
 # From here on: a change of the network modes. On 8 December 2026 a change
 # that kept 5G among the modes (2G taken out) left the cell reading "5G NSA
@@ -260,6 +324,12 @@ watch_modes() {
 				times=$((times + 1))
 				echo "carrier-config: the modes are now \"$cur\""
 				activate_again
+				# and the operator's settings for calls, which the activation took away
+				ims_due=1
+				ims_tries=0
+				sleep 30
+				carry_ims
+				[ -z "$ims_due" ] || { sleep 30; carry_ims; }
 				;;
 			*) echo "carrier-config: the modes are now \"$cur\": no 5G in them, so nothing to activate" ;;
 			esac
