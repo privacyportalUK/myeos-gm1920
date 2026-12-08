@@ -87,6 +87,49 @@ modem's properties on the system bus, with a check every 5 seconds behind
 that. A modem that goes away and comes back (a SIM change, a modem restart)
 is picked up again.
 
+## A SIM with a PIN
+
+GNOME asks for a SIM's PIN once. Its settings daemon (`gsd-wwan`) opens a
+prompt when a modem turns up locked, and the shell shows it. While the
+session is locked the shell shows no such prompt: it cancels each one at
+once. `gsd-wwan` takes that for the owner's "no" and does not ask again for
+that modem. MyeOS starts locked, and the modem is up long before anyone
+unlocks, so a SIM with a PIN was never asked for: "SIM locked" stayed in the
+top bar and nothing else happened. Found on 7 December 2026, when the owner
+put such a SIM in with the phone running and locked; that time `gsd-wwan`
+also stopped answering altogether and had to be killed (its prompt library
+logged a failed assertion as the prompt was cancelled; why was not looked
+into).
+
+So the extension watches the session: when it is unlocked and the modem
+still waits for the SIM's PIN or PUK, it has `gsd-wwan` started afresh,
+0.6 s after the unlock (through its systemd unit,
+`org.gnome.SettingsDaemon.Wwan.target`; the service refuses a restart by
+name). `gsd-wwan` finds the locked modem and asks, and now the shell shows
+GNOME's own "Unlock SIM card" prompt, with the tries that are left; for a
+blocked SIM it asks for the PUK and a new PIN. A prompt that was dismissed,
+or closed by the screen locking over it, comes back the same way at the next
+unlock. If `gsd-wwan` had stopped answering, systemd kills it after 5 s and
+the prompt comes that much later.
+
+The code never passes through the extension: the prompt takes it and
+`gsd-wwan` hands it to ModemManager. The extension asks for nothing when the
+SIM is not waiting for a PIN or PUK, and not while the session is locked.
+There is no prompt on the lock screen itself: the SIM is unlocked after the
+phone is.
+
+`tools/launcher/sim-prompt.steps` runs this on the off-screen shell with the
+asking replaced by a counter and the modem's state put on by hand, so that
+no code is sent anywhere: asked once after each unlock while the SIM waits
+for its PIN or PUK; not while locked, not when registered, not for another
+kind of lock, not without a modem, and not if the SIM was unlocked between
+the unlock and the asking. Checked that way on 8 December 2026, against the
+phone's live modem too (it read "SIM locked" and the wait for a PIN from the
+real SIM). On the phone itself the restart of `gsd-wwan` was done by hand
+with the session unlocked, and its prompt opened. The extension's own part
+on the real session waits for the next start, because the shell reads an
+extension's code once, when the session starts.
+
 ## Where it is
 
 `pmaports/main/myeos-modem/cellular-extension.js`, the shell extension

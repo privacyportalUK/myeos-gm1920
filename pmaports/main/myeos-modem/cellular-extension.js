@@ -15,6 +15,8 @@
 // RSCP, 2G RSSI, or ModemManager's overall quality when those are missing.
 // A level must pass a threshold by 2 dB to change the bars, and 5G is held
 // for 4 seconds after its signal goes, so the display does not flicker.
+//
+// It also sees to it that a SIM with a PIN is asked for: see _sessionChanged.
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -49,6 +51,13 @@ const STATE_REGISTERED = 8;
 // MMModemStateFailedReason
 const FAILED_SIM_MISSING = 2;
 const FAILED_SIM_ERROR = 3;
+
+// MMModemLock: what the modem waits for while its state is "locked"
+const LOCK_SIM_PIN = 2;
+const LOCK_SIM_PUK = 4;
+// GNOME's service that asks for a SIM's PIN (gsd-wwan), by the unit that starts it
+const SIM_PROMPT_UNIT = 'org.gnome.SettingsDaemon.Wwan.target';
+const ASK_AFTER_UNLOCK_MS = 600;
 // MMModem3gppRegistrationState
 const REG_HOME = 1;
 const REG_ROAMING = 5;
@@ -177,6 +186,9 @@ class CellularIndicator extends SystemIndicator {
         this._modemPath = null;
         this._setupAsked = new Set();
 
+        this._sessionLocked = Main.sessionMode.isLocked;
+        Main.sessionMode.connectObject('updated', () => this._sessionChanged(), this);
+
         this._show({label: '', bars: 0, cross: true});
         this._connect();
         this._poll = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, SAFETY_POLL_S, () => {
@@ -253,6 +265,56 @@ class CellularIndicator extends SystemIndicator {
                     p.call_finish(res);
                 } catch (e) {
                     log(`cellular@myeos: signal refresh not set: ${e.message}`);
+                }
+            });
+    }
+
+    /** true while the modem waits for the SIM's PIN or PUK */
+    _simWantsCode() {
+        const modem = this._modem();
+        if (!modem || this._prop(modem, IFACE_MODEM, 'State', 0) !== STATE_LOCKED)
+            return false;
+        const lock = this._prop(modem, IFACE_MODEM, 'UnlockRequired', 0);
+        return lock === LOCK_SIM_PIN || lock === LOCK_SIM_PUK;
+    }
+
+    // GNOME asks for a SIM's PIN once: gsd-wwan opens a prompt when a locked
+    // modem turns up. While the session is locked the shell cancels every
+    // such prompt at once, gsd-wwan takes that for the owner's "no", and it
+    // does not ask again for that modem. MyeOS starts locked, so a SIM with a
+    // PIN was never asked for at all, and "SIM locked" stayed in the top bar
+    // (7 December 2026). So when the session is unlocked and the SIM still
+    // waits for its code, gsd-wwan is started afresh: it finds the locked
+    // modem and asks, and this time the shell shows the prompt. The same
+    // brings the prompt back at the next unlock after it was dismissed, or
+    // closed by the screen locking over it. The code itself never passes
+    // through here: gsd-wwan's prompt takes it and hands it to ModemManager.
+    _sessionChanged() {
+        const locked = Main.sessionMode.isLocked;
+        const unlocked = this._sessionLocked && !locked;
+        this._sessionLocked = locked;
+        if (!unlocked || this._askTimer || !this._simWantsCode())
+            return;
+        // once the unlock animation is over, so that the prompt does not open under it
+        this._askTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ASK_AFTER_UNLOCK_MS, () => {
+            this._askTimer = 0;
+            if (!Main.sessionMode.isLocked && this._simWantsCode())
+                this._askForSimCode();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    /** restart gsd-wwan through its unit (the service itself refuses a manual restart) */
+    _askForSimCode() {
+        Gio.DBus.session.call('org.freedesktop.systemd1', '/org/freedesktop/systemd1',
+            'org.freedesktop.systemd1.Manager', 'RestartUnit',
+            new GLib.Variant('(ss)', [SIM_PROMPT_UNIT, 'replace']), null,
+            Gio.DBusCallFlags.NONE, 10000, null, (bus, res) => {
+                try {
+                    bus.call_finish(res);
+                    log('cellular@myeos: the SIM is locked: asked for its prompt');
+                } catch (e) {
+                    log(`cellular@myeos: the SIM's prompt was not asked for: ${e.message}`);
                 }
             });
     }
@@ -364,6 +426,9 @@ class CellularIndicator extends SystemIndicator {
             GLib.source_remove(this._poll);
         if (this._idle)
             GLib.source_remove(this._idle);
+        if (this._askTimer)
+            GLib.source_remove(this._askTimer);
+        Main.sessionMode.disconnectObject(this);
         this._manager?.disconnectObject(this);
         this._manager = null;
         super.destroy();

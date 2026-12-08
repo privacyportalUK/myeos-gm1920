@@ -1,4 +1,4 @@
-# Status: 7 December 2026
+# Status: 8 December 2026
 
 OnePlus 7 Pro 5G (GM1920, `oneplus-guacamoleg`) with two systems:
 
@@ -121,6 +121,7 @@ Each is described in `docs/FAULTS.md`.
 | Area | What is known |
 |---|---|
 | In-call audio | Not tested again since the earpiece work |
+| A SIM with a PIN | The PIN prompt is asked for after each unlock while the SIM is locked (since 8 December). Tried on the off-screen shell; not yet seen on the phone after a start. See `docs/CELLULAR.md` |
 | Bluetooth | Controller is up and scanning finds devices; pairing and audio untested |
 | NFC, fingerprint | Untested |
 | Vibration for calls and notifications | Goes through the same service as the keyboard's |

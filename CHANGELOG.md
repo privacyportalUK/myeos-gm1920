@@ -8,6 +8,14 @@ where things stand now.
 
 ## 8 December 2026
 
+- A SIM with a PIN is asked for (8 December): GNOME asks for a SIM's PIN once, and the shell cancels that
+  prompt while the session is locked; MyeOS starts locked, so such a SIM was never asked for and "SIM
+  locked" stayed in the top bar. Found when the owner put a PIN-locked SIM in. The signal extension
+  now has GNOME's prompt asked for again after each unlock while the SIM still waits for its PIN or PUK
+  (`myeos-modem` 1-r3, installed; `docs/CELLULAR.md`, "A SIM with a PIN"). Tried on the off-screen shell
+  through lock and unlock (`tools/launcher/sim-prompt.steps`); on the phone it starts with the next
+  session.
+
 - An index for the tools (8 December): `tools/README.md` says which tool does which job, what each of
   the 17 folders holds, where it runs (the computer, the phone, the build server) and which document
   says more. Five more folders have a page of their own that names every file (`5g`, `android`,

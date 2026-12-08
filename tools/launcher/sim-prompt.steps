@@ -1,0 +1,69 @@
+# The SIM's PIN prompt (myeos-modem, cellular@myeos): asked for again when the session is unlocked while
+# the SIM still waits for its code. Here the asking is a counter and the modem's state is put on by hand,
+# so the phone's real session, its gsd-wwan and its SIM are not touched: no code is ever sent anywhere.
+# Run with the extension under test in the off-screen shell's own data folder, for example
+#   SHELL_ENV=XDG_DATA_HOME=/home/user/launcher-dev/data tools/launcher/launcher.sh shot tools/launcher/sim-prompt.steps OUT
+js global.settings.set_strv('enabled-extensions', ['cellular@myeos'])
+sleep 4
+print [Main.extensionManager.lookup('cellular@myeos')?.state, String(Main.extensionManager.lookup('cellular@myeos')?.error ?? ''), Main.extensionManager.lookup('cellular@myeos')?.path]
+js globalThis._i = Main.extensionManager.lookup('cellular@myeos').stateObj._indicator
+# live, from the phone's ModemManager: the label, and whether the SIM waits for its code
+print ['live', _i._label.text, typeof _i._sessionChanged, _i._simWantsCode(), Main.sessionMode.isLocked]
+js { globalThis._asks = 0; _i._askForSimCode = () => { globalThis._asks++; }; globalThis._fake = {}; _i._modem = () => ({get_interface: () => null, get_object_path: () => '/fake'}); _i._prop = (o, iface, name, fallback = null) => globalThis._fake[name] ?? fallback; }
+# 1. waiting for its PIN: asked once after an unlock, not while locked
+js globalThis._fake = {State: 2, UnlockRequired: 2}
+print ['pin', _i._simWantsCode()]
+js Main.screenShield.lock(false)
+sleep 3
+print ['1 locked', Main.sessionMode.isLocked, _asks]
+js Main.screenShield.deactivate(false)
+sleep 2
+print ['1 unlocked', Main.sessionMode.isLocked, _asks]
+# 2. still waiting at the next unlock: asked again
+js Main.screenShield.lock(false)
+sleep 3
+js Main.screenShield.deactivate(false)
+sleep 2
+print ['2 unlocked again', Main.sessionMode.isLocked, _asks]
+# 3. registered, nothing to unlock: not asked
+js globalThis._fake = {State: 8, UnlockRequired: 1}
+print ['registered', _i._simWantsCode()]
+js Main.screenShield.lock(false)
+sleep 3
+js Main.screenShield.deactivate(false)
+sleep 2
+print ['3 registered', Main.sessionMode.isLocked, _asks]
+# 4. waiting for its PUK: asked
+js globalThis._fake = {State: 2, UnlockRequired: 4}
+js Main.screenShield.lock(false)
+sleep 3
+js Main.screenShield.deactivate(false)
+sleep 2
+print ['4 puk', Main.sessionMode.isLocked, _asks]
+# 5. another kind of lock (PIN2), and no modem at all: not asked
+js globalThis._fake = {State: 2, UnlockRequired: 3}
+print ['pin2', _i._simWantsCode()]
+js Main.screenShield.lock(false)
+sleep 3
+js Main.screenShield.deactivate(false)
+sleep 2
+js _i._modem = () => null
+print ['no modem', _i._simWantsCode()]
+js Main.screenShield.lock(false)
+sleep 3
+js Main.screenShield.deactivate(false)
+sleep 2
+print ['5 pin2, then no modem', Main.sessionMode.isLocked, _asks]
+# 6. waiting at the unlock, unlocked some other way before the prompt is asked for: not asked
+js { _i._modem = () => ({get_interface: () => null, get_object_path: () => '/fake'}); globalThis._fake = {State: 2, UnlockRequired: 2}; }
+js Main.screenShield.lock(false)
+sleep 3
+js { Main.screenShield.deactivate(false); GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => { globalThis._fake = {State: 8, UnlockRequired: 1}; return GLib.SOURCE_REMOVE; }); }
+sleep 2
+print ['6 unlocked meanwhile', Main.sessionMode.isLocked, _asks]
+# 7. the real asking, on this shell's own bus, where nothing answers for systemd: it must fail quietly
+js { delete _i._askForSimCode; _i._askForSimCode(); }
+sleep 1
+# 8. back to the phone's own modem
+js { delete _i._modem; delete _i._prop; }
+print ['live again', _i._label.text, _i._simWantsCode()]
