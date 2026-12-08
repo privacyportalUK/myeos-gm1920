@@ -339,6 +339,7 @@ LOCAL_TESTS = [
     ["sh", "pmaports/main/myeos-modem/test-data-back.sh"],
     ["sh", "pmaports/main/myeos-modem/test-carrier-switch.sh"],
     [sys.executable, "pmaports/main/myeos-call-audio/call-audio", "--selftest"],
+    [sys.executable, "pmaports/main/myeos-call-audio/alert-slider", "--selftest"],
     [sys.executable, "pmaports/main/myeos-modem/ims-settings", "--selftest"],
     # the call screen's logic, where there is a JavaScript to run it with (the phone has gjs)
     *([["node", "pmaports/main/myeos-call-audio/test-call-screen.js"]] if shutil.which("node") else []),
@@ -373,6 +374,7 @@ run "report.py --selftest" python3 tools/upgrade/report.py --selftest
 run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest
 run "call-audio --selftest" python3 pmaports/main/myeos-call-audio/call-audio --selftest
+run "alert-slider --selftest" python3 pmaports/main/myeos-call-audio/alert-slider --selftest
 run "ims-settings --selftest" python3 pmaports/main/myeos-modem/ims-settings --selftest
 run "test-call-screen.js (gjs)" gjs -m pmaports/main/myeos-call-audio/test-call-screen.js
 for c in pmaports/main/myeos-slot pmaports/main/myeos-boost tools/android/vendor-extra/myeos-carrier; do

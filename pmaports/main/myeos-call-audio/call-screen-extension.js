@@ -63,8 +63,10 @@ const FAR_MS = 350;
 // as the shell: off again this long after a notification lit the lock screen
 const LOCKED_ON_MS = 10 * 1000;
 
+// log(), which the other MyeOS extensions use: nothing this said with the
+// console's functions was found in the journal
 function say(text) {
-    console.log(`call-screen@myeos: ${text}`);
+    log(`call-screen@myeos: ${text}`);
 }
 
 export default class CallScreenExtension extends Extension {
@@ -84,6 +86,7 @@ export default class CallScreenExtension extends Extension {
 
         if (!this._patch())
             return;
+        say('watching for calls');
         this._watchModems();
         this._watchSpeaker();
         this._watchSensor();
@@ -96,7 +99,7 @@ export default class CallScreenExtension extends Extension {
         if (!pm || typeof pm._doSystemAction !== 'function' || typeof pm._turnOffScreen !== 'function' ||
             typeof pm._turnOnScreen !== 'function' || typeof pm.powerButtonEvent !== 'function' ||
             !pm._displayConfigProxy) {
-            console.warn('call-screen@myeos: this shell\'s power manager is not the one this was written for; doing nothing');
+            say('this shell\'s power manager is not the one this was written for; doing nothing');
             return false;
         }
         this._pm = pm;
@@ -235,7 +238,7 @@ export default class CallScreenExtension extends Extension {
                 // locked, and lit for the call: off again as after a notification
                 pm._screenOnForNotificationTimeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, LOCKED_ON_MS, () => {
                     delete pm._screenOnForNotificationTimeout;
-                    pm._turnOffScreen(500).catch(e => console.warn(`call-screen@myeos: ${e.message}`));
+                    pm._turnOffScreen(500).catch(e => say(`${e.message}`));
                     return GLib.SOURCE_REMOVE;
                 });
             }
@@ -257,7 +260,7 @@ export default class CallScreenExtension extends Extension {
             return;
         this._offByUs = true;
         say('at the ear: screen off');
-        pm._turnOffScreen(150).catch(e => console.warn(`call-screen@myeos: ${e.message}`));
+        pm._turnOffScreen(150).catch(e => say(`${e.message}`));
     }
 
     _screenOn() {
@@ -266,7 +269,7 @@ export default class CallScreenExtension extends Extension {
         say('screen on again');
         this._turningOn = true;
         pm._turnOnScreen()
-            .catch(e => console.warn(`call-screen@myeos: ${e.message}`))
+            .catch(e => say(`${e.message}`))
             .finally(() => (this._turningOn = false));
     }
 
@@ -279,13 +282,17 @@ export default class CallScreenExtension extends Extension {
                     this._manager = Gio.DBusObjectManagerClient.new_for_bus_finish(res);
                 } catch (e) {
                     if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                        console.warn(`call-screen@myeos: no ModemManager: ${e.message}`);
+                        say(`no ModemManager: ${e.message}`);
                     return;
                 }
                 this._managerIds = [
                     this._manager.connect('object-added', (_m, obj) => this._modemAdded(obj)),
                     this._manager.connect('interface-added', (_m, obj) => this._modemAdded(obj)),
                     this._manager.connect('object-removed', (_m, obj) => this._modemRemoved(obj.get_object_path())),
+                    // a modem whose SIM waits for its PIN has no calls yet; they come with a
+                    // change of its state, and at the first start with a locked SIM nothing
+                    // told this of them (8 December 2026: a call went unseen)
+                    this._manager.connect('interface-proxy-properties-changed', (_m, obj) => this._modemAdded(obj)),
                     this._manager.connect('notify::name-owner', () => {
                         if (!this._manager.name_owner) {
                             for (const path of [...this._voices.keys()])
@@ -295,6 +302,14 @@ export default class CallScreenExtension extends Extension {
                 ];
                 for (const obj of this._manager.get_objects())
                     this._modemAdded(obj);
+                // and looked for now and then, for as long as none is known
+                this._modemId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 15, () => {
+                    if (this._manager && this._voices.size === 0) {
+                        for (const obj of this._manager.get_objects())
+                            this._modemAdded(obj);
+                    }
+                    return GLib.SOURCE_CONTINUE;
+                });
             });
     }
 
@@ -313,6 +328,7 @@ export default class CallScreenExtension extends Extension {
                 this._callRemoved(call);
         });
         this._voices.set(modem, {voice, id});
+        say('a modem that can do calls');
         // the calls it has already
         voice.call('ListCalls', null, Gio.DBusCallFlags.NONE, -1, this._cancel, (proxy, res) => {
             try {
@@ -321,7 +337,7 @@ export default class CallScreenExtension extends Extension {
                     this._callAdded(modem, call);
             } catch (e) {
                 if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                    console.warn(`call-screen@myeos: the modem's calls could not be listed: ${e.message}`);
+                    say(`the modem's calls could not be listed: ${e.message}`);
             }
         });
     }
@@ -358,6 +374,7 @@ export default class CallScreenExtension extends Extension {
                 const read = () => {
                     const state = proxy.get_cached_property('State');
                     entry.state = state ? state.unpack() : 0;
+                    say(`a call in state ${entry.state}`);
                     this._sync();
                 };
                 entry.ids.push(proxy.connect('g-properties-changed', read));
@@ -365,6 +382,7 @@ export default class CallScreenExtension extends Extension {
                     if (signal !== 'StateChanged')
                         return;
                     entry.state = params.deepUnpack()[1];
+                    say(`the call is now in state ${entry.state}`);
                     this._sync();
                 }));
                 read();
@@ -394,7 +412,10 @@ export default class CallScreenExtension extends Extension {
                 }
                 const read = () => {
                     const state = this._audio.get_cached_property('SpeakerState');
-                    this._speaker = !!(state && state.unpack());
+                    const speaker = !!(state && state.unpack());
+                    if (speaker !== this._speaker)
+                        say(speaker ? 'on the loudspeaker' : 'off the loudspeaker');
+                    this._speaker = speaker;
                     this._sync();
                 };
                 this._audioIds = [
@@ -435,6 +456,7 @@ export default class CallScreenExtension extends Extension {
         if (near) {
             if (!this._near) {
                 this._near = true;
+                say('the sensor is covered');
                 this._sync();
             }
             return;
@@ -445,6 +467,7 @@ export default class CallScreenExtension extends Extension {
             this._farId = 0;
             this._near = false;
             this._woken = false;
+            say('the sensor is uncovered');
             this._sync();
             return GLib.SOURCE_REMOVE;
         });
@@ -462,6 +485,7 @@ export default class CallScreenExtension extends Extension {
             this._woken = false;
             if (this._claimed) {
                 this._claimed = false;
+                say('the proximity sensor is let go');
                 this._sensor.call('ReleaseProximity', null, Gio.DBusCallFlags.NONE, -1, null, null);
             }
             return;
@@ -471,7 +495,7 @@ export default class CallScreenExtension extends Extension {
                 proxy.call_finish(res);
             } catch (e) {
                 if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                    console.warn(`call-screen@myeos: no proximity sensor for this call: ${e.message}`);
+                    say(`no proximity sensor for this call: ${e.message}`);
                 return;
             }
             // no longer wanted by the time it was given
@@ -480,6 +504,7 @@ export default class CallScreenExtension extends Extension {
                 return;
             }
             this._claimed = true;
+            say('the proximity sensor is asked for');
             // what it reads now: the value kept is from before the claim
             proxy.call('org.freedesktop.DBus.Properties.Get',
                 new GLib.Variant('(ss)', [SENSOR_NAME, 'ProximityNear']),
@@ -496,11 +521,11 @@ export default class CallScreenExtension extends Extension {
 
     disable() {
         this._cancel?.cancel();
-        for (const id of [this._keepId, this._farId, this._endId]) {
+        for (const id of [this._keepId, this._farId, this._endId, this._modemId]) {
             if (id)
                 GLib.source_remove(id);
         }
-        this._keepId = this._farId = this._endId = 0;
+        this._keepId = this._farId = this._endId = this._modemId = 0;
 
         const lit = this._offByUs;
         this._claim(false);

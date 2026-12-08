@@ -1,0 +1,128 @@
+#!/usr/bin/python3
+"""alert-slider: the switch on the phone's side sets ring, vibrate or silent,
+the right way up.
+
+The slider has three positions: ring at the bottom, vibrate in the middle,
+silent at the top. feedbackd's own handler (fbd-alert-slider) reads it from
+the kernel, where the phone's device tree has it upside down: it calls the
+pin that is closed at the bottom "Silent" and the one that is closed at the
+top "Ring". So with the slider at ring the phone was on "silent": no ring
+tone, no vibration, no taps from the keyboard (found on 8 December 2026,
+when the owner, slider at the bottom, had no ring; the phone's Android
+kernel reads the same three pins as down, middle and up: docs/CALLS.md).
+
+This takes that handler's place until the device tree is put right: it
+reads the same input device and sets feedbackd's profile by what the
+positions really are. The package masks fbd-alert-slider.
+
+  alert-slider              run (a user service starts it with the session)
+  alert-slider --now        say what the slider reads and what that means
+  alert-slider --selftest
+"""
+import fcntl
+import os
+import struct
+import subprocess
+import sys
+import time
+
+DEVICE = "/dev/input/by-path/platform-alert-slider-event"
+EV_ABS = 3
+ABS_SND_PROFILE = 0x22
+EVIOCGABS = 0x80184540          # read an axis's state: struct input_absinfo, six ints
+EVENT = struct.Struct("qqHHi")  # struct input_event on a 64-bit system
+
+# What the kernel reports for a position, and the feedback profile that
+# position stands for. The kernel's own names are the other way round.
+PROFILES = {0: "full", 1: "quiet", 2: "silent"}
+PLACES = {0: "at the bottom: ring", 1: "in the middle: vibrate", 2: "at the top: silent"}
+
+
+def profile_for(value):
+    """The feedback profile for what the kernel reports, or None for a value it has no place for"""
+    return PROFILES.get(value)
+
+
+def changes(data):
+    """The slider's values in a run of input events, in order"""
+    out = []
+    for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+        _sec, _usec, kind, code, value = EVENT.unpack_from(data, i)
+        if kind == EV_ABS and code == ABS_SND_PROFILE:
+            out.append(value)
+    return out
+
+
+def read_now(fd):
+    buf = bytearray(24)
+    fcntl.ioctl(fd, EVIOCGABS + ABS_SND_PROFILE, buf)
+    return struct.unpack("6i", buf)[0]
+
+
+def set_profile(name):
+    subprocess.run(["gsettings", "set", "org.sigxcpu.feedbackd", "profile", name], check=False)
+
+
+def open_device():
+    # the device is there before the session; a little patience for a slow start all the same
+    for _ in range(30):
+        try:
+            return os.open(DEVICE, os.O_RDONLY)
+        except OSError:
+            time.sleep(1)
+    return os.open(DEVICE, os.O_RDONLY)
+
+
+def run():
+    fd = open_device()
+    value = read_now(fd)
+    last = None
+    while True:
+        name = profile_for(value)
+        if name and name != last:
+            print("alert-slider: the slider is %s" % PLACES[value], flush=True)
+            set_profile(name)
+            last = name
+        data = os.read(fd, EVENT.size * 16)
+        got = changes(data)
+        if got:
+            value = got[-1]
+
+
+def selftest():
+    def event(kind, code, value):
+        return EVENT.pack(0, 0, kind, code, value)
+    checks = [
+        ("the bottom is ring", profile_for(0) == "full"),
+        ("the middle is vibrate", profile_for(1) == "quiet"),
+        ("the top is silent", profile_for(2) == "silent"),
+        ("a value with no place is left alone", profile_for(7) is None),
+        ("the slider's events are picked out, in order",
+         changes(event(0, 0, 0) + event(EV_ABS, ABS_SND_PROFILE, 1) + event(0, 0, 0) +
+                 event(EV_ABS, 0x00, 5) + event(1, 30, 1) + event(EV_ABS, ABS_SND_PROFILE, 2)) == [1, 2]),
+        ("a cut event at the end is left out", changes(event(EV_ABS, ABS_SND_PROFILE, 1) + b"\0" * 10) == [1]),
+        ("nothing in, nothing out", changes(b"") == []),
+        ("every place has its words", set(PLACES) == set(PROFILES)),
+    ]
+    bad = [name for name, ok in checks if not ok]
+    for name in bad:
+        print("FAIL: " + name)
+    print("alert-slider selftest: %d of %d passed" % (len(checks) - len(bad), len(checks)))
+    return 1 if bad else 0
+
+
+def main():
+    if "--selftest" in sys.argv[1:]:
+        return selftest()
+    if "--now" in sys.argv[1:]:
+        fd = os.open(DEVICE, os.O_RDONLY)
+        value = read_now(fd)
+        print("the kernel reports %d: the slider is %s (profile \"%s\")" % (
+            value, PLACES.get(value, "nowhere known"), profile_for(value)))
+        return 0
+    run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

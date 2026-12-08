@@ -12,6 +12,17 @@ where things stand now.
   a rollback puts `/usr` back whole and so undoes those as well, and `rollback` now shows the list
   before it asks. That night it was `myeos-call-audio`, MyeOS's ModemManager, `myeos-modem` 1-r10 and
   `myeos-branding` 1-r8 (`docs/UPGRADE.md`, "rollback").
+- The alert slider was read upside down (8 December, night): the device tree calls the pin that is
+  closed at the bottom "Silent", so with the slider at ring the phone had no ring tone, vibration or
+  keyboard taps since feedbackd began to follow the slider that day. `alert-slider` in
+  `myeos-call-audio` 1-r3 reads it the right way up, in place of feedbackd's handler (masked); the
+  device tree is still to be put right (`docs/CALLS.md`).
+- The screen during a call, tried (8 December, night): it stays on through a call and locks again
+  after it. It does not go off at the ear: the proximity sensor (an STK2232 behind the display, read
+  by the sensor hub) reports "far" whatever covers it; why is not known. The first try saw no call
+  because the SIM was still locked when the extension started; it looks again now. Restarting the
+  session twice within a minute switched the shell fixes and all extensions off; put back
+  (`docs/CALLS.md`).
 - The screen during a call (8 December, late; written, not yet tried on the phone): `call-screen@myeos`
   in `myeos-call-audio` 1-r2, switched on by `myeos-power` 1-r10. While a call rings or is up the
   screen no longer turns off and locks for want of a touch (it may dim) and the phone does not

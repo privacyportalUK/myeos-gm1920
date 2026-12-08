@@ -82,7 +82,7 @@ but nobody has used it by hand.
 | Low Power Mode | The Power Saver switch slows the big cores and the GPU, dims the screen, locks after 30 s. On by itself at 20 % and 10 %, off past 80 %. See `docs/POWER.md` | Measured: about 800 mA less with eight cores busy |
 | Auto-lock | Quick settings tile: lock after 30 s to 30 min, or never | Checked from the system, not yet used by the owner |
 | Sensors and rotation | Accelerometer, light, proximity, compass through the SLPI; portrait and both landscape sides, Auto Rotate toggle | Rotation confirmed by the owner |
-| Haptics | New `aw8697` driver; keyboard and PIN pad taps; Keyboard Haptics toggle. The alert slider on the phone's side decides: at the top ("silent") there are none, in the middle vibration and taps, at the bottom the ring tone as well (`fbd-alert-slider` sets feedbackd's profile from it; on 8 December it stood at the top and the owner missed the taps) | Confirmed by the owner, before the slider was known to count |
+| Haptics | New `aw8697` driver; keyboard and PIN pad taps; Keyboard Haptics toggle. The alert slider on the phone's side decides: at the top there are none, in the middle vibration and taps, at the bottom the ring tone as well. The device tree has the slider upside down, so from the upgrade of 8 December until that night the phone was silent with the slider at ring; `alert-slider` (`myeos-call-audio` 1-r3) reads it the right way up | Confirmed by the owner before the upgrade; not yet again since the slider's fix |
 | Lock screen | Starts straight into the owner's session, locked. Number pad for numeric passwords, keyboard otherwise and in landscape. See `docs/SECURITY.md` | Confirmed by the owner |
 | Sound | Speaker, earpiece and both microphones for apps, as four profiles. Earpiece and second microphone need kernel patches 0042 and 0043 | Measured by playing and recording; confirmed by the owner by ear |
 | Back cameras | Main (IMX586) and telephoto (S5K3M5), up to 2048x1536 at 30 frames a second; focus motor on the main one. Need kernel patches 0044 to 0051 | Frame rates through PipeWire; photos looked at |
@@ -153,8 +153,10 @@ Each is described in `docs/FAULTS.md`.
    release 20 built against the upgraded phone's libraries; then a clean
    image from this repository.
 3. Suspend.
-4. Calls: the screen during a call (`call-screen@myeos`, installed, not
-   yet tried: at the ear, on the loudspeaker, from the lock screen); a call
+4. Calls: the proximity sensor, which never reads "near", so the screen
+   stays on at the ear (`docs/CALLS.md`, "The screen during a call"; the
+   rest of `call-screen@myeos` works); the ring, not yet heard since the
+   slider's fix; the slider's pins in the device tree; a call
    after a start with `myeos-modem` 1-r11, and the caller's
    number in MyeOS Android; the ModemManager patch upstream; the ring and
    the vibration with the alert slider off "silent"; then mute during a

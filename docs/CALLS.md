@@ -300,7 +300,7 @@ five minutes, until `systemctl restart 81voltd`; it was registered again
 26 s after that. A start of the phone does not have the problem. After
 any restart of ModemManager on a running phone, restart 81voltd.
 
-## The screen during a call (8 December 2026, written, not yet tried)
+## The screen during a call (8 December 2026)
 
 The shell turns the screen off and locks after a while without a touch:
 after the time the Auto-lock tile sets, and after ten seconds on the lock
@@ -344,11 +344,65 @@ What decides is in one small file without the shell in it
 (`call-screen-logic.js`), and `test-call-screen.js` checks it, 19 cases,
 under node and under gjs (`tools/check.py`, on the phone too).
 
-**Not yet tried.** An extension is loaded when the session starts, so
-nothing of this has run on the phone: the first call after the next start
-is its first. Not known until then: whether the sensor's reading follows
-the ear well enough, and how the shell's own power manager takes being
-steered.
+**Tried that night, with the owner calling.**
+
+- *It stays on.* On a call answered from the lock screen the shell's
+  ten-second timer asked for its blank twice and was held back twice ("a
+  call is up: no 'idle-blank' for want of a touch"); the owner's power
+  button turned the screen off and on again as it should; and when the
+  call ended the blank that had been held came at once, with the lock.
+- *It does not go off at the ear: the proximity sensor never says
+  "near".* The extension asks for the sensor as soon as a call is up, and
+  iio-sensor-proxy has one. It is a Sensortek STK2232 behind the display,
+  read by the phone's sensor hub (the SLPI, with Qualcomm's own firmware;
+  Linux has no driver of its own for it and asks through libssc). The hub
+  finds it, takes the request, and reports "far", and goes on reporting
+  "far" with the phone at the ear and with a hand over the whole screen
+  (touches all over the screen were recorded at the same moments). The
+  light sensor of the same chip works. Its settings files are there, the
+  proximity thresholds among them. **Why it never reads "near" is not
+  known**, and until it does the screen stays on at the ear. Next: whether
+  it works in MyeOS Android on this phone, which uses the same hub.
+- *The first try saw no call at all.* That start began with the SIM
+  waiting for its PIN, when the modem has no calls interface yet, and
+  nothing told the extension of it afterwards. It now also looks again at
+  every change of the modem's state and every 15 s while it has none
+  (1-r3; not yet tried with a locked SIM). And what it says is said with
+  `log()`: nothing it said with the console's functions reached the
+  journal.
+
+**Two things to know when working on it.** Extension code is loaded when
+the session starts: `sudo systemctl restart gdm` starts a new session
+without touching the modem, so the SIM stays unlocked. But a second
+restart within a minute of the first is taken for a crash: the guard
+switches the shell fixes off (`40-myeos-shell-fixes.conf.off`), GNOME
+switches every extension off (`org.gnome.shell disable-user-extensions`),
+and gdm may show its login screen instead of logging in. All three
+happened that night and were put back by hand.
+
+## The alert slider was read upside down (8 December 2026)
+
+The switch on the phone's side has three positions: ring at the bottom,
+vibrate in the middle, silent at the top. feedbackd sets its profile from
+it since the upgrade of that day (`fbd-alert-slider`), and the phone had
+no ring tone, no vibration and no taps from the keyboard since. The owner
+had the slider at the bottom.
+
+The phone's device tree has the three pins the wrong way round: it calls
+the pin that is closed at the bottom "Silent" (value 0) and the one that
+is closed at the top "Ring" (value 2). The phone's Android kernel reads
+the same three pins as down, middle and up (`tri_state_key.c`: the first
+pin low is "down"). So with the slider at ring the kernel said silent.
+
+`alert-slider` in `myeos-call-audio` (1-r3) takes the handler's place: it
+reads the same input device and sets the profile by what the positions
+really are (0 ring, 1 vibrate, 2 silent), and the package masks
+`fbd-alert-slider.service`. Started on the running phone: "the slider is
+at the bottom: ring", profile "full". The device tree itself is still
+wrong and is to be put right with the next kernel work; then this goes.
+
+Not yet heard by the owner: a ring at a call. Not tried: the top
+position, whose pin has not been seen to close.
 
 ## The caller's number (8 December 2026)
 
