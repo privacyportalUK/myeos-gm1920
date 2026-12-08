@@ -87,7 +87,7 @@ row was checked.
 | Warp charging | - | P (works with a Warp adapter: about 2.7 A into the battery against 1.95 A without, a kernel module in `tools/warp/` loaded at start-up; the lock screen shows the level to 0.1 % and "Warp charging"; see `docs/WARP.md`) |
 | Auto-lock | - | Y (quick settings tile: screen off and locked after 30 s to 30 min, or never; Low Power Mode keeps a time you chose; see `docs/POWER.md`. Not yet used by the owner) |
 | Mobile signal in the top bar | - | Y (5G, 4G, 3G or 2G with up to five bars, live, or No signal, No SIM, SIM locked, SOS, Off; 5G only while really on 5G; replaces GNOME's cellular icon; see `docs/CELLULAR.md`) |
-| 5G | - | P (connected for the first time on 8 December 2026, on Three's network: a 5G leg on band n78 during a download, kept through one of 90 s at 46 Mbit/s. Tested in one place with a weak 5G signal, where 4G alone is nearly as fast; the SDX50M is brought up and linked to the main modem at every start. See `docs/5G.md`) |
+| 5G | - | P (connected for the first time on 8 December 2026, on Three's network: a 5G leg on band n78 during a download, kept through one of 90 s at 46 Mbit/s. Tested in one place with a weak 5G signal, where 4G alone is nearly as fast; the SDX50M is brought up and linked to the main modem at every start. MyeOS Android on slot B connects to 5G there too. See `docs/5G.md`) |
 | Second system | - | Y (MyeOS Android, LineageOS 24, on slot B; a tile on each side restarts into the other in about 20 s. See `docs/MYEOS-ANDROID.md`) |
 | Suspend | - | N (switched off; see STATUS.md) |
 

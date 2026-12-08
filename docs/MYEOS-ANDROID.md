@@ -1248,9 +1248,24 @@ again, and three switches at most. The files' names come from the same
 - **In Android** (build of 8 December, installed with `--update`): the
   service runs in its domain with no denial, waits for the SIM's PIN and
   says so; run by hand, `status` shows the modem on `H3G_UK_Commercial`
-  there, which is why Android had no 5G. What it does after the PIN, and
-  whether Android then gets a 5G leg, had not been seen when this was
-  written: the phone was left at the PIN screen.
+  there, which is why Android had no 5G.
+- **After the PIN, Android has 5G.** The owner typed the PIN two hours
+  after the start:
+
+  | Time | What |
+  |---|---|
+  | 06:54:55 | "the SIM has its PIN; waiting for the modem to be on the network" |
+  | 06:55:05 | "the SIM is unlocked", then "modem chose H3G_UK_Commercial; using ROW_Commercial instead" |
+  | 06:55:36 | "modem uses ROW_Commercial" |
+
+  The radio then reported "isNrAvailable = true", "isEnDcAvailable = true"
+  and "isDcNrRestricted = false", where all three had been false, and
+  Android's status bar was told "NR_NSA". A download of 100 MB took 17.6 s
+  (47.5 Mbit/s) with a 5G level of −110 to −111 dBm in every sample, which
+  went 8 s after the download. No denial was logged for the service. This
+  is the first 5G connection in MyeOS Android, on Three's network, in the
+  place where MyeOS Linux has it. Not seen: the "5G" sign on the screen
+  itself (the screen was off).
 - **Its lines in Android's log** (tag `myeos-carrier`) are gone within a
   minute at a start: the main log holds 256 KiB and a start fills it.
   `logcat -s myeos-carrier` running from before shows them.

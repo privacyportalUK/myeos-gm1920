@@ -8,6 +8,11 @@ where things stand now.
 
 ## 8 December 2026
 
+- MyeOS Android connects to 5G (8 December): after the SIM's PIN `myeos-carrier` put `ROW_Commercial`
+  in place of Three's own file (30 s from the switch to "modem uses ROW_Commercial"), the radio
+  reported 5G available where it had not, and a download of 100 MB ran at 47.5 Mbit/s with a 5G level
+  of −110 to −111 dBm throughout. No denial for the service. The first 5G connection in MyeOS Android
+  (`docs/MYEOS-ANDROID.md`, "The carrier file that allows 5G").
 - The carrier file's switch for MyeOS Android (8 December): `myeos-carrier`, a small program on
   Android's vendor partition that speaks to the modem itself (QMI over QRTR) and puts `ROW_Commercial`
   in place of the file the modem picks by the SIM, as `carrier-config` does in MyeOS Linux. Tried on
