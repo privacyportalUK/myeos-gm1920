@@ -1243,9 +1243,14 @@ PIN.
 
 **Decided by the owner on 8 December 2026:** it stays a development build,
 with both switches on, while 5G and calls on Android are still worked on
-through adb's root shell. Which computers are accepted on the phone has not
-been read yet (it needs Android running); it is to be looked at when the
-phone is next in Android.
+through adb's root shell.
+
+Read on the phone that evening, in MyeOS Android (build 20261208) as root
+over adb: 1 computer accepted, the Mac this work is done from. USB debugging
+on, wireless debugging off, root over adb on, SELinux enforcing. The allowed
+connection time is not set, which leaves the 7 days above. `/data/misc/adb`
+holds `adb_keys` and `adb_temp_keys.xml`. The list is worth reading again
+before a release build, and after any other computer has been connected.
 
 A release build, when that work is done, would be:
 

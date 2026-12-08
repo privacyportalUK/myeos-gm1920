@@ -8,6 +8,10 @@ where things stand now.
 
 ## 8 December 2026
 
+- Which computers MyeOS Android's adb accepts (8 December): read on the phone in Android (build
+  20261208) as root over adb. 1 computer, the Mac this work is done from; USB debugging on, wireless
+  debugging off, root over adb on, SELinux enforcing, the allowed connection time not set, so the
+  default of 7 days (`docs/MYEOS-ANDROID.md`, "A development build: what is open and what is not").
 - Why incoming calls did not ring, and a patched ModemManager (8 December): the modem reports an
   incoming call over 4G from a withheld number, which is what the calling phone turned out to be
   doing, without the remote party number, and ModemManager dropped every such report
