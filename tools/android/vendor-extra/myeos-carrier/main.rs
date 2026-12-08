@@ -11,19 +11,40 @@
 //   myeos-carrier run [SECONDS]   wait for the SIM, then put WANT in place of any
 //                                 file in REPLACE and keep watch for SECONDS
 //                                 (default 600): what init starts
-//   myeos-carrier status          the SIM, the network, the carrier files; changes nothing
+//   myeos-carrier status          the SIM, the network, the carrier files, how many
+//                                 IMS settings can be read; changes nothing
+//   myeos-carrier ims save FILE   for trying the IMS part by hand: keep the modem's
+//   myeos-carrier ims apply FILE  IMS settings in FILE; write the ones that differ
+//                                 from FILE back ("run" keeps them in memory)
 //
-// WANT and REPLACE come from carrier.conf (/vendor/etc/myeos on Android,
+// WANT, REPLACE and CARRY_IMS come from carrier.conf (/vendor/etc/myeos on Android,
 // /etc/myeos on MyeOS Linux, where this runs too, for testing).
 //
 // How it talks: QMI over QRTR, the router between the phone's processors. The
 // modem is node 0. Its services are found by asking the name service (a
 // NEW_LOOKUP to the control port), and a QMI message is a 7-byte header
 // (kind, transaction, message, length) and a list of type-length-value fields,
-// sent as one datagram. Three services are used: UIM (is the SIM waiting for
-// its PIN), NAS (is the modem on the network) and PDC (the carrier files).
+// sent as one datagram. Four services are used: UIM (is the SIM waiting for
+// its PIN), NAS (is the modem on the network), PDC (the carrier files) and
+// IMS settings (the operator's settings for calls).
 // A PDC request is acknowledged at once and answered later in an indication
 // that carries the request's token.
+//
+// The operator's settings for calls are kept. A carrier file is the radio
+// policy, which is why it is replaced, and the operator's IMS settings: how
+// the modem registers for calls over 4G and how it reads a call's messages.
+// WANT has only general ones, and with those every caller was "unknown" on
+// Three: Three sends the caller's number as a local one marked
+// "phone-context=three.co.uk", which the modem takes only with Three's own
+// settings (docs/CALLS.md, "The caller's number"). So the IMS settings of the
+// file the modem chose are read just before it is replaced (the IMS settings
+// service, 18: a client is bound to the first SIM, each settings group has a
+// "get" and a "set" message, and a field of a "get" answer is the "set"
+// request's field one lower), and the ones that differ are written back on
+// the round after WANT was activated: the modem takes some seconds to put a
+// file's own settings in place, and a write before that is lost. What
+// ims-settings and carrier-config do in MyeOS Linux. CARRY_IMS="no" in
+// carrier.conf leaves calls on WANT's settings.
 //
 // What it learnt from MyeOS Linux on 8 December 2026: a switch made while the
 // SIM waits for its PIN is only left pending, and one made in the seconds after
@@ -49,6 +70,7 @@ const MODEM: u32 = 0;
 const SVC_NAS: u32 = 3;
 const SVC_UIM: u32 = 11;
 const SVC_PDC: u32 = 36;
+const SVC_IMSS: u32 = 18;
 
 const QMI_REQUEST: u8 = 0;
 const QMI_RESPONSE: u8 = 2;
@@ -62,6 +84,28 @@ const PDC_LIST: u16 = 0x0024;
 const PDC_ACTIVATE: u16 = 0x0027;
 const PDC_GET_INFO: u16 = 0x0028;
 const PDC_SOFTWARE: u32 = 1;
+const IMSS_BIND: u16 = 0x0098;
+/// The IMS settings groups: each one's "get" message and its "set" message.
+/// The group that says which services are on is last: a change of it makes
+/// the modem register again.
+const IMS_GROUPS: [(u16, u16); 14] = [
+    (0x68, 0x67),
+    (0x6a, 0x69),
+    (0x6d, 0x6c),
+    (0x70, 0x6f),
+    (0x73, 0x72),
+    (0x75, 0x74),
+    (0x78, 0x77),
+    (0x7b, 0x7a),
+    (0x7e, 0x7d),
+    (0x81, 0x80),
+    (0x84, 0x83),
+    (0x87, 0x86),
+    (0x8d, 0x8c),
+    (0x90, 0x8f),
+];
+/// The first setting in a "get" answer; 0x02 is the result and 0x10 a detail of it.
+const IMS_FIRST_FIELD: u8 = 0x11;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -437,9 +481,168 @@ fn activate(q: &mut Qrtr, id: &[u8]) -> Res<()> {
     Ok(())
 }
 
-/// WANT and REPLACE from carrier.conf, which is written for the shell: KEY="value".
-fn settings() -> (String, Vec<String>) {
+/// Every field of a list of type-length-value fields, in order.
+fn all_fields(fields: &[u8]) -> Fields {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 3 <= fields.len() {
+        let len = u16::from_le_bytes([fields[i + 1], fields[i + 2]]) as usize;
+        if i + 3 + len > fields.len() {
+            break;
+        }
+        out.push((fields[i], fields[i + 3..i + 3 + len].to_vec()));
+        i += 3 + len;
+    }
+    out
+}
+
+type Fields = Vec<(u8, Vec<u8>)>;
+/// The modem's IMS settings: for each group ("get" message) its settings, or
+/// None for a group the modem does not give.
+type ImsSettings = Vec<(u16, Option<Fields>)>;
+
+fn ims_count(s: &ImsSettings) -> (usize, usize) {
+    let groups = s.iter().filter(|(_, f)| f.is_some()).count();
+    (groups, s.iter().map(|(_, f)| f.as_ref().map(|f| f.len()).unwrap_or(0)).sum())
+}
+
+/// Read every IMS settings group.
+fn ims_read(q: &mut Qrtr) -> Res<ImsSettings> {
+    let port = lookup(SVC_IMSS)?;
+    // this client's requests are for the first SIM, as Android's radio service says of its own
+    q.call(port, IMSS_BIND, &tlv(0x01, &0u32.to_le_bytes()), None)?;
+    let mut out = Vec::new();
+    let mut silent = 0;
+    for (get, _) in IMS_GROUPS {
+        match q.call(port, get, &[], None) {
+            Ok(r) => out.push((get, Some(all_fields(&r).into_iter().filter(|(t, _)| *t >= IMS_FIRST_FIELD).collect()))),
+            Err(e) => {
+                // a group this modem does not have is refused at once; one that is not answered costs 8 s
+                if e.contains("no answer") {
+                    silent += 1;
+                    if silent >= 2 {
+                        return Err("the IMS settings service does not answer".into());
+                    }
+                }
+                out.push((get, None));
+            }
+        }
+    }
+    if ims_count(&out).0 == 0 {
+        return Err("the modem gave no IMS settings group".into());
+    }
+    Ok(out)
+}
+
+/// The kept settings that the modem has otherwise now, by "set" message.
+fn ims_differences(kept: &ImsSettings, now: &ImsSettings) -> Vec<(u16, Fields)> {
+    let mut out = Vec::new();
+    for (get, fields) in kept {
+        let (Some(fields), Some((_, Some(present)))) = (fields, now.iter().find(|(g, _)| g == get)) else {
+            continue;
+        };
+        let differ: Fields = fields
+            .iter()
+            .filter(|(t, v)| present.iter().find(|(pt, _)| pt == t).map(|(_, pv)| pv) != Some(v))
+            .cloned()
+            .collect();
+        let set = IMS_GROUPS.iter().find(|(g, _)| g == get).map(|(_, s)| *s);
+        if let (false, Some(set)) = (differ.is_empty(), set) {
+            out.push((set, differ));
+        }
+    }
+    out
+}
+
+/// A "set" request for some settings of a group: each goes out one lower than it was read.
+fn ims_set_request(fields: &Fields) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (t, v) in fields {
+        body.extend(tlv(t - 1, v));
+    }
+    body
+}
+
+/// Write the kept settings that differ, a group a message, and read again.
+/// How many were written, and how many still differ.
+fn ims_write(q: &mut Qrtr, kept: &ImsSettings) -> Res<(usize, usize)> {
+    let port = lookup(SVC_IMSS)?;
+    let diffs = ims_differences(kept, &ims_read(q)?);
+    if diffs.is_empty() {
+        return Ok((0, 0));
+    }
+    let mut written = 0;
+    for (set, fields) in &diffs {
+        match q.call(port, *set, &ims_set_request(fields), None) {
+            Ok(_) => written += fields.len(),
+            Err(e) => log(&format!("an IMS settings group was not taken: {e}")),
+        }
+    }
+    let left = ims_differences(kept, &ims_read(q)?).iter().map(|(_, f)| f.len()).sum();
+    Ok((written, left))
+}
+
+/// IMS settings as text, a setting a line: group, field, value in hex; "-" for a group not given.
+fn ims_to_text(s: &ImsSettings) -> String {
+    let mut out = String::new();
+    for (get, fields) in s {
+        match fields {
+            None => out.push_str(&format!("{get:02x} -\n")),
+            Some(fields) => {
+                for (t, v) in fields {
+                    let hex: String = v.iter().map(|b| format!("{b:02x}")).collect();
+                    out.push_str(&format!("{get:02x} {t:02x} {hex}\n"));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn ims_from_text(text: &str) -> ImsSettings {
+    let mut out: ImsSettings = Vec::new();
+    for line in text.lines() {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let Some(get) = w.first().and_then(|g| u16::from_str_radix(g, 16).ok()) else { continue };
+        if !out.iter().any(|(g, _)| *g == get) {
+            out.push((get, None));
+        }
+        let Some(t) = w.get(1).and_then(|t| u8::from_str_radix(t, 16).ok()) else { continue };
+        let hex = w.get(2).copied().unwrap_or("");
+        let value: Vec<u8> = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()).collect();
+        if let Some((_, fields)) = out.iter_mut().find(|(g, _)| *g == get) {
+            fields.get_or_insert_with(Vec::new).push((t, value));
+        }
+    }
+    out
+}
+
+/// "ims save FILE" and "ims apply FILE": the IMS part by hand.
+fn ims(what: &str, path: &str) -> Res<()> {
+    let mut q = Qrtr::open()?;
+    match what {
+        "save" => {
+            let s = ims_read(&mut q)?;
+            fs::write(path, ims_to_text(&s)).map_err(|e| format!("{path}: {e}"))?;
+            let (groups, n) = ims_count(&s);
+            println!("kept {groups} groups, {n} settings");
+        }
+        _ => {
+            let kept = ims_from_text(&fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?);
+            let (n, left) = ims_write(&mut q, &kept)?;
+            println!("{n} settings written, {left} still differ");
+            if left > 0 {
+                return Err("not every setting was taken".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// WANT, REPLACE and CARRY_IMS from carrier.conf, which is written for the shell: KEY="value".
+fn settings() -> (String, Vec<String>, bool) {
     let mut want = String::from("ROW_Commercial");
+    let mut carry = true;
     let mut replace: Vec<String> =
         ["UK-VoLTE-Vodafone", "Telefonica_UK_Commercial", "H3G_UK_Commercial"].iter().map(|s| s.to_string()).collect();
     for path in ["/vendor/etc/myeos/carrier.conf", "/etc/myeos/carrier.conf"] {
@@ -450,12 +653,13 @@ fn settings() -> (String, Vec<String>) {
             match key.trim() {
                 "WANT" if !value.is_empty() => want = value.to_string(),
                 "REPLACE" => replace = value.split_whitespace().map(|s| s.to_string()).collect(),
+                "CARRY_IMS" => carry = value != "no",
                 _ => {}
             }
         }
         break;
     }
-    (want, replace)
+    (want, replace, carry)
 }
 
 fn status() -> Res<()> {
@@ -463,8 +667,15 @@ fn status() -> Res<()> {
     println!("SIM: {:?}", sim(&mut q)?);
     println!("on a network: {}", if registered(&mut q)? { "yes" } else { "no" });
     let f = files(&mut q)?;
-    let (want, replace) = settings();
+    let (want, replace, carry) = settings();
     println!("wanted: {want}; replaced: {}", replace.join(" "));
+    match ims_read(&mut q) {
+        Ok(s) => {
+            let (groups, n) = ims_count(&s);
+            println!("IMS settings: {groups} groups, {n} settings can be read; kept on {want}: {}", if carry { "yes" } else { "no" });
+        }
+        Err(e) => println!("IMS settings: {e}"),
+    }
     for c in &f.all {
         let mark = if Some(&c.id) == f.active.as_ref() {
             "active"
@@ -493,7 +704,7 @@ fn wait_for(secs: u64, every: u64, mut ok: impl FnMut() -> bool) -> bool {
 }
 
 fn run(watch: u64) -> Res<()> {
-    let (want, replace) = settings();
+    let (want, replace, carry) = settings();
 
     // The modem's services may not be there yet when Android has just started
     let mut said = false;
@@ -536,6 +747,10 @@ fn run(watch: u64) -> Res<()> {
     let until = Instant::now() + Duration::from_secs(watch);
     let mut switched = 0;
     let mut told = String::new();
+    // the settings for calls of the file the modem chose, and whether they are still to be written
+    let mut kept: Option<(String, ImsSettings)> = None;
+    let mut due = false;
+    let mut tries = 0;
     loop {
         match files(&mut q) {
             Ok(f) => {
@@ -550,18 +765,57 @@ fn run(watch: u64) -> Res<()> {
                         return Ok(());
                     }
                     log(&format!("modem chose {active}; using {want} instead"));
+                    if carry {
+                        match ims_read(&mut q) {
+                            Ok(s) => {
+                                let (groups, n) = ims_count(&s);
+                                log(&format!("kept {active}'s settings for calls ({groups} groups, {n} settings)"));
+                                kept = Some((active.clone(), s));
+                            }
+                            // a set kept at an earlier switch of this start is still the file's own
+                            Err(e) if kept.is_some() => {
+                                log(&format!("{active}'s settings for calls could not be read ({e}); using the ones kept before"))
+                            }
+                            Err(e) => log(&format!("{active}'s settings for calls could not be read ({e}); calls run on {want}'s")),
+                        }
+                    }
                     if let Err(e) = activate(&mut q, &w.id) {
                         log(&format!("the switch failed: {e}"));
                     }
                     switched += 1;
-                } else if !active.is_empty() && active != told {
-                    log(&format!("modem uses {active}"));
-                    told = active;
+                    due = kept.is_some();
+                    tries = 0;
+                } else {
+                    if !active.is_empty() && active != told {
+                        log(&format!("modem uses {active}"));
+                        told = active.clone();
+                    }
+                    if let (true, true, Some((from, s))) = (due, active == want, &kept) {
+                        match ims_write(&mut q, s) {
+                            Ok((n, 0)) => {
+                                log(&format!("{from}'s settings for calls are on {want} ({n} written, all read back as kept)"));
+                                due = false;
+                            }
+                            Ok((n, left)) => {
+                                tries += 1;
+                                log(&format!("{from}'s settings for calls did not all take ({n} written, {left} still differ)"));
+                            }
+                            Err(e) => {
+                                tries += 1;
+                                log(&format!("{from}'s settings for calls could not be written: {e}"));
+                            }
+                        }
+                        if due && tries >= 5 {
+                            log("five tries; the settings for calls are left as they are");
+                            due = false;
+                        }
+                    }
                 }
             }
             Err(e) => log(&format!("the carrier files could not be read: {e}")),
         }
-        if Instant::now() >= until {
+        // a switch on the last round: stay for its settings for calls, five minutes more at most
+        if Instant::now() >= until && (!due || Instant::now() >= until + Duration::from_secs(300)) {
             return Ok(());
         }
         sleep(Duration::from_secs(30));
@@ -573,13 +827,88 @@ fn main() {
     let r = match args.get(1).map(|s| s.as_str()) {
         Some("status") => status(),
         Some("run") => run(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(600)),
+        Some("ims") if matches!(args.get(2).map(|s| s.as_str()), Some("save" | "apply")) && args.len() == 4 => ims(&args[2], &args[3]),
         _ => {
-            let _ = writeln!(std::io::stderr(), "usage: myeos-carrier run [SECONDS] | status");
+            let _ = writeln!(std::io::stderr(), "usage: myeos-carrier run [SECONDS] | status | ims save FILE | ims apply FILE");
             exit(2);
         }
     };
     if let Err(e) = r {
         log(&e);
         exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn group(get: u16, fields: &[(u8, &[u8])]) -> (u16, Option<Fields>) {
+        (get, Some(fields.iter().map(|(t, v)| (*t, v.to_vec())).collect()))
+    }
+
+    #[test]
+    fn fields_are_read_in_order_and_a_cut_one_is_left_out() {
+        let mut body = tlv(0x02, &[0, 0, 0, 0]);
+        body.extend(tlv(0x11, b"audio"));
+        body.extend(tlv(0x12, &250u16.to_le_bytes()));
+        body.extend_from_slice(&[0x13, 9, 0, 1]);
+        let f = all_fields(&body);
+        assert_eq!(f.iter().map(|(t, _)| *t).collect::<Vec<_>>(), vec![0x02, 0x11, 0x12]);
+        assert_eq!(f[1].1, b"audio".to_vec());
+    }
+
+    #[test]
+    fn only_what_differs_is_written_and_one_lower() {
+        let kept = vec![
+            group(0x78, &[(0x11, b"audio"), (0x12, &[250, 0]), (0x14, b"conf@example.net")]),
+            group(0x8d, &[(0x11, &[0x4e, 0x64, 0, 0, 0, 0, 0, 0]), (0x12, b"example.net")]),
+            group(0x90, &[(0x11, &[1])]),
+            (0x68, None),
+        ];
+        let now = vec![
+            group(0x78, &[(0x11, b"audio"), (0x12, &[8, 7]), (0x14, b""), (0x1a, &[0])]),
+            group(0x8d, &[(0x11, &[0x40, 0x04, 0, 0, 0, 0, 0, 0]), (0x12, b"")]),
+            group(0x90, &[(0x11, &[1])]),
+            group(0x68, &[(0x11, &[1])]),
+        ];
+        let d = ims_differences(&kept, &now);
+        assert_eq!(d.iter().map(|(set, f)| (*set, f.len())).collect::<Vec<_>>(), vec![(0x77, 2), (0x8c, 2)]);
+        let body = ims_set_request(&d[0].1);
+        assert_eq!(all_fields(&body).iter().map(|(t, _)| *t).collect::<Vec<_>>(), vec![0x11, 0x13]);
+        assert_eq!(field(&body, 0x13), Some(&b"conf@example.net"[..]));
+    }
+
+    #[test]
+    fn nothing_differs_when_the_modem_has_the_kept_settings() {
+        let kept = vec![group(0x78, &[(0x12, &[250, 0])]), group(0x90, &[(0x11, &[1])])];
+        assert!(ims_differences(&kept, &kept).is_empty());
+    }
+
+    #[test]
+    fn a_group_the_modem_does_not_give_now_is_skipped() {
+        let kept = vec![group(0x78, &[(0x12, &[250, 0])])];
+        assert!(ims_differences(&kept, &vec![(0x78, None)]).is_empty());
+        assert!(ims_differences(&kept, &vec![]).is_empty());
+    }
+
+    #[test]
+    fn a_setting_the_modem_lacks_now_is_written() {
+        let kept = vec![group(0x78, &[(0x12, &[250, 0]), (0x1c, &[2])])];
+        let now = vec![group(0x78, &[(0x12, &[250, 0])])];
+        assert_eq!(ims_differences(&kept, &now), vec![(0x77, vec![(0x1c, vec![2])])]);
+    }
+
+    #[test]
+    fn text_and_back() {
+        let s = vec![group(0x78, &[(0x11, b"audio"), (0x14, b""), (0x1c, &[2])]), (0x68, None), group(0x90, &[(0x11, &[1])])];
+        assert_eq!(ims_to_text(&s), "78 11 617564696f\n78 14 \n78 1c 02\n68 -\n90 11 01\n");
+        assert_eq!(ims_from_text(&ims_to_text(&s)), s);
+    }
+
+    #[test]
+    fn counted() {
+        let s = vec![group(0x78, &[(0x12, &[250, 0]), (0x1c, &[2])]), (0x68, None), group(0x90, &[(0x11, &[1])])];
+        assert_eq!(ims_count(&s), (2, 3));
     }
 }
