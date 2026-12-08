@@ -1,18 +1,19 @@
 # MyeOS modem settings: a carrier settings file that allows 5G, the network
 # modes (5G first), mobile data back after a start where NetworkManager gave
 # up while the modem settled, the mobile signal in the top bar, the SIM's
-# PIN prompt asked for again after an unlock, and room for the bursts of
-# packets mobile data arrives in. See docs/5G.md and docs/CELLULAR.md.
+# PIN prompt asked for again after an unlock, room for the bursts of packets
+# mobile data arrives in, and 5G kept after a change of the network modes
+# (glib is for gdbus, which the service listens to ModemManager with). See docs/5G.md and docs/CELLULAR.md.
 # test-data-back.sh and test-carrier-switch.sh are run by tools/check.py.
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-modem
 pkgver=1
-pkgrel=8
+pkgrel=9
 pkgdesc="MyeOS: main modem on a carrier file that allows 5G, 5G-first modes, signal in the top bar"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
 license="MIT"
-depends="qmi-utils modemmanager"
+depends="qmi-utils modemmanager glib"
 options="!check"
 source="
 	carrier-config
@@ -42,7 +43,7 @@ package() {
 		"$pkgdir"/usr/lib/sysctl.d/60-myeos-mobile-data.conf
 }
 sha512sums="
-a6b490f04277ecbc98f7773595a8d75fb20081f45c1c1a210d71d624e9d1679a5951de34b0c1b3f5dbeab3169b0809d460a9ae9d25a5d86e7a3bdbebeb1c9b4d  carrier-config
+6b1aea27a7905cf53927c4302724682329b2980544b2a6464c359b332791e9c298f49b4d3f2c0342c8378b36bd181783e9cd25c7fa47d99781444bffe07aa169  carrier-config
 885bcf0e231a9a7b3ef4897e23c6183c0c0ced4e5edb8b5a02d513c786dac5270708907be7743b752a90fa97e1931c7a2a4ccbff4e9153e9fead3130b7a73b24  carrier.conf
 3c9bb3b5259ffd9c11dd907df4044d76eab03ea9ceb773f76ba8396af641fcd24e6aa5491707c4699b4c7e20ff0eb5752bd7edd1eead60a375e20fc344a115dd  myeos-carrier-config.service
 1b8173a0ff437169092ab4fed7423bc250934901ccb351fa1b8ecd25ea93f79e2f548f553a2676e0297d69d0dd9d664293a7833cee7c1d206e228189ff723ea6  cellular-extension.js

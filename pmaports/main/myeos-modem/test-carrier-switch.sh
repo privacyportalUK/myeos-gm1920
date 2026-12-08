@@ -11,6 +11,10 @@
 # modem only some way into a start (until then mmcli has nothing to say, and the modem itself gives the
 # SIM's PIN state), and after the PIN the modem is "initializing" for a while, in which an activation
 # is left pending as it is while locked.
+#
+# After its ten minutes the script listens to ModemManager with "gdbus monitor". The stand-in for gdbus
+# plays out the changes of mode a run was given, each some made-up seconds after the last (a change
+# switches 5G off in the made-up modem, as a write does), and then ends the run.
 src=$(cd "$(dirname "${1:-$0}")" && pwd)/$(basename "${1:-carrier-config}")
 [ -n "${1:-}" ] || src=$(cd "$(dirname "$0")" && pwd)/carrier-config
 fails=0
@@ -26,7 +30,23 @@ cat > "$t/bin/sleep" <<'F'
 n=$(($(cat "$T/tick") + ${1%.*}))
 echo "$n" > "$T/tick"
 # a run that would never end (a SIM whose PIN never comes) is ended here
-[ "$n" -lt "$(cat "$T/limit")" ] || kill "$PPID"
+[ "$n" -lt "$(cat "$T/limit")" ] || kill "$(cat "$T/pid")"
+F
+cat > "$t/bin/gdbus" <<'F'
+#!/bin/sh
+[ -s "$T/watch_from" ] || cat "$T/tick" > "$T/watch_from"
+while IFS='|' read -r after modes; do
+	[ -n "$after" ] || continue
+	echo $(($(cat "$T/tick") + after)) > "$T/tick"
+	echo "$modes" > "$T/modes"; echo off > "$T/nr"
+	echo "/org/freedesktop/ModemManager1/Modem/0: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem.Signal', {'Lte': <{'rsrp': <-100.0>}>}, @as [])"
+	echo "/org/freedesktop/ModemManager1/Modem/0: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.ModemManager1.Modem', {'CurrentModes': <(uint32 30, uint32 8)>}, @as [])"
+	# real time for the script to deal with it
+	/bin/sleep 1
+done < "$T/events"
+: > "$T/events"
+kill "$(cat "$T/pid")"
+/bin/sleep 0.3
 F
 cat > "$t/bin/mmcli" <<'F'
 #!/bin/sh
@@ -83,13 +103,16 @@ printf '#!/bin/sh\n' > "$t/bin/journalctl"
 chmod +x "$t/bin/"*
 
 run() { # locked until (s), goes back after (s, or empty), limit of the made-up clock, [modes], [active file],
-	# [ModemManager shows the modem from (s)], [the modem sets itself up for (s) after the PIN]
+	# [ModemManager shows the modem from (s)], [the modem sets itself up for (s) after the PIN],
+	# [changes of mode once the script listens: lines of "seconds after the last|modes"]
 	echo "${6:-0}" > "$t/mm_from"; echo "${7:-0}" > "$t/init_for"
+	printf '%s\n' "${8:-}" > "$t/events"; : > "$t/watch_from"
 	echo 0 > "$t/tick"; echo "$1" > "$t/locked_until"; printf '%s' "$2" > "$t/back_after"; echo "$3" > "$t/limit"
 	echo "${5:-H3G_UK_Commercial}" > "$t/active"; : > "$t/pending"; : > "$t/activations"; : > "$t/switched_at"
 	echo "${4:-allowed: 2g, 3g, 4g, 5g; preferred: 4g}" > "$t/modes"; echo on > "$t/nr"; : > "$t/modewrites"
 	# the shell's own word about a run that was ended ("Terminated") goes nowhere
-	{ T=$t PATH=$t/bin:$PATH sh "$src" > "$t/out" 2>&1; } 2> /dev/null
+	{ T=$t PATH=$t/bin:$PATH sh "$src" > "$t/out" 2>&1 & echo $! > "$t/pid"; wait; } 2> /dev/null
+	later=$(awk -v w="$(cat "$t/watch_from")" 'w != "" && $1 >= w && $1 > 0' "$t/activations" | wc -l | tr -d ' ')
 	while_locked=$(awk '$2 == 1' "$t/activations" | wc -l | tr -d ' ')
 	unlocked=$(awk '$2 == 0' "$t/activations" | wc -l | tr -d ' ')
 	first=$(awk '$2 == 0 { print $1; exit }' "$t/activations")
@@ -101,17 +124,18 @@ check() { # name, got, expected
 run 0 "" 100000
 check "no PIN: switched once, at once" "$while_locked/$unlocked/$first/$(cat "$t/active")" "0/1/0/ROW_Commercial"
 check "no PIN: nothing said about waiting" "$(grep -c "waits for its PIN" "$t/out")" 0
-check "no PIN: the watch ends after its ten minutes" "$(cat "$t/tick")" 600
+check "no PIN: after its ten minutes it listens for changes of mode, and says so" "$(cat "$t/watch_from")/$(grep -c "watching for changes of the network modes" "$t/out")" "600/1"
 
 run 1380 "" 100000
 check "PIN after 23 minutes: nothing switched while locked" "$while_locked" 0
 check "PIN after 23 minutes: switched once it is in, and it holds" "$unlocked/$(cat "$t/active")/$(cat "$t/pending")" "1/ROW_Commercial/"
 check "PIN after 23 minutes: switched within 10 s of the PIN" "$([ "${first:-99999}" -ge 1380 ] && [ "${first:-99999}" -le 1390 ] && echo yes || echo "no: $first")" yes
 check "PIN after 23 minutes: says it waits, once, and that it is unlocked" "$(grep -c "waits for its PIN" "$t/out")/$(grep -c "is unlocked" "$t/out")" "1/1"
-check "PIN after 23 minutes: the ten minutes begin at the PIN" "$([ "$(cat "$t/tick")" -ge 1980 ] && [ "$(cat "$t/tick")" -le 2000 ] && echo yes || echo "no: $(cat "$t/tick")")" yes
+check "PIN after 23 minutes: the ten minutes begin at the PIN" "$([ "$(cat "$t/watch_from")" -ge 1980 ] && [ "$(cat "$t/watch_from")" -le 2000 ] && echo yes || echo "no: $(cat "$t/watch_from")")" yes
 
 run 100 20 100000
 check "a modem that goes back each time: three switches, then left alone" "$while_locked/$unlocked/$(grep -c "three times; leaving it" "$t/out")" "0/3/1"
+check "a modem that goes back each time: it listens for changes of mode all the same" "$(grep -c "watching for changes" "$t/out")" 1
 
 run 1000000000 "" 900
 check "a PIN that never comes: nothing switched in fifteen minutes" "$while_locked/$unlocked/$(cat "$t/active")" "0/0/H3G_UK_Commercial"
@@ -140,5 +164,16 @@ check "no PIN, the modem shown from 30 s: switched at once all the same" "$while
 
 run 100 "" 100000 "" "" 0 100000
 check "a modem that never sets itself up after the PIN: tried after two minutes all the same" "$([ "$(wc -l < "$t/activations" | tr -d ' ')" -ge 1 ] && awk 'NR == 1 { print ($1 >= 220 && $1 <= 235) ? "yes" : "no: " $1 }' "$t/activations")" yes
+
+run 0 "" 100000 "" "" 0 0 "50|allowed: 3g, 4g, 5g; preferred: 4g"
+check "later, a mode chosen that keeps 5G: the active file activated again, 5G on, the choice kept" "$later/$(cat "$t/active")/$(cat "$t/nr")/$(cat "$t/modes")" "1/ROW_Commercial/on/allowed: 3g, 4g, 5g; preferred: 4g"
+check "later, a mode chosen that keeps 5G: three seconds after the change, and said" "$(awk 'END { print $1 }' "$t/activations")/$(grep -c "activating ROW_Commercial again" "$t/out")" "653/1"
+
+run 0 "" 100000 "" "" 0 0 "50|allowed: 2g, 3g, 4g; preferred: 4g
+100|allowed: 2g, 3g, 4g, 5g; preferred: 4g"
+check "later, 5G taken out and put back: nothing done without 5G, activated once it is back" "$later/$(grep -c "no 5G in them" "$t/out")/$(cat "$t/nr")/$(awk 'END { print $1 }' "$t/activations")" "1/1/on/756"
+
+run 0 "" 100000 "" "" 0 0 "50|allowed: 2g, 3g, 4g, 5g; preferred: 4g"
+check "later, a signal with the modes as they were: nothing done" "$later/$(grep -c "the modes are now" "$t/out")" "0/0"
 
 echo; [ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"; exit $fails

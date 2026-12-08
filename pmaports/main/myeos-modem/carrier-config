@@ -27,6 +27,15 @@
 #
 # And it brings mobile data back when NetworkManager has given up on it while the modem was still settling
 # (data_back below).
+#
+# It does not end. After the start it listens to ModemManager for changes of
+# the network modes (Settings, or anything else that asks), which switch 5G
+# off in the same way: watch_modes below. Ending had a cost of its own: this
+# script's first qmicli starts the QMI proxy, ModemManager then shares it,
+# and when the service ended the proxy was killed with it, so ModemManager
+# lost the modem and set it up again (seen at 98 s of a start on 8 December
+# 2026, and every time the service was stopped). Stopping the service by
+# hand still does that.
 set -u
 WANT="ROW_Commercial"
 REPLACE="UK-VoLTE-Vodafone Telefonica_UK_Commercial H3G_UK_Commercial"
@@ -61,6 +70,24 @@ settled() {
 	enabled | searching | registered | connecting | connected) return 0 ;;
 	*) return 1 ;;
 	esac
+}
+
+# Activate the carrier file that is active once more: 5G comes back, and the
+# modes that were chosen stay as they are.
+activate_again() {
+	n=0
+	until settled "$(state_now)" || [ "$n" -ge 12 ]; do
+		sleep 5
+		n=$((n + 1))
+	done
+	again=$(list)
+	id=$(echo "$again" | awk -F'|' '$1 == "Active" { print $3 }')
+	if [ -z "$id" ]; then
+		echo "carrier-config: the modes were written, and no carrier file is active to activate again"
+		return
+	fi
+	echo "carrier-config: the modes were written; activating $(echo "$again" | awk -F'|' '$1 == "Active" { print $2 }') again, which 5G needs"
+	qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
 }
 
 list() {
@@ -171,11 +198,11 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		id=$(echo "$configs" | awk -F'|' -v w="$WANT" '$2 == w { print $3 }')
 		if [ -z "$id" ]; then
 			echo "carrier-config: $WANT is not loaded in the modem"
-			exit 0
+			break
 		fi
 		if [ "$switched" -ge 3 ]; then
 			echo "carrier-config: the modem went back to $active three times; leaving it"
-			exit 0
+			break
 		fi
 		echo "carrier-config: modem chose $active; using $WANT instead"
 		qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
@@ -187,9 +214,7 @@ while [ "$(date +%s)" -lt "$end" ]; do
 		[ -n "$active" ] && [ "$active" != "$said" ] && echo "carrier-config: modem uses $active"
 		said=$active
 		if [ "$moded_now" -eq 1 ]; then
-			id=$(echo "$configs" | awk -F'|' '$1 == "Active" { print $3 }')
-			echo "carrier-config: the modes were written; activating $active again, which 5G needs"
-			qmicli -p -d qrtr://0 --pdc-activate-config="software,$id" > /dev/null 2>&1
+			activate_again
 			switched_now=1
 		fi
 		;;
@@ -198,4 +223,51 @@ while [ "$(date +%s)" -lt "$end" ]; do
 	[ "$switched_now" -eq 1 ] || data_back
 	sleep 30
 done
-exit 0
+
+# From here on: a change of the network modes. On 8 December 2026 a change
+# that kept 5G among the modes (2G taken out) left the cell reading "5G NSA
+# Available: no", as taking 5G out and putting it back had; not every change
+# does it, and which do is not worked out. Activating the active file again
+# brought 5G back each time and left the chosen modes alone. So after any
+# change that still allows 5G the file is activated once more: the phone is
+# off the network for two or three seconds. Twenty times at most, so that
+# nothing can keep restarting the radio.
+watch_modes() {
+	last=$(modes_now)
+	times=0
+	gdbus monitor --system --dest org.freedesktop.ModemManager1 2> /dev/null |
+		while read -r line; do
+			case "$line" in
+			*"'CurrentModes'"*) ;;
+			*) continue ;;
+			esac
+			sleep 3
+			cur=$(modes_now)
+			if [ -z "$cur" ] || [ "$cur" = "$last" ]; then
+				continue
+			fi
+			if [ -z "$last" ]; then
+				last=$cur
+				continue
+			fi
+			last=$cur
+			case "$cur" in
+			*5g*)
+				if [ "$times" -ge 20 ]; then
+					echo "carrier-config: the modes are now \"$cur\"; they have changed twenty times, and the carrier file is left alone"
+					continue
+				fi
+				times=$((times + 1))
+				echo "carrier-config: the modes are now \"$cur\""
+				activate_again
+				;;
+			*) echo "carrier-config: the modes are now \"$cur\": no 5G in them, so nothing to activate" ;;
+			esac
+		done
+}
+
+echo "carrier-config: watching for changes of the network modes"
+while :; do
+	watch_modes
+	sleep 30
+done

@@ -46,9 +46,11 @@ PIN").
 Writing the modes has a cost of its own: afterwards the modem does no 5G
 until a carrier file is activated again (`docs/5G.md`, "Writing the network
 modes switches 5G off"). So where the service writes the modes and no
-switch of file follows, it activates the active file once more. A change of
-network mode made in Settings after the service's ten minutes is not
-covered: 5G then stays off until the next start.
+switch of file follows, it activates the active file once more. After its
+ten minutes the service stays and listens to ModemManager: when the modes
+are changed, in Settings or otherwise, and still allow 5G, it activates the
+active file again three seconds later, and the choice stays as made
+(`docs/5G.md`, "A change of network mode later on").
 
 ## Mobile data while the modem settles
 

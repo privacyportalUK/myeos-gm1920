@@ -8,6 +8,15 @@ where things stand now.
 
 ## 8 December 2026
 
+- 5G after a change of network mode, at any time (8 December): `carrier-config` no longer ends after
+  its ten minutes. It listens to ModemManager and, after a change of the modes that still allows 5G,
+  activates the active carrier file once more; the chosen modes stay (`myeos-modem` 1-r9, installed;
+  `test-carrier-switch.sh`). On the phone: three changes made as Settings makes them, each handled, 5G
+  offered and used after the last. Not ending also stops the service taking the QMI proxy down with
+  it, which had made ModemManager lose the modem and set it up again at the ten-minute mark of every
+  start. And mobile data was found to be running on an earlier SIM's profile, which NetworkManager
+  refused once it knew this SIM's operator: a profile for Three was made on the phone (`docs/5G.md`,
+  "A change of network mode later on").
 - A start with the SIM's PIN (8 December): after a restart and the owner's PIN, 5G was there (a 12 s
   download with a 5G level throughout, 48 Mbit/s), the signal refresh was set without help and the
   packet queue setting was in place. The carrier file took all three of `carrier-config`'s switches:
