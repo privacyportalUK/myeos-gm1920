@@ -241,6 +241,14 @@ separate and unchanged.
 To undo: `sudo myeos-ssh wifi on` for the network limit; remove
 `40-myeos-keys-only.conf` and reload `sshd` for password logins.
 
+## MyeOS Android
+
+The second system on slot B is a development build with USB debugging and
+root over adb switched on, by the owner's decision of 8 December 2026. What
+that opens and what it does not, and what a release build would change, is
+in `docs/MYEOS-ANDROID.md`, "A development build: what is open and what is
+not".
+
 ## Not done yet
 
 1. Install with LUKS2 and repeat every test above for real, including one

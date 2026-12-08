@@ -158,7 +158,10 @@ Each is described in `docs/FAULTS.md`.
 7. Cameras: low light, telephoto focus, full resolution; then the other
    lenses and video.
 8. MyeOS Android: ghost mode and the slot-A refusals on the phone, the 5G
-   modem, the slot-B updater. See `docs/MYEOS-ANDROID.md`.
+   modem, the slot-B updater; which computers its adb accepts; and, once the
+   work through adb's root shell is done, a release build (it is a
+   development build with USB debugging and root over adb on, by the owner's
+   decision of 8 December). See `docs/MYEOS-ANDROID.md`.
 9. Android apps inside MyeOS Linux: whether the container stays now that
    MyeOS Android exists. See `docs/ANDROID.md`.
 

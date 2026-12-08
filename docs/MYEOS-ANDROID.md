@@ -1214,6 +1214,51 @@ its last 30 counts as patched). Android's own start-up marking sets the
 `modem`, `bluetooth` and the swap list, as on any build for this phone; it
 does not touch slot A.
 
+## A development build: what is open and what is not
+
+MyeOS Android is built as LineageOS's `userdebug` type (`breakfast
+guacamoleg` in `tools/android/build.sh`) and signed with the build system's
+test keys. What that means on this build, read from the build's own
+properties and LineageOS's source on the build server (8 December 2026):
+
+| | On this build |
+|---|---|
+| USB debugging (adb) | Off as shipped. LineageOS sets `ro.debuggable=0` on `userdebug` builds, and adb is only on by default where that is 1 |
+| Which computers adb answers | Only those accepted on the unlocked screen (`ro.adb.secure=1`). An accepted computer that has not connected for 7 days has to be accepted again, unless that limit is switched off in Developer options. No key is built in (`/adb_keys` links to a file the build does not have) |
+| Root over adb | A switch in Developer options ("Rooted debugging"), off as shipped. The adb daemon of a `userdebug` build can become root when it is on; that of a `user` build cannot at all |
+| `su` | Not in the build |
+| SELinux | Enforcing |
+| Debuggable apps, the debug ramdisk | Apps are not debuggable (`ro.debuggable=0`). The build also makes a debug ramdisk (adb without acceptance, `ro.debuggable=1`), which is not in the images `package-images.sh` packs |
+| Signing | The build system's test keys, which are public: an app signed with them is taken for part of the system once it is installed |
+
+On the phone, USB debugging and root over adb were both switched on by hand
+for the work on the modem and the switch, and the way back to MyeOS without
+the tile uses them ("The first start of MyeOS Android"). With both on, a
+computer that was accepted is root on Android over the cable, and after the
+first unlock that means the owner's data. A computer that was not accepted
+gets nothing while the screen is locked. The bootloader is unlocked in any
+case, as MyeOS needs it: someone holding the phone can start another
+system, and what protects Android's data then is its encryption with the
+PIN.
+
+**Decided by the owner on 8 December 2026:** it stays a development build,
+with both switches on, while 5G and calls on Android are still worked on
+through adb's root shell. Which computers are accepted on the phone has not
+been read yet (it needs Android running); it is to be looked at when the
+phone is next in Android.
+
+A release build, when that work is done, would be:
+
+- LineageOS's `user` type: no root over adb at all, and none of the policy
+  that only development builds have. MyeOS's own policy uses none of it
+  (no `userdebug_or_eng` rule, no `sys_rawio`), so it should build as it is;
+  that has not been tried.
+- Signed with keys of its own, made once and kept off the build server. The
+  MyeOS app is signed with the platform key, so this matters for it too. A
+  change of keys means Android's data starts afresh.
+- USB debugging off, and another way back to MyeOS for when the tile fails,
+  since the present one is adb's root shell.
+
 ## The carrier file that allows 5G (8 December 2026)
 
 The modem picks its carrier settings file by the SIM at every start, and the

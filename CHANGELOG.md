@@ -8,6 +8,11 @@ where things stand now.
 
 ## 8 December 2026
 
+- MyeOS Android stays a development build for now (8 December, the owner's decision): what the
+  `userdebug` build ships was read from its properties and LineageOS's source (USB debugging off, a
+  computer has to be accepted on the unlocked screen, root over adb a switch, no `su`, SELinux
+  enforcing, the public test keys), with what is switched on on the phone and what a release build
+  would change (`docs/MYEOS-ANDROID.md`, "A development build: what is open and what is not").
 - `boot_a` with the upgraded packages' initramfs (8 December): the image built from the phone's new
   `/boot/boot.img` was started from memory with its rescue shell, written to `boot_a` and started from
   flash. No failed unit, Wi-Fi as `wlan0`, the lock screen at 9.2 s. `upgrade.sh rehearse IMAGE` is
