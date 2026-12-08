@@ -326,6 +326,7 @@ The phone had 1,304 packages and had not been upgraded since late November.
   higher version than MyeOS's build. Build MyeOS's anew from the newer source
   (`tools/packages/build.sh`) and install it first, or hold the package at
   its version with `apk add 'NAME=VERSION'` until that is done. ModemManager
-  is the one this will happen to first: Alpine packages a new snapshot of it
-  every few weeks. After an upgrade that brings a new ModemManager, MyeOS's
-  or not, try an incoming call.
+  is the likeliest to be first: Alpine packages snapshots of it, and went
+  from one of 5 October to one of 17 November between this phone's install
+  and its first upgrade. After an upgrade that brings a new ModemManager,
+  MyeOS's or not, try an incoming call.
