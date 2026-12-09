@@ -470,22 +470,105 @@ mode (693, Android's for the earpiece), its microphone index, the start of
 its output pseudo-port (`0x8001`) and "on" were all accepted as well. No
 reading followed: no engine data, no near or far (parameter 16; Android's
 kernel takes byte 12 of that message, 0 for near). So the engine takes
-commands and is not yet working on sound. Open: whether it only listens on
-the port Android gives it (SLIMBUS_2_TX, one microphone of its own at
-48 kHz, which this phone's device tree for Linux has no link for), and how
-its tone reaches the earpiece's port. It has no calibration file on this
-phone (`/persist/audio` is empty), and its modules are in none of Android's
-audio calibration files, so neither is what is missing. Next: read the
-engine's own counters and Android's audio settings during a call in MyeOS
-Android, and compare.
+commands and is not yet working on sound.
 
-**After a restart of the session, the voicemail service loops.** Found
-that morning: since the `systemctl restart gdm` that loaded 1-r4, `vvmd`
-had started and left again every 10 s, 3,199 times in nine hours. The
-voicemail app, started with the new session, had started a `vvmd` of its
-own, and that one held the bus name the service's wants. Stopping it let
-the service's take over. After a restart of the session, look:
-`systemctl --user is-active vvmd`.
+**What Android does for it, read on a call in MyeOS Android.** Its sensor
+library asks for proximity when the call is up, and its audio service
+(`ultrasound_extn`) then does four things, in this order: it switches the
+engine on ("Ultrasound Enable"); it starts the engine's output pseudo-port
+("Ultrasound Rx Port", the audio front end's port `0x8001`); it gives the
+engine a microphone, the top one (the codec's ADC3 through decimator 2
+to SLIM TX2, one channel at 48 kHz), and starts a sound device
+nobody reads, "SLIMBUS_2 Hostless Capture", which starts the DSP's port
+SLIMBUS_2_TX; and it starts another, "Quaternary MI2S_RX Hostless
+Playback", on the earpiece's port. 175 ms later the engine's first answer
+is there, "far". The engine's mode is 693 with the earpiece and 699
+otherwise. No calibration is sent and no processing chain is set for the
+port: the kernel says there is none for it.
+
+**The engine is tied to the port SLIMBUS_2_TX.** Tried from MyeOS Linux
+with `myeos_elus`. The same commands in the same order with the ordinary
+microphone port (SLIMBUS_0_TX) started after them: nothing. The port
+SLIMBUS_2_TX configured and started by hand from the helper, with nothing
+on it: 0.3 s later the engine's start report (mode 693, band 21000 to
+23000 Hz). So the engine starts when that port starts, if it has been
+switched on by then; switched on afterwards it stays idle, which is what
+the first tries had done. A second port on the slim channel the ordinary
+recording uses is refused, so the engine cannot share that microphone
+path: it needs the codec to send on a channel of its own, and for that the
+sound card needs a second capture link, which this phone's device tree for
+Linux did not have.
+
+**The link, and a sound device for it** (`tools/ultrasound/us-link-image.py`,
+which `tools/5g/boot-a-image.sh` now runs). The device tree gets "SLIM
+Capture 2", the codec's AIF2_CAP into SLIMBUS_2_TX, and a sound device to
+open it with, "MultiMedia3", for recording only and after the three there
+are, so that those keep their numbers. A device of its own because
+mainline's routing keeps one source for each sound device: a recording on
+MultiMedia1 while PulseAudio plays on it fails and takes PulseAudio's
+route with it, and a source switched on and off out of order stays
+connected. The front end has to be named in two places, as a link of the
+sound card and in the list the kernel's driver registers its front ends
+from; with the first alone the sound card does not start at all. Tried as
+images started from memory (`fastboot boot`).
+
+**With the link the sensor works.** A recording through the new link has
+the top microphone on it, as loud as the ordinary one. With the engine
+switched on first, starting it brings the engine's start report and, 0.2 s
+after, its first answer: far. The tone is there: recorded through the same
+microphone, the band from 21 to 23 kHz is at 238 with the engine on and at
+0.21 with it off, with the earpiece's port running (with that port stopped
+nothing comes out and the band stays at 0.2). Over a run of ten minutes
+two of the engine's own counters went to about 600,000.
+
+**`myeos_us` and `ear-watch`.** The module `tools/ultrasound/myeos_us.c`
+is the sensor for the rest of the system: `/dev/myeos-ultrasound` takes
+`on` and `off` and gives `near` or `far` as the engine says them. It talks
+to the audio front end beside the kernel's driver, as the helper does.
+`ear-watch` (`myeos-call-audio` 1-r8) uses it: it routes the top microphone
+to the link, writes `on`, opens MultiMedia3 without reading from it, and
+passes the answers on. The tilt stays beside it for now: "near" while
+either says near. Run by hand outside a call, with a silent playback on the
+earpiece to keep its port running, it said "the ultrasound sensor is on",
+"ultrasound says far", `far`. The package's udev rules load the module and
+give the person at the phone its device (with the mode as well: the access
+list entry alone is masked out by the device's 0600). The module is built
+on the phone, by hand until the kernel is a package here
+(`tools/ultrasound/README.md`).
+
+**Installed, 9 December.** `boot_a` has the image with the link and the
+sound device since 12:45 (built by `boot-a-image.sh`; the same bytes came
+out of the image that was on `boot_a` with the tool run on it). Before
+that it was started from memory, and its rescue shell and the way back
+were rehearsed on it, 51 of 51. The image it replaced is on the phone,
+`/var/lib/boot_a-before-ultrasound.img`. After a restart from flash the
+four sound devices are there, the module is loaded and `ear-watch` gets
+the sensor going.
+
+**Two things that went wrong on the way, and are now part of the design.**
+
+- *The module must not be loaded at start-up.* It needs the kernel's
+  driver for the audio front end (q6afe) loaded, for its probe. Listed in
+  `/etc/modules-load.d`, it brought q6afe in before the audio DSP had
+  started; q6afe then spoke to the DSP the moment it appeared, and the DSP
+  hung: no sound card (`slim-ngd: QMI TXN wait fail`, `audio_pd register
+  listener txn wait failed`), and a shutdown that waited eight minutes on
+  the dead DSP before the phone restarted. Two starts in two went that way;
+  with the entry gone the next start had its sound again. The module is
+  now loaded by a udev rule when the sound card appears.
+- *The codec's microphone port has one owner.* SLIM TX2 belongs to one of
+  the codec's three capture links, the first that asked for it, and its
+  switch reads "on" at all three from then on. The mixer state saved at
+  shutdown and put back at the next start therefore hands the port to the
+  first link, the ordinary recording's; the sensor's link then has no
+  channel, and the DSP refuses to start its port (error 9). `ear-watch`
+  takes the port from all three links before it gives it to the sensor's.
+
+**Not seen yet: "near", and a call.** The engine has said only "far" in
+MyeOS Linux, with the phone lying on a table and nobody at it. Whether it
+says near with a hand or an ear at the phone is the next thing to see, and
+then the whole of it on a call, where `call-screen@myeos` starts
+`ear-watch` by itself.
 
 ## The alert slider was read upside down (8 December 2026)
 

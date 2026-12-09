@@ -1,0 +1,11 @@
+# The ultrasound proximity sensor (the module myeos_us, tools/ultrasound).
+#
+# The module is loaded when the sound card appears, and not at start-up: it
+# needs the kernel's driver for the audio front end (q6afe), and that driver
+# loaded before the audio DSP is ready hangs the DSP on this phone.
+SUBSYSTEM=="sound", KERNEL=="card[0-9]*", ACTION=="add", RUN{builtin}+="kmod load myeos_us"
+
+# The person at the phone may switch it on and read it; ear-watch does, during
+# a call. The mode is set as well: with the device's own 0600 the access list
+# entry that "uaccess" adds is masked out.
+KERNEL=="myeos-ultrasound", SUBSYSTEM=="misc", MODE="0660", TAG+="uaccess"

@@ -1,42 +1,53 @@
 #!/usr/bin/python3
-"""ear-watch [--selftest]: says "near" when the phone is held as at an ear and
-"far" when it is not, one word a line, from the way it is tilted.
+"""ear-watch [--selftest]: says "near" when the phone is at an ear and "far"
+when it is not, one word a line.
 
-Why: nothing else on this phone can say it in MyeOS Linux. The proximity
-sensor behind the display (STK2232) reads the same with a hand over it as
-with nothing there, its infrared light powered or not; the touchscreen
-reports nothing at all with an ear on it, in its ordinary mode or its ear
-mode; and Android's own answer, ultrasound from the earpiece, is a closed
-part of the audio processor (docs/CALLS.md, "The screen at the ear"). The
-tilt is read well: the sensor hub's gravity, ten times a second.
+Two things can tell on this phone in MyeOS Linux (docs/CALLS.md, "The screen
+at the ear"; the infrared sensor behind the display and the touchscreen
+cannot):
 
-At an ear the screen stands upright, facing the cheek; looked at, it leans
-back towards the eyes, and on a table it lies flat. So:
+The ultrasound proximity sensor, the one Android uses: a program in the
+audio DSP plays a tone of 21 to 23 kHz through the earpiece, listens with
+the top microphone and says near or far. It needs the module myeos_us
+(/dev/myeos-ultrasound) and the sound device "MultiMedia3" with the link
+"SLIM Capture 2" in the device tree (tools/ultrasound). This routes the top
+microphone to that link, switches the engine on, opens the sound device so
+that the DSP's port starts, and reads the engine's answers. The earpiece's
+port has to be running for the tone to come out: during a call it is.
+
+The tilt, from the sensor hub's gravity ten times a second. At an ear the
+screen stands upright, facing the cheek; looked at, it leans back towards
+the eyes, and on a table it lies flat. So:
 
   near  the screen within about 30 degrees of upright, for 0.4 s
   far   the screen leant back or forward by more than about 45 degrees, or
         the phone upside down, for 0.25 s
 
-Between the two the last answer stands, and so it does while the phone is
-shaken (gravity far from 9.8). Held upright in front of the eyes the phone
-counts as at the ear: lean it back to see the screen, or press the power
-button. The first answer comes once the phone has been still in one of the
-two for that long; until then nothing is said.
+Between the two the tilt's last answer stands, and so it does while the
+phone is shaken (gravity far from 9.8). Held upright in front of the eyes
+the phone counts as at the ear by its tilt.
+
+What is said is "near" while either says near, and "far" once neither does
+and one has said far. Either works without the other; with neither there is
+nothing to say and this ends with status 1.
 
 call-screen@myeos starts this while a call is up and not on the
-loudspeaker, and stops it after. Each answer also goes to standard error
-with the tilt it was made from, for the journal. It ends when the sensor hub
-cannot be reached (status 1) or its parent has gone.
+loudspeaker, and stops it after. Each source's answers also go to standard
+error, the tilt's with the tilt it was made from, for the journal. It ends
+when its parent has gone.
 
 The sensor hub's client service (QMI service 400) is spoken to over QRTR, as
 tools/proximity/ssc-watch.py does; that tool has the messages in full.
 --selftest checks the judging and the messages against made-up ones.
 """
+import ctypes
 import math
 import os
 import select
+import signal
 import socket
 import struct
+import subprocess
 import sys
 import time
 
@@ -50,6 +61,29 @@ FAR_HOLD = 0.25
 # gravity outside this is the phone being moved, not held
 STILL = (7.0, 12.5)
 RATE_HZ = 10.0
+
+# the ultrasound sensor: myeos_us's device, the sound device that starts the
+# DSP's port, and what gives that port the top microphone (Android's path
+# "ultrasound-input"), each with the value to leave behind, if any.
+#
+# The codec's port SLIM TX2 belongs to one of its three capture links at a
+# time, the first that asked, and its switch reads "on" at all three from
+# then on. A mixer state saved like that and put back at the next start gives
+# the port to the first link, the ordinary recording's, and the DSP then
+# refuses to start the sensor's port (error 9). So it is taken from all three
+# before the sensor's link gets it.
+US_DEVICE = "/dev/myeos-ultrasound"
+US_PCM = "MultiMedia3"
+US_ROUTE = (
+    ("AIF1_CAP Mixer SLIM TX2", "off", None),
+    ("AIF3_CAP Mixer SLIM TX2", "off", None),
+    ("AIF2_CAP Mixer SLIM TX2", "off", None),
+    ("AIF2_CAP Mixer SLIM TX2", "on", "off"),
+    ("CDC_IF TX2 MUX", "DEC2", "ZERO"),
+    ("ADC MUX2", "AMIC", None),
+    ("AMIC MUX2", "ADC3", "ZERO"),
+    ("MultiMedia3 Mixer SLIMBUS_2_TX", "on", "off"),
+)
 
 SERVICE = 400
 CTRL_PORT = 0xFFFFFFFE
@@ -252,38 +286,200 @@ def find_gravity(hub):
     return None
 
 
+def together(ultrasound, tilt):
+    """what to say from the two sources' last answers, each "near", "far" or None"""
+    if "near" in (ultrasound, tilt):
+        return "near"
+    if "far" in (ultrasound, tilt):
+        return "far"
+    return None
+
+
+def find_pcm(name, path="/proc/asound/pcm"):
+    """(card, device) of the sound device called name, or None"""
+    try:
+        with open(path) as f:
+            for line in f:
+                where, _, rest = line.partition(":")
+                if rest.strip().startswith(name + " "):
+                    card, _, device = where.partition("-")
+                    return int(card), int(device)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+class Ultrasound:
+    """the proximity engine in the audio DSP, through myeos_us"""
+
+    def __init__(self):
+        self.fd = self.pcm = self.alsa = self.card = None
+
+    def cset(self, name, value):
+        subprocess.run(["amixer", "-q", "-c", str(self.card), "cset", "name=" + name, value],
+                       check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def start(self):
+        """OSError says why it cannot be had"""
+        where = find_pcm(US_PCM)
+        if where is None:
+            raise OSError("no sound device named %s" % US_PCM)
+        self.card, device = where
+        self.fd = os.open(US_DEVICE, os.O_RDWR)
+        try:
+            for name, on, _after in US_ROUTE:
+                self.cset(name, on)
+            # the engine starts with the DSP's port, and only if it is on by then
+            for tries in range(20, -1, -1):
+                try:
+                    os.write(self.fd, b"on")
+                    break
+                except BlockingIOError:
+                    # the module has seen nothing from the audio DSP yet
+                    if not tries:
+                        raise
+                    time.sleep(0.1)
+            self.hold("hw:%d,%d" % (self.card, device))
+        except (OSError, subprocess.SubprocessError) as e:
+            self.stop()
+            raise OSError(str(e))
+
+    def call(self, name, *args):
+        fn = getattr(self.alsa, name)
+        fn.restype = ctypes.c_int
+        r = fn(*args)
+        if r < 0:
+            self.alsa.snd_strerror.restype = ctypes.c_char_p
+            raise OSError("%s: %s" % (name, self.alsa.snd_strerror(r).decode()))
+
+    def hold(self, device):
+        """open the sound device and start it; nothing is read from it"""
+        self.alsa = ctypes.CDLL("libasound.so.2")
+        P = ctypes.c_void_p
+        pcm = P()
+        self.call("snd_pcm_open", ctypes.byref(pcm), device.encode(), ctypes.c_int(1), ctypes.c_int(0))
+        self.pcm = pcm
+        hw = P()
+        self.call("snd_pcm_hw_params_malloc", ctypes.byref(hw))
+        try:
+            self.call("snd_pcm_hw_params_any", pcm, hw)
+            self.call("snd_pcm_hw_params_set_access", pcm, hw, ctypes.c_int(3))   # read/write
+            self.call("snd_pcm_hw_params_set_format", pcm, hw, ctypes.c_int(2))   # S16_LE
+            self.call("snd_pcm_hw_params_set_channels", pcm, hw, ctypes.c_uint(1))
+            self.call("snd_pcm_hw_params_set_rate", pcm, hw, ctypes.c_uint(48000), ctypes.c_int(0))
+            self.call("snd_pcm_hw_params", pcm, hw)
+        finally:
+            self.alsa.snd_pcm_hw_params_free.argtypes = [P]
+            self.alsa.snd_pcm_hw_params_free(hw)
+        sw = P()
+        self.call("snd_pcm_sw_params_malloc", ctypes.byref(sw))
+        try:
+            self.call("snd_pcm_sw_params_current", pcm, sw)
+            boundary = ctypes.c_ulong()
+            self.call("snd_pcm_sw_params_get_boundary", sw, ctypes.byref(boundary))
+            # never stopped for want of a reader
+            self.call("snd_pcm_sw_params_set_stop_threshold", pcm, sw, boundary)
+            self.call("snd_pcm_sw_params", pcm, sw)
+        finally:
+            self.alsa.snd_pcm_sw_params_free.argtypes = [P]
+            self.alsa.snd_pcm_sw_params_free(sw)
+        self.call("snd_pcm_prepare", pcm)
+        self.call("snd_pcm_start", pcm)
+
+    def read(self):
+        """the engine's answer that is waiting: "near" or "far" """
+        word = os.read(self.fd, 16).strip()
+        return {b"near": "near", b"far": "far"}.get(word)
+
+    def stop(self):
+        if self.pcm is not None:
+            self.alsa.snd_pcm_close.argtypes = [ctypes.c_void_p]
+            self.alsa.snd_pcm_close(self.pcm)
+            self.pcm = None
+        if self.fd is not None:
+            os.close(self.fd)          # the module switches the engine off
+            self.fd = None
+        if self.card is not None:
+            for name, _on, after in reversed(US_ROUTE):
+                if after is not None:
+                    try:
+                        self.cset(name, after)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+
+
+def say(word):
+    """False when nobody listens any more"""
+    try:
+        print(word, flush=True)
+    except BrokenPipeError:
+        return False
+    return True
+
+
+def note(text):
+    print("ear-watch: " + text, file=sys.stderr, flush=True)
+
+
 def main():
     parent = os.getppid()
+    # asked to stop: leave through the "finally" below, which puts the microphone's route back
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    sound = Ultrasound()
+    try:
+        sound.start()
+        note("the ultrasound sensor is on")
+    except OSError as e:
+        note("no ultrasound sensor (%s)" % e)
+        sound = None
+    hub = suid = None
     try:
         hub = Hub()
         suid = find_gravity(hub)
+        if suid is None:
+            note("the sensor hub has no gravity sensor")
     except OSError as e:
-        print("ear-watch: %s" % e, file=sys.stderr, flush=True)
-        return 1
+        note("no tilt (%s)" % e)
     if suid is None:
-        print("ear-watch: the sensor hub has no gravity sensor", file=sys.stderr, flush=True)
+        hub = None
+    if sound is None and hub is None:
         return 1
-    hub.send(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ))
+    if hub:
+        hub.send(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ))
     judge, heard = Judge(), time.monotonic()
-    while os.getppid() == parent:
-        for s, m, p in hub.reports(1):
-            if s != suid or m != SENSOR_EVENT:
-                continue
-            g = gravity(p)
-            if g is None:
-                continue
-            heard = time.monotonic()
-            said = judge.feed(heard, *g)
-            if said:
-                try:
-                    print(said, flush=True)
-                except BrokenPipeError:
-                    return 0
-                print("ear-watch: %s (tilt x %.1f y %.1f z %.1f)" % ((said,) + g), file=sys.stderr, flush=True)
-        if time.monotonic() - heard > 5:
-            # the stream stopped: ask again
-            hub.send(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ))
-            heard = time.monotonic()
+    by_sound = by_tilt = said = None
+    try:
+        while os.getppid() == parent:
+            ready, _, _ = select.select([x for x in (sound and sound.fd, hub and hub.sock) if x], [], [], 1)
+            if sound and sound.fd in ready:
+                word = sound.read()
+                if word and word != by_sound:
+                    by_sound = word
+                    note("ultrasound says %s" % word)
+            if hub and hub.sock in ready:
+                for s, m, p in hub.reports(0):
+                    if s != suid or m != SENSOR_EVENT:
+                        continue
+                    g = gravity(p)
+                    if g is None:
+                        continue
+                    heard = time.monotonic()
+                    word = judge.feed(heard, *g)
+                    if word:
+                        by_tilt = word
+                        note("the tilt says %s (tilt x %.1f y %.1f z %.1f)" % ((word,) + g))
+            if hub and time.monotonic() - heard > 5:
+                # the stream stopped: ask again
+                hub.send(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ))
+                heard = time.monotonic()
+            now = together(by_sound, by_tilt)
+            if now != said:
+                said = now
+                if not say(now):
+                    break
+    finally:
+        if sound:
+            sound.stop()
     return 0
 
 
@@ -330,6 +526,19 @@ def selftest():
     proto = f_bytes(1, suid_bytes(suid)) + f_bytes(2, event)
     s, evs = events(struct.pack("<BHH", 2, len(proto) + 2, len(proto)) + proto)
     check("a report's gravity is read", s == suid and evs[0][0] == SENSOR_EVENT and gravity(evs[0][1]) == (1.0, 2.0, 9.5))
+    check("either source's near is near", together("near", "far") == "near" and together("far", "near") == "near")
+    check("far once neither says near", together("far", "far") == "far" and together(None, "far") == "far"
+          and together("far", None) == "far")
+    check("one source alone is enough", together("near", None) == "near" and together(None, "near") == "near")
+    check("nothing to say before either has spoken", together(None, None) is None)
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".pcm") as f:
+        f.write("00-00: MultiMedia1 (*) :  : playback 1 : capture 1\n00-02: VoiceMMode1 (*) :  : playback 1 : capture 1\n"
+                "00-06: MultiMedia3 (*) :  : playback 1 : capture 1\n")
+        f.flush()
+        check("the ultrasound's sound device is found by its name",
+              find_pcm("MultiMedia3", f.name) == (0, 6) and find_pcm("MultiMedia4", f.name) is None)
+    check("no sound device list: none found", find_pcm("MultiMedia3", os.devnull) is None)
     print("%d of %d checks passed" % (sum(checks), len(checks)))
     return 0 if all(checks) else 1
 

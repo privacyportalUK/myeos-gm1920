@@ -17,6 +17,19 @@ where things stand now.
   morning the phone lay flat, where tilt sees nothing: "prox sensor still isnt working in linux".
   Not tried at an ear. The tools are in `tools/proximity/` (`docs/CALLS.md`, "The screen at the
   ear").
+- The ultrasound proximity sensor runs in MyeOS Linux (9 December, afternoon). A call in MyeOS
+  Android showed what its audio service does for the engine; the engine turned out to be tied to one
+  port of the DSP (SLIMBUS_2_TX), which the sound card had no link for. The device tree gets the link
+  "SLIM Capture 2" and a sound device "MultiMedia3" (`tools/ultrasound/us-link-image.py`, run by
+  `tools/5g/boot-a-image.sh`), the module `myeos_us` switches the engine on and gives its answers
+  (`/dev/myeos-ultrasound`), and `ear-watch` in `myeos-call-audio` 1-r8 uses it beside the tilt. Seen:
+  the engine's tone in the top microphone (238 against 0.21 in its band) and its answer "far". Not
+  seen yet: "near", and a call. `boot_a` has the new image since 12:45 (rehearsed first, 51 of 51;
+  the image it replaced is `/var/lib/boot_a-before-ultrasound.img`). Found on the way: the module
+  loaded at start-up brings q6afe in too early and the audio DSP hangs (no sound card, an
+  eight-minute shutdown), so a udev rule loads it when the sound card appears; and the codec's
+  port SLIM TX2 has one owner among its capture links, which a restored mixer state gives to the
+  wrong one (`docs/CALLS.md`, "The screen at the ear").
 - The ultrasound engine answers in MyeOS Linux (9 December, later): a module that talks to the
   audio DSP beside the kernel's driver (`tools/ultrasound/myeos_elus.c`) asked the engine for its
   version with a recording running and got it; mode and "on" are accepted. It sends no readings

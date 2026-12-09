@@ -37,7 +37,7 @@ stage says, on a test image, and has not been run since.
 
 | File | Runs on | What it does |
 |---|---|---|
-| `boot-a-image.sh BOOT.img OUT.img` | Computer | The image for `boot_a` from the phone's `/boot/boot.img`: the 5G modem's device tree changes and no wait for its PCIe link. Calls `pcie1-test-image.py` |
+| `boot-a-image.sh BOOT.img OUT.img` | Computer | The image for `boot_a` from the phone's `/boot/boot.img`: the 5G modem's device tree changes, no wait for its PCIe link, and the sound card's link and sound device for the ultrasound proximity sensor. Calls `pcie1-test-image.py`, then `../ultrasound/us-link-image.py` |
 | `pcie1-test-image.py` | Computer | Makes a test boot image from the phone's own: the second PCIe controller switched on, and by option the changes each later stage needed (`--ipa-test`, `--uc-stream`, `--mhi-region`, `--modem-sid`, `--no-link-wait`, `--release`) |
 | `fdt.py` | (library) | Reads and writes flattened device trees without `dtc`; used by `pcie1-test-image.py` |
 | `testboot.sh IMAGE\|leave` | Computer | Starts a test image from memory and waits for the phone; `leave` goes back to the installed system the safe way |

@@ -6,7 +6,7 @@
 #
 # See README.md here and docs/CALLS.md.
 
-obj-m += myeos_elus.o
+obj-m += myeos_us.o myeos_elus.o
 
 KDIR ?= /lib/modules/$(shell uname -r)/build
 

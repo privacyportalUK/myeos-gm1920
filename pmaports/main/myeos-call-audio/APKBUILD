@@ -15,8 +15,11 @@
 # call-screen@myeos is a shell extension for the screen during a call: it does
 # not turn off or lock for want of a touch while a call rings or is up (it
 # may dim), it is off at the ear, and it stays on on the loudspeaker. The ear
-# is told by ear-watch from the phone's tilt, which it starts during a call:
-# the proximity sensor and the touchscreen cannot tell one in MyeOS Linux.
+# is told by ear-watch, which it starts during a call: from the phone's
+# ultrasound proximity sensor where the module myeos_us and the device tree's
+# link for it are there (tools/ultrasound; the udev rules load the module
+# when the sound card appears and let the person at the phone use its
+# device), and from the phone's tilt.
 # myeos-power's gschema override switches it on with the other MyeOS
 # extensions.
 #
@@ -30,7 +33,7 @@
 maintainer="A Root Guy <privacyportal@mail.com>"
 pkgname=myeos-call-audio
 pkgver=1
-pkgrel=4
+pkgrel=8
 pkgdesc="MyeOS: a call's sound on the earpiece or speaker, the screen during a call, and GNOME Calls started with the session"
 url="https://github.com/privacyportalUK/myeos-gm1920"
 arch="noarch"
@@ -59,6 +62,7 @@ source="
 	call-screen-logic.js
 	call-screen-metadata.json
 	ear-watch
+	70-myeos-ultrasound.rules
 	alert-slider
 	myeos-alert-slider.service
 "
@@ -75,6 +79,7 @@ package() {
 	install -Dm644 "$srcdir"/call-screen-logic.js "$ext"/logic.js
 	install -Dm644 "$srcdir"/call-screen-metadata.json "$ext"/metadata.json
 	install -Dm755 "$srcdir"/ear-watch -t "$pkgdir"/usr/libexec/myeos
+	install -Dm644 "$srcdir"/70-myeos-ultrasound.rules -t "$pkgdir"/usr/lib/udev/rules.d
 
 	install -Dm755 "$srcdir"/alert-slider -t "$pkgdir"/usr/libexec/myeos
 	install -Dm644 "$srcdir"/myeos-alert-slider.service \
@@ -97,7 +102,8 @@ a131941946e57f1e9656ac1d6919be44e0c5f854b96de27646bda9a91bb526271e19a9bcd19b316e
 fc96abf58970ab077ce228f32a1513d7a57b6e4b157857c2d270d29cd4e76e3a10ba0167cdb7b06f7a6210d03702ab3c7e67d3452080459f683578cd402b35bd  call-screen-extension.js
 96ba1d7fd3ea02f81d0347b416e0eba6b6c21d89f1775fd5e9cc9cab280100a199ebd210ae06692e85d191f4a70d95559ed7ac50ac242252eacbe6cfc57ba0f2  call-screen-logic.js
 4a6a219a34e6af560d242927487f5cf6b315ee88c985d062e860e4600a0c398937096ee722fd118e0ff8a09cc072a9ff426bc47dc939e271b6c3ae18700834e0  call-screen-metadata.json
-edaf9c4ec934a3518a8836c6de22c0e7bc1a1ad93cb92467e9d1fba70b3e6044ab6bb67a756f1906173b9044b216e50b6b2981d5a29e2d6aa16959b16013cdb2  ear-watch
+afd3e8430f61841b6fe2a64b04b21c43dd5dff677c942f7820eb6a52061dc916cc9c07c64ffc1d353dea98ebce0636b68cf012cbe3873d7e19c3e8283df0497c  ear-watch
+488160de1ec7dbf5fdd735cbc463fd4bb8ddfa630777da0579b23f337a08376d515fbdf11d7bb87959ae76f79a1d015d3a5f83534f5723e64a6f42289037dca7  70-myeos-ultrasound.rules
 767b4f450c465ced3a3400e9ad79f62f19e63a22ea333100a021a8bbfb92b41cf4252318d30ca1fd7eb6fbb50e829af56543acdf15cd45e8150441ecbfa4221b  alert-slider
 d605285c27cdfbab0a7051da3f34b1dddeeb41e3772b05d212f889da93da664c5fb8c8cf80725f6dee75ebab6ebab8c857abe5cd419ee27d13f39fa59f478134  myeos-alert-slider.service
 "
