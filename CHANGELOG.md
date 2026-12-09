@@ -17,6 +17,10 @@ where things stand now.
   morning the phone lay flat, where tilt sees nothing: "prox sensor still isnt working in linux".
   Not tried at an ear. The tools are in `tools/proximity/` (`docs/CALLS.md`, "The screen at the
   ear").
+- The ultrasound engine answers in MyeOS Linux (9 December, later): a module that talks to the
+  audio DSP beside the kernel's driver (`tools/ultrasound/myeos_elus.c`) asked the engine for its
+  version with a recording running and got it; mode and "on" are accepted. It sends no readings
+  yet (`docs/CALLS.md`, "The screen at the ear").
 - The caller's number (9 December): a start with `myeos-modem` 1-r11 wrote the settings for calls
   7 s after the switch, and the next call was recorded with its number. In MyeOS Android (build
   20261208-2) a call went into the call log with its number (`docs/CALLS.md`).

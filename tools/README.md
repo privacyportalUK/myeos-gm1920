@@ -50,6 +50,7 @@ Linux; most tools there need root.
 | `sensors/` | A lister for the sensor DSP's sensors | Phone, either system | Below; `docs/MYEOS-ANDROID.md`, "Android's SAR sensor" |
 | `shell/` | Timing GNOME Shell's start, and the overlay that loads shell patches before a package has them | Computer, phone | `shell/README.md` |
 | `slot/` | Tests for `myeos-slot` on copies of the partition tables, the Android installer, the rescue shell from the computer | Phone, computer | `slot/README.md`, `docs/MYEOS-ANDROID.md` |
+| `ultrasound/` | A module for trying the ultrasound proximity engine in the audio DSP from MyeOS Linux | Built on the phone | `ultrasound/README.md`, `docs/CALLS.md`, "The screen at the ear" |
 | `upgrade/` | Upgrading MyeOS Linux's packages in steps: a plan, a trial on a copy, the upgrade with the system copied aside, a check, a way back | Computer, phone | `upgrade/README.md`, `docs/UPGRADE.md` |
 | `usb-link/` | A fixed address for the USB network link, and a way to attach the phone afresh on a Mac | Phone, Mac | Below; `docs/5G.md`, "What is done about the USB link" |
 | `warp/` | The Warp charging module | Built on the phone | Below; `docs/WARP.md` |

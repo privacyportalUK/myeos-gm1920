@@ -458,7 +458,26 @@ and takes the engine's answers as messages with one opcode
 with those modules in them while a call is up, the engine takes
 calibration data and some forty settings (the driver's "Ultrasound ..."
 mixer controls), Android's audio service starts all of it, and mainline's
-driver for the audio front end has a call for none of it. Not started.
+driver for the audio front end has a call for none of it.
+
+**The engine answers in MyeOS Linux (9 December, later).** It is in the
+audio DSP's firmware that Linux loads as well. `tools/ultrasound/myeos_elus.c`
+sends commands to the audio front end beside the kernel's driver and reads
+what comes back. With a recording running, a request for the engine's
+version, sent to the microphone's port (SLIMBUS_0_TX), was accepted and
+answered at once: version 1.5.10822.14, branch `servicing/fulla/ed103`. Its
+mode (693, Android's for the earpiece), its microphone index, the start of
+its output pseudo-port (`0x8001`) and "on" were all accepted as well. No
+reading followed: no engine data, no near or far (parameter 16; Android's
+kernel takes byte 12 of that message, 0 for near). So the engine takes
+commands and is not yet working on sound. Open: whether it only listens on
+the port Android gives it (SLIMBUS_2_TX, one microphone of its own at
+48 kHz, which this phone's device tree for Linux has no link for), and how
+its tone reaches the earpiece's port. It has no calibration file on this
+phone (`/persist/audio` is empty), and its modules are in none of Android's
+audio calibration files, so neither is what is missing. Next: read the
+engine's own counters and Android's audio settings during a call in MyeOS
+Android, and compare.
 
 **After a restart of the session, the voicemail service loops.** Found
 that morning: since the `systemctl restart gdm` that loaded 1-r4, `vvmd`
