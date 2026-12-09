@@ -45,6 +45,7 @@ Linux; most tools there need root.
 | `logo/` | Reader and writer for the bootloader's pictures | Anywhere | Below; `docs/MYEOS-ANDROID.md` |
 | `logs/` | Readers for the journal's crash records and IOMMU faults | Phone | Below; `docs/FAULTS.md` |
 | `packages/` | Building MyeOS's packages on a build server and checking them against the phone | Computer, phone | `packages/README.md` |
+| `proximity/` | What the search for a proximity sensor was made with: a reader for the sensor hub, a module for the infrared light's supply | Phone | `proximity/README.md`, `docs/CALLS.md`, "The screen at the ear" |
 | `screen/` | A screenshot of the phone as it is | Computer | Below |
 | `sensors/` | A lister for the sensor DSP's sensors | Phone, either system | Below; `docs/MYEOS-ANDROID.md`, "Android's SAR sensor" |
 | `shell/` | Timing GNOME Shell's start, and the overlay that loads shell patches before a package has them | Computer, phone | `shell/README.md` |

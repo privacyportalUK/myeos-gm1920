@@ -363,6 +363,7 @@ under node and under gjs (`tools/check.py`, on the phone too).
   proximity thresholds among them. **Why it never reads "near" is not
   known**, and until it does the screen stays on at the ear. Next: whether
   it works in MyeOS Android on this phone, which uses the same hub.
+  (Answered the next day: "The screen at the ear", below.)
 - *The first try saw no call at all.* That start began with the SIM
   waiting for its PIN, when the modem has no calls interface yet, and
   nothing told the extension of it afterwards. It now also looks again at
@@ -379,6 +380,93 @@ switches the shell fixes off (`40-myeos-shell-fixes.conf.off`), GNOME
 switches every extension off (`org.gnome.shell disable-user-extensions`),
 and gdm may show its login screen instead of logging in. All three
 happened that night and were put back by hand.
+
+## The screen at the ear (9 December 2026)
+
+The phone has no proximity sensor that Linux can read. This is what it
+has, what each part was found to do that night and the next morning, and
+what `call-screen@myeos` does instead since `myeos-call-audio` 1-r4.
+
+**MyeOS Android uses ultrasound.** There the screen does go off at the ear
+(the owner, on a call that night: "works great in myeos android"), and the
+log of a call in it says how: its sensor library reports
+`isUseUltrasound : 1` and `UltrasoundProximity:: Activate`, and the audio
+service starts its `ultrasound_extn`. The earpiece plays a tone too high
+to hear, the microphone takes what comes back, and a program in the audio
+DSP (Elliptic Labs') decides near or far; the kernel hands its answers on
+(`techpack/audio/dsp/elliptic` in Android's kernel,
+`/dev/sensor_ultrasound`). The library can also go by infrared or by the
+touchscreen; on this phone it goes by ultrasound. Mainline Linux has none
+of it: nothing switches the DSP's module on and nothing takes its answers.
+
+**The infrared sensor gives nothing.** The STK2232's proximity reading,
+asked of the sensor hub once a second (`tools/proximity/ssc-watch.py
+--poll`), is 0 to 13 with the phone open to the room, at the ear and under
+a hand ("im literally covering the whole phone", the owner). It stays so
+with the supply of its light switched on the way Android's kernel does it
+(`infrared_power_control.c`: PM8150L's LDO9 at 2.96 V, for 20 mA;
+`tools/proximity/myeos_ir.c` does the same from a module). Android did not
+use it either: that supply stayed off through the call in MyeOS Android.
+Nothing is missing on the Linux side: both systems run the same build of
+the sensor hub's firmware, with the same registry entries for the chip,
+the factory's thresholds among them.
+
+**The touchscreen does not report an ear.** In its ear-detect mode
+(register 0xEE set to 1) it reported nothing at all while the phone was at
+the ear, not a touch and not a status; in its normal mode an ear gave no
+touch either, only fingertips did. Android's face detection by touch is
+in a panel driver that this phone's Android kernel does not have
+(`/proc/touchpanel/fd_enable` is absent).
+
+**The light sensor sees the display.** It sits behind it as well. With
+the screen off it read 7; with the lock screen lit for ten seconds it read
+70, in the same room in the same minute; on a call with the screen dim it
+read about 20. A fall in light cannot say that something covers the phone.
+
+**What the call screen does: the phone's tilt.** `ear-watch`
+(`/usr/libexec/myeos/ear-watch`, started by the extension while a call is
+up and off the loudspeaker) reads gravity from the sensor hub ten times a
+second, as an ordinary user, and prints `near` or `far`:
+
+- near: the screen stands within 30° of upright (the part of gravity that
+  goes through the screen is under half of it) for 0.4 s;
+- far: the screen is leant back past 45° or lies flat (over 0.7 of it),
+  or the phone is upside down, for 0.25 s;
+- between the two, and while the phone is shaken, it keeps what it said.
+
+The extension turns the screen off on `near` and on again on `far`; the
+power button and the loudspeaker keep their say as before. Each decision
+is in the journal with the tilt it was made from. `ear-watch --selftest`
+checks the deciding (13 cases) and `tools/check.py` runs it.
+
+It is a stand-in, with two holes. A phone that lies flat is "far" whatever
+covers it. A phone held upright in front of the eyes is "near": leaning it
+back, or the power button, brings the screen back.
+
+**On a call, 9 December 10:31.** The call came, the extension said "the
+tilt is watched, for the ear", and `ear-watch` said "far (tilt x 0.2 y
+-0.1 z 9.8)" and nothing after it: the phone lay flat for the call's two
+minutes, and the hub's sensors read live beside it said the same. The
+owner: "prox sensor still isnt working in linux". Not tried: the phone
+held at an ear.
+
+**A real one means the ultrasound.** What Android's kernel does for it is
+small: it sets parameters on two modules of the DSP's audio front end
+(`0x0F010201` on the microphone's side, `0x0FF10202` on the earpiece's)
+and takes the engine's answers as messages with one opcode
+(`0x0FF10204`). What is around it is not: the two audio paths have to run
+with those modules in them while a call is up, the engine takes
+calibration data and some forty settings (the driver's "Ultrasound ..."
+mixer controls), Android's audio service starts all of it, and mainline's
+driver for the audio front end has a call for none of it. Not started.
+
+**After a restart of the session, the voicemail service loops.** Found
+that morning: since the `systemctl restart gdm` that loaded 1-r4, `vvmd`
+had started and left again every 10 s, 3,199 times in nine hours. The
+voicemail app, started with the new session, had started a `vvmd` of its
+own, and that one held the bus name the service's wants. Stopping it let
+the service's take over. After a restart of the session, look:
+`systemctl --user is-active vvmd`.
 
 ## The alert slider was read upside down (8 December 2026)
 
@@ -401,8 +489,8 @@ really are (0 ring, 1 vibrate, 2 silent), and the package masks
 at the bottom: ring", profile "full". The device tree itself is still
 wrong and is to be put right with the next kernel work; then this goes.
 
-Not yet heard by the owner: a ring at a call. Not tried: the top
-position, whose pin has not been seen to close.
+Heard by the owner at a call a few minutes later: "It rings". Not tried:
+the top position, whose pin has not been seen to close.
 
 ## The caller's number (8 December 2026)
 
@@ -540,15 +628,20 @@ choice is kept in the same way. Only Three was tried.
   itself. The owner's call rang inside those 31 s and showed "unknown":
   the reason for 1-r11's sooner write. At 22:28, in that same start, the
   owner called again: "i can see the number", and ModemManager had it, on
-  4G and 5G. A start with 1-r11's sooner write is still to come.
-- **MyeOS Android: written, not yet installed.** Its switch of the
+  4G and 5G.
+- **A start with 1-r11, 9 December 00:51.** The settings were kept at the
+  switch and were on the general file 7 s after it ("wrote 25 settings in
+  8 groups; all read back as saved"). The next call in that start, at
+  10:31, was recorded with its number.
+- **MyeOS Android: the number shows (9 December).** Its switch of the
   carrier file is a program of its own (`myeos-carrier`, in Rust). It
   keeps and writes the settings in the same way since commit 7e82007,
-  with the sooner write as well. Its write was tried from MyeOS Linux
-  (`myeos-carrier ims apply`, after a switch by hand): 25 settings
+  with the sooner write as well; its write was first tried from MyeOS
+  Linux (`myeos-carrier ims apply`, after a switch by hand): 25 settings
   written 4 s after the switch, all read back, checked with
-  `ims-settings`. No Android build with it has run on the phone yet, so
-  callers still show as unknown there.
+  `ims-settings`. With the build that has it installed (20261208-2), a
+  call taken in MyeOS Android that night went into Android's call log
+  with its number, marked as allowed to be shown.
 - Not tried: a Vodafone or an O2 SIM; a call from a number that is
   withheld (it should show as withheld, which is 2, not 3).
 

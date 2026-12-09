@@ -6,6 +6,24 @@ document that has the detail. Entries were written on the day and are kept as th
 entry says is "not yet built" or "installed by hand" may have moved on since, and STATUS.md says
 where things stand now.
 
+## 9 December 2026
+
+- The screen at the ear (9 December): the phone has no proximity sensor that Linux can read. In
+  MyeOS Android the screen goes off at the ear by ultrasound (earpiece, microphone and a program in
+  the audio DSP; its own log says so), the infrared reading of the STK2232 is 0 to 13 whatever
+  covers it, with its light's supply on as well, the touchscreen reports nothing for an ear, and the
+  light sensor sees the display. `myeos-call-audio` 1-r4 goes by the phone's tilt instead
+  (`ear-watch`: upright as at an ear, the screen is off), a stand-in. On the owner's call that
+  morning the phone lay flat, where tilt sees nothing: "prox sensor still isnt working in linux".
+  Not tried at an ear. The tools are in `tools/proximity/` (`docs/CALLS.md`, "The screen at the
+  ear").
+- The caller's number (9 December): a start with `myeos-modem` 1-r11 wrote the settings for calls
+  7 s after the switch, and the next call was recorded with its number. In MyeOS Android (build
+  20261208-2) a call went into the call log with its number (`docs/CALLS.md`).
+- After `systemctl restart gdm` the voicemail service (`vvmd`) restarted every 10 s for nine hours:
+  the voicemail app had started a second one, which held its bus name. Stopping that one ends it
+  (`docs/CALLS.md`, "The screen at the ear", last paragraph).
+
 ## 8 December 2026
 
 - `upgrade.sh status` lists the packages installed or changed since the last upgrade (8 December):

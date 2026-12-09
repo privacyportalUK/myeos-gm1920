@@ -1,0 +1,343 @@
+#!/usr/bin/python3
+"""ear-watch [--selftest]: says "near" when the phone is held as at an ear and
+"far" when it is not, one word a line, from the way it is tilted.
+
+Why: nothing else on this phone can say it in MyeOS Linux. The proximity
+sensor behind the display (STK2232) reads the same with a hand over it as
+with nothing there, its infrared light powered or not; the touchscreen
+reports nothing at all with an ear on it, in its ordinary mode or its ear
+mode; and Android's own answer, ultrasound from the earpiece, is a closed
+part of the audio processor (docs/CALLS.md, "The screen at the ear"). The
+tilt is read well: the sensor hub's gravity, ten times a second.
+
+At an ear the screen stands upright, facing the cheek; looked at, it leans
+back towards the eyes, and on a table it lies flat. So:
+
+  near  the screen within about 30 degrees of upright, for 0.4 s
+  far   the screen leant back or forward by more than about 45 degrees, or
+        the phone upside down, for 0.25 s
+
+Between the two the last answer stands, and so it does while the phone is
+shaken (gravity far from 9.8). Held upright in front of the eyes the phone
+counts as at the ear: lean it back to see the screen, or press the power
+button. The first answer comes once the phone has been still in one of the
+two for that long; until then nothing is said.
+
+call-screen@myeos starts this while a call is up and not on the
+loudspeaker, and stops it after. Each answer also goes to standard error
+with the tilt it was made from, for the journal. It ends when the sensor hub
+cannot be reached (status 1) or its parent has gone.
+
+The sensor hub's client service (QMI service 400) is spoken to over QRTR, as
+tools/proximity/ssc-watch.py does; that tool has the messages in full.
+--selftest checks the judging and the messages against made-up ones.
+"""
+import math
+import os
+import select
+import socket
+import struct
+import sys
+import time
+
+# when the screen counts as upright, and as leant back (the share of gravity
+# across the screen: 0.5 is 30 degrees from upright, 0.7 is 44)
+NEAR_Z = 0.50
+FAR_Z = 0.70
+UPSIDE_DOWN_Y = -0.70
+NEAR_HOLD = 0.40
+FAR_HOLD = 0.25
+# gravity outside this is the phone being moved, not held
+STILL = (7.0, 12.5)
+RATE_HZ = 10.0
+
+SERVICE = 400
+CTRL_PORT = 0xFFFFFFFE
+REQUEST, REPORT_SMALL, REPORT_JUMBO = 0x20, 0x21, 0x22
+LOOKUP = (0xABABABABABABABAB, 0xABABABABABABABAB)
+SUID_REQ, SUID_EVENT = 512, 768
+SENSOR_CONFIG, SENSOR_EVENT = 513, 1025
+
+
+class Judge:
+    """near or far from the tilt, held for a while before it is said"""
+
+    def __init__(self):
+        self.state = None          # what was said last: "near", "far" or None
+        self.seen = None           # what the tilt says now
+        self.since = 0.0           # since when it has said so
+
+    @staticmethod
+    def pose(x, y, z):
+        n = math.sqrt(x * x + y * y + z * z)
+        if not STILL[0] <= n <= STILL[1]:
+            return None
+        if y / n < UPSIDE_DOWN_Y or abs(z / n) > FAR_Z:
+            return "far"
+        if abs(z / n) < NEAR_Z:
+            return "near"
+        return None
+
+    def feed(self, t, x, y, z):
+        """the answer to say at time t, or None"""
+        seen = self.pose(x, y, z)
+        if seen is None:
+            self.seen = None
+            return None
+        if seen != self.seen:
+            self.seen, self.since = seen, t
+        if seen == self.state:
+            return None
+        if t - self.since >= (NEAR_HOLD if seen == "near" else FAR_HOLD):
+            self.state = seen
+            return seen
+        return None
+
+
+# --- the sensor hub's messages (protobuf in a QMI message) -------------------
+
+def varint(n):
+    out = b""
+    while True:
+        low, n = n & 0x7F, n >> 7
+        out += bytes([low | (0x80 if n else 0)])
+        if not n:
+            return out
+
+
+def key(field, wire):
+    return varint(field << 3 | wire)
+
+
+def f_bytes(field, data):
+    return key(field, 2) + varint(len(data)) + data
+
+
+def f_varint(field, n):
+    return key(field, 0) + varint(n)
+
+
+def read_varint(data, i):
+    n = shift = 0
+    while True:
+        b = data[i]
+        i += 1
+        n |= (b & 0x7F) << shift
+        shift += 7
+        if not b & 0x80:
+            return n, i
+
+
+def fields(data):
+    out, i = [], 0
+    while i < len(data):
+        k, i = read_varint(data, i)
+        field, wire = k >> 3, k & 7
+        if wire == 0:
+            value, i = read_varint(data, i)
+        elif wire == 1:
+            value, i = data[i:i + 8], i + 8
+        elif wire == 2:
+            n, i = read_varint(data, i)
+            value, i = data[i:i + n], i + n
+        elif wire == 5:
+            value, i = data[i:i + 4], i + 4
+        else:
+            raise ValueError("wire type %d" % wire)
+        out.append((field, wire, value))
+    return out
+
+
+def first(msg, field, default=None):
+    for f, _w, v in msg:
+        if f == field:
+            return v
+    return default
+
+
+def suid_bytes(suid):
+    return key(1, 1) + struct.pack("<Q", suid[0]) + key(2, 1) + struct.pack("<Q", suid[1])
+
+
+def suid_of(data):
+    msg = fields(data)
+    return (struct.unpack("<Q", first(msg, 1))[0], struct.unpack("<Q", first(msg, 2))[0])
+
+
+def request(suid, msg_id, payload):
+    proto = (f_bytes(1, suid_bytes(suid)) + key(2, 5) + struct.pack("<I", msg_id)
+             + f_bytes(3, f_varint(1, 1) + f_varint(2, 0)) + f_bytes(4, f_bytes(2, payload)))
+    return struct.pack("<BHH", 0x01, len(proto) + 2, len(proto)) + proto + struct.pack("<BHB", 0x10, 1, 1)
+
+
+def tlvs(data):
+    out, i = {}, 0
+    while i + 3 <= len(data):
+        t, n = struct.unpack_from("<BH", data, i)
+        out[t] = data[i + 3:i + 3 + n]
+        i += 3 + n
+    return out
+
+
+def events(body):
+    """(sensor, [(message id, payload)]) of one report"""
+    raw = tlvs(body).get(0x02, b"")
+    if len(raw) < 2:
+        return None, []
+    n = struct.unpack_from("<H", raw)[0]
+    msg = fields(raw[2:2 + n])
+    out = []
+    for f, _w, v in msg:
+        if f == 2:
+            e = fields(v)
+            out.append((struct.unpack("<I", first(e, 1))[0], first(e, 3, b"")))
+    return suid_of(first(msg, 1)), out
+
+
+def gravity(payload):
+    d = first(fields(payload), 1, b"")
+    if len(d) < 12:
+        return None
+    return struct.unpack_from("<3f", d)
+
+
+class Hub:
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+        node, _port = self.sock.getsockname()
+        self.sock.sendto(struct.pack("<IIIII", 10, SERVICE, 0, 0, 0), (node, CTRL_PORT))
+        self.addr = None
+        while self.addr is None:
+            r, _, _ = select.select([self.sock], [], [], 3)
+            if not r:
+                raise OSError("no sensor hub")
+            data, _a = self.sock.recvfrom(4096)
+            if len(data) < 20:
+                continue
+            cmd, svc, _inst, snode, sport = struct.unpack_from("<IIIII", data)
+            if cmd == 4 and svc == SERVICE:
+                self.addr = (snode, sport)
+            elif cmd == 4 and svc == 0 and snode == 0 and sport == 0:
+                raise OSError("no sensor hub")
+        self.txn = 0
+
+    def send(self, suid, msg_id, payload):
+        body = request(suid, msg_id, payload)
+        self.txn = self.txn % 0xFFFF + 1
+        self.sock.sendto(struct.pack("<BHHH", 0, self.txn, REQUEST, len(body)) + body, self.addr)
+
+    def reports(self, timeout):
+        r, _, _ = select.select([self.sock], [], [], timeout)
+        if not r:
+            return []
+        data, _a = self.sock.recvfrom(65536)
+        if len(data) < 7:
+            return []
+        kind, _txn, msg, _n = struct.unpack_from("<BHHH", data)
+        if kind != 4 or msg not in (REPORT_SMALL, REPORT_JUMBO):
+            return []
+        suid, evs = events(data[7:])
+        return [(suid, m, p) for m, p in evs]
+
+
+def find_gravity(hub):
+    hub.send(LOOKUP, SUID_REQ, f_bytes(1, b"gravity") + f_varint(2, 0) + f_varint(3, 1))
+    end = time.monotonic() + 3
+    while time.monotonic() < end:
+        for _s, m, p in hub.reports(end - time.monotonic()):
+            if m == SUID_EVENT:
+                ids = [suid_of(v) for f, _w, v in fields(p) if f == 2]
+                if ids:
+                    return ids[0]
+    return None
+
+
+def main():
+    parent = os.getppid()
+    try:
+        hub = Hub()
+        suid = find_gravity(hub)
+    except OSError as e:
+        print("ear-watch: %s" % e, file=sys.stderr, flush=True)
+        return 1
+    if suid is None:
+        print("ear-watch: the sensor hub has no gravity sensor", file=sys.stderr, flush=True)
+        return 1
+    hub.send(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ))
+    judge, heard = Judge(), time.monotonic()
+    while os.getppid() == parent:
+        for s, m, p in hub.reports(1):
+            if s != suid or m != SENSOR_EVENT:
+                continue
+            g = gravity(p)
+            if g is None:
+                continue
+            heard = time.monotonic()
+            said = judge.feed(heard, *g)
+            if said:
+                try:
+                    print(said, flush=True)
+                except BrokenPipeError:
+                    return 0
+                print("ear-watch: %s (tilt x %.1f y %.1f z %.1f)" % ((said,) + g), file=sys.stderr, flush=True)
+        if time.monotonic() - heard > 5:
+            # the stream stopped: ask again
+            hub.send(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ))
+            heard = time.monotonic()
+    return 0
+
+
+def selftest():
+    checks = []
+
+    def check(what, ok):
+        checks.append(ok)
+        print("%s %s" % ("ok  " if ok else "FAIL", what))
+
+    def run(steps):
+        """steps: (seconds, (x, y, z)), fed ten times a second; what was said"""
+        j, t, said = Judge(), 0.0, []
+        for secs, g in steps:
+            for _ in range(int(round(secs * 10))):
+                t += 0.1
+                s = j.feed(t, *g)
+                if s:
+                    said.append(s)
+        return said
+
+    looked_at = (0.3, 6.9, 6.9)       # leant back 45 degrees
+    at_ear = (5.0, 8.2, 1.5)          # upright, turned towards the mouth
+    flat = (0.1, 0.2, 9.8)
+    check("looked at: far", run([(1, looked_at)]) == ["far"])
+    check("raised to the ear: near", run([(1, looked_at), (1, at_ear)]) == ["far", "near"])
+    check("taken from the ear: far again", run([(1, at_ear), (1, looked_at)]) == ["near", "far"])
+    check("passing upright for 0.2 s says nothing", run([(1, looked_at), (0.2, at_ear), (1, looked_at)]) == ["far"])
+    check("on a table: far", run([(1, at_ear), (1, flat)]) == ["near", "far"])
+    check("shaken while at the ear: still near", run([(1, at_ear), (0.5, (14.0, 9.0, 6.0)), (1, at_ear)]) == ["near"])
+    check("upside down: far", run([(1, at_ear), (1, (0.5, -9.0, 3.0))]) == ["near", "far"])
+    check("between upright and leant back: no change", run([(1, at_ear), (1, (0.5, 8.4, 5.4))]) == ["near"])
+    check("held upright in front of the eyes counts as the ear", run([(1, (0.2, 9.6, 1.8))]) == ["near"])
+    check("near takes 0.4 s", run([(0.3, at_ear)]) == [] and run([(0.5, at_ear)]) == ["near"])
+    suid = (0x1122334455667788, 0x99AABBCCDDEEFF00)
+    body = tlvs(request(suid, SENSOR_CONFIG, key(1, 5) + struct.pack("<f", RATE_HZ)))
+    n = struct.unpack_from("<H", body[1])[0]
+    msg = fields(body[1][2:2 + n])
+    check("a request names its sensor and message",
+          suid_of(first(msg, 1)) == suid and struct.unpack("<I", first(msg, 2))[0] == SENSOR_CONFIG)
+    check("the rate is sent", struct.unpack("<f", first(fields(first(fields(first(msg, 4)), 2)), 1))[0] == RATE_HZ)
+    event = key(1, 5) + struct.pack("<I", SENSOR_EVENT) + key(2, 1) + struct.pack("<Q", 9) \
+        + f_bytes(3, f_bytes(1, struct.pack("<3f", 1.0, 2.0, 9.5)) + f_varint(2, 3))
+    proto = f_bytes(1, suid_bytes(suid)) + f_bytes(2, event)
+    s, evs = events(struct.pack("<BHH", 2, len(proto) + 2, len(proto)) + proto)
+    check("a report's gravity is read", s == suid and evs[0][0] == SENSOR_EVENT and gravity(evs[0][1]) == (1.0, 2.0, 9.5))
+    print("%d of %d checks passed" % (sum(checks), len(checks)))
+    return 0 if all(checks) else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        sys.exit(selftest())
+    if sys.argv[1:]:
+        print(__doc__)
+        sys.exit(2)
+    sys.exit(main())

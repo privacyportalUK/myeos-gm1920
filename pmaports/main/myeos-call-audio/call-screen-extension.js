@@ -10,14 +10,15 @@
 //
 //   - the screen does not turn off or lock for want of a touch, and the
 //     phone does not sleep. It may dim, as always; a tap brings it back.
-//   - at the ear the screen is off: the proximity sensor is asked for while
-//     a call is being made or is up, and the screen goes off while it is
-//     covered and comes back when it is not. Off, the screen takes no touch.
-//   - on the loudspeaker the sensor is let go: the screen stays on whatever
-//     covers it.
+//   - at the ear the screen is off: while a call is being made or is up, the
+//     phone's tilt is watched, and the screen goes off while the phone is
+//     held upright as at an ear and comes back when it is leant back to be
+//     looked at or laid down. Off, the screen takes no touch.
+//   - on the loudspeaker the tilt is not watched: the screen stays on
+//     however the phone is held.
 //   - the power button still does what the owner asks: it turns the screen
-//     off (and the sensor then leaves it off), and at the ear it turns it on
-//     (and the sensor leaves it on until the phone has been taken away).
+//     off (and the tilt then leaves it off), and at the ear it turns it on
+//     (and the tilt leaves it on until the phone has been taken away).
 //
 // Which of these holds is worked out in logic.js, from plain values, and
 // checked by test-call-screen.js. This file gathers the values and acts:
@@ -26,8 +27,11 @@
 //             states (ringing in, dialling, ringing out, up, held, waiting)
 //   speaker   MyeOS's call-audio on the session bus (SpeakerState), which
 //             the Calls app's speaker button switches
-//   sensor    iio-sensor-proxy on the system bus (ClaimProximity,
-//             ProximityNear): claimed only while it is wanted
+//   the ear   ear-watch, MyeOS's, started only while it is wanted: it reads
+//             the sensor hub's gravity and says "near" or "far". The
+//             proximity sensor and the touchscreen cannot tell an ear on
+//             this phone in MyeOS Linux (docs/CALLS.md, "The screen at the
+//             ear"), and iio-sensor-proxy's ProximityNear is always false.
 //   screen    the shell's own power manager (Main.powerManager): its timers
 //             ask it for an action, and the ones that come from a timer are
 //             held back while a call is up and asked for again after; the
@@ -52,14 +56,15 @@ const IFACE_VOICE = 'org.freedesktop.ModemManager1.Modem.Voice';
 const IFACE_CALL = 'org.freedesktop.ModemManager1.Call';
 const AUDIO_NAME = 'org.mobian_project.CallAudio';
 const AUDIO_PATH = '/org/mobian_project/CallAudio';
-const SENSOR_NAME = 'net.hadess.SensorProxy';
-const SENSOR_PATH = '/net/hadess/SensorProxy';
+const EAR_WATCH = '/usr/libexec/myeos/ear-watch';
 
 // what the shell's timers ask for that waits while a call is up ('dim' does not)
 const HELD_ACTIONS = ['idle-blank', 'suspend', 'hibernate', 'shutdown', 'logout'];
-// the screen comes back this long after the sensor is uncovered, so that a
-// reading that flickers does not flash it
-const FAR_MS = 350;
+// the screen comes back this long after the phone has left the ear: none, as
+// ear-watch holds each answer for a while before it says it
+const FAR_MS = 0;
+// a watch that ended while it was wanted is started again after this
+const EAR_RETRY_S = 5;
 // as the shell: off again this long after a notification lit the lock screen
 const LOCKED_ON_MS = 10 * 1000;
 
@@ -89,7 +94,6 @@ export default class CallScreenExtension extends Extension {
         say('watching for calls');
         this._watchModems();
         this._watchSpeaker();
-        this._watchSensor();
     }
 
     // --- the shell's power manager -------------------------------------
@@ -426,25 +430,7 @@ export default class CallScreenExtension extends Extension {
             });
     }
 
-    // --- the proximity sensor: iio-sensor-proxy --------------------------
-
-    _watchSensor() {
-        Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null,
-            SENSOR_NAME, SENSOR_PATH, SENSOR_NAME, this._cancel, (_source, res) => {
-                try {
-                    this._sensor = Gio.DBusProxy.new_for_bus_finish(res);
-                } catch (e) {
-                    return;
-                }
-                this._sensorId = this._sensor.connect('g-properties-changed', () => {
-                    const near = this._sensor.get_cached_property('ProximityNear');
-                    this._nearNow(!!(near && near.unpack()));
-                });
-                // a call that began before the sensor was found
-                if (this._watching)
-                    this._claim(true);
-            });
-    }
+    // --- at the ear: ear-watch, from the phone's tilt ---------------------
 
     _nearNow(near) {
         if (!this._watching || !this._claimed)
@@ -456,7 +442,7 @@ export default class CallScreenExtension extends Extension {
         if (near) {
             if (!this._near) {
                 this._near = true;
-                say('the sensor is covered');
+                say('at the ear');
                 this._sync();
             }
             return;
@@ -467,73 +453,100 @@ export default class CallScreenExtension extends Extension {
             this._farId = 0;
             this._near = false;
             this._woken = false;
-            say('the sensor is uncovered');
+            say('away from the ear');
             this._sync();
             return GLib.SOURCE_REMOVE;
         });
     }
 
     _claim(want) {
-        if (!this._sensor)
-            return;
         if (!want) {
-            if (this._farId) {
-                GLib.source_remove(this._farId);
-                this._farId = 0;
+            for (const id of [this._farId, this._retryId]) {
+                if (id)
+                    GLib.source_remove(id);
             }
+            this._farId = this._retryId = 0;
             this._near = false;
             this._woken = false;
-            if (this._claimed) {
+            if (this._ear) {
+                const ear = this._ear;
+                this._ear = null;
                 this._claimed = false;
-                say('the proximity sensor is let go');
-                this._sensor.call('ReleaseProximity', null, Gio.DBusCallFlags.NONE, -1, null, null);
+                say('the tilt is no longer watched');
+                ear.force_exit();
             }
             return;
         }
-        this._sensor.call('ClaimProximity', null, Gio.DBusCallFlags.NONE, -1, this._cancel, (proxy, res) => {
-            try {
-                proxy.call_finish(res);
-            } catch (e) {
-                if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                    say(`no proximity sensor for this call: ${e.message}`);
-                return;
-            }
-            // no longer wanted by the time it was given
-            if (!this._watching) {
-                proxy.call('ReleaseProximity', null, Gio.DBusCallFlags.NONE, -1, null, null);
-                return;
-            }
-            this._claimed = true;
-            say('the proximity sensor is asked for');
-            // what it reads now: the value kept is from before the claim
-            proxy.call('org.freedesktop.DBus.Properties.Get',
-                new GLib.Variant('(ss)', [SENSOR_NAME, 'ProximityNear']),
-                Gio.DBusCallFlags.NONE, -1, this._cancel, (p, r) => {
-                    try {
-                        const [value] = p.call_finish(r).deepUnpack();
-                        this._nearNow(!!value.unpack());
-                    } catch (e) {
-                        // the next change of the reading says it
-                    }
-                });
+        if (this._ear)
+            return;
+        let ear;
+        try {
+            ear = Gio.Subprocess.new([EAR_WATCH], Gio.SubprocessFlags.STDOUT_PIPE);
+        } catch (e) {
+            say(`the tilt cannot be watched: ${e.message}`);
+            return;
+        }
+        this._ear = ear;
+        this._claimed = true;
+        say('the tilt is watched, for the ear');
+        const lines = new Gio.DataInputStream({base_stream: ear.get_stdout_pipe(), close_base_stream: true});
+        const next = () => {
+            lines.read_line_async(GLib.PRIORITY_DEFAULT, null, (stream, res) => {
+                let line = null;
+                try {
+                    [line] = stream.read_line_finish_utf8(res);
+                } catch (e) {
+                    // read as its end
+                }
+                // let go meanwhile, or another one started
+                if (this._ear !== ear)
+                    return;
+                if (line === null) {
+                    this._earEnded();
+                    return;
+                }
+                if (line === 'near' || line === 'far')
+                    this._nearNow(line === 'near');
+                next();
+            });
+        };
+        next();
+    }
+
+    // ear-watch ended while it was wanted: the screen is not left off, and it
+    // is started again in a while
+    _earEnded() {
+        this._ear = null;
+        this._claimed = false;
+        say(`the tilt watch ended; again in ${EAR_RETRY_S} s`);
+        if (this._farId) {
+            GLib.source_remove(this._farId);
+            this._farId = 0;
+        }
+        if (this._near) {
+            this._near = false;
+            this._woken = false;
+            this._sync();
+        }
+        this._retryId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, EAR_RETRY_S, () => {
+            this._retryId = 0;
+            if (this._watching)
+                this._claim(true);
+            return GLib.SOURCE_REMOVE;
         });
     }
 
     disable() {
         this._cancel?.cancel();
-        for (const id of [this._keepId, this._farId, this._endId, this._modemId]) {
+        for (const id of [this._keepId, this._endId, this._modemId]) {
             if (id)
                 GLib.source_remove(id);
         }
-        this._keepId = this._farId = this._endId = this._modemId = 0;
+        this._keepId = this._endId = this._modemId = 0;
 
         const lit = this._offByUs;
         this._claim(false);
         this._watching = false;
-        if (this._sensor && this._sensorId)
-            this._sensor.disconnect(this._sensorId);
-        this._sensor = null;
-        this._sensorId = 0;
 
         if (this._audio) {
             for (const id of this._audioIds ?? [])

@@ -340,6 +340,8 @@ LOCAL_TESTS = [
     ["sh", "pmaports/main/myeos-modem/test-carrier-switch.sh"],
     [sys.executable, "pmaports/main/myeos-call-audio/call-audio", "--selftest"],
     [sys.executable, "pmaports/main/myeos-call-audio/alert-slider", "--selftest"],
+    [sys.executable, "pmaports/main/myeos-call-audio/ear-watch", "--selftest"],
+    [sys.executable, "tools/proximity/ssc-watch.py", "--selftest"],
     [sys.executable, "pmaports/main/myeos-modem/ims-settings", "--selftest"],
     # the call screen's logic, where there is a JavaScript to run it with (the phone has gjs)
     *([["node", "pmaports/main/myeos-call-audio/test-call-screen.js"]] if shutil.which("node") else []),
@@ -375,6 +377,8 @@ run "sahara-selftest.py" python3 tools/5g/sahara-selftest.py
 run "low-power-session --selftest" python3 pmaports/main/myeos-power/low-power-session --selftest
 run "call-audio --selftest" python3 pmaports/main/myeos-call-audio/call-audio --selftest
 run "alert-slider --selftest" python3 pmaports/main/myeos-call-audio/alert-slider --selftest
+run "ear-watch --selftest" python3 pmaports/main/myeos-call-audio/ear-watch --selftest
+run "ssc-watch.py --selftest" python3 tools/proximity/ssc-watch.py --selftest
 run "ims-settings --selftest" python3 pmaports/main/myeos-modem/ims-settings --selftest
 run "test-call-screen.js (gjs)" gjs -m pmaports/main/myeos-call-audio/test-call-screen.js
 for c in pmaports/main/myeos-slot pmaports/main/myeos-boost tools/android/vendor-extra/myeos-carrier; do
@@ -399,7 +403,7 @@ def check_phone(host, files):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for f in files:
-            if f.startswith(("pmaports/main/", "tools/slot/", "tools/upgrade/", "tools/5g/sahara",
+            if f.startswith(("pmaports/main/", "tools/slot/", "tools/upgrade/", "tools/5g/sahara", "tools/proximity/",
                              "tools/android/vendor-extra/myeos-carrier/")):
                 tar.add(f)
         save = os.environ.get("GPT_SAVE")
